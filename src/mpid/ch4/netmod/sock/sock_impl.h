@@ -30,4 +30,8 @@ int MPIDI_SOCK_send(MPIDI_av_entry_t * av, int handler_id, const void *am_hdr, M
 int MPIDI_SOCK_flush(void);
 int MPIDI_SOCK_progress(int *made_progress);
 
+/* sock_spawn.c */
+int MPIDI_SOCK_dynamic_enqueue(MPIDI_SOCK_am_header_t * hdr, char *buf);
+void MPIDI_SOCK_dynamic_finalize(void);
+
 #endif /* SOCK_IMPL_H_INCLUDED */

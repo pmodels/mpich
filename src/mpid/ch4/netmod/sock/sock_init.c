@@ -88,6 +88,8 @@ int MPIDI_SOCK_mpi_finalize_hook(void)
     mpi_errno = MPIDI_SOCK_conn_finalize();
     MPIR_ERR_CHECK(mpi_errno);
 
+    MPIDI_SOCK_dynamic_finalize();
+
     if (MPIDI_SOCK_global.listen_fd >= 0) {
         close(MPIDI_SOCK_global.listen_fd);
         MPIDI_SOCK_global.listen_fd = -1;

@@ -20,6 +20,24 @@ typedef struct {
     uint64_t data_sz;
 } MPIDI_SOCK_am_header_t;
 
+/* handler_id of the messages of MPIDI_SOCK_dynamic_{send,recv,sendrecv}. They
+ * are not active messages. Their am header is MPIDI_SOCK_dynamic_hdr_t. */
+#define MPIDI_SOCK_DYNAMIC_HANDLER_ID 0xffff
+
+typedef struct {
+    int context_id;
+    int tag;
+} MPIDI_SOCK_dynamic_hdr_t;
+
+/* A received dynamic message that is waiting for its receive */
+typedef struct MPIDI_SOCK_dynamic_msg {
+    struct MPIDI_SOCK_dynamic_msg *next;
+    MPIDI_SOCK_dynamic_hdr_t hdr;
+    MPI_Aint data_sz;
+    char *buf;                  /* the whole message body, to be freed */
+    char *data;                 /* points into buf */
+} MPIDI_SOCK_dynamic_msg_t;
+
 /* A message that could not be written to the socket at once */
 typedef struct MPIDI_SOCK_sendq_elem {
     struct MPIDI_SOCK_sendq_elem *next;
@@ -69,6 +87,10 @@ typedef struct {
     MPIDI_SOCK_conn_t **conns;
     int num_pollfds;
     int max_pollfds;
+
+    /* received dynamic messages, in the order of arrival */
+    MPIDI_SOCK_dynamic_msg_t *dynamic_head;
+    MPIDI_SOCK_dynamic_msg_t *dynamic_tail;
 } MPIDI_SOCK_global_t;
 
 extern MPIDI_SOCK_global_t MPIDI_SOCK_global;

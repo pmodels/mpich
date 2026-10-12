@@ -426,12 +426,18 @@ static int dispatch_message(MPIDI_SOCK_conn_t * conn)
     conn->recv_need = sizeof(MPIDI_SOCK_am_header_t);
     conn->recv_got = 0;
 
-    uint32_t attr = 0;          /* is_local = 0, is_async = 0 */
-    MPIDIG_AM_ATTR_SET_VCIS(attr, hdr->src_vci, hdr->dst_vci);
-    mpi_errno = MPIDIG_global.target_msg_cbs[hdr->handler_id] (buf, buf + hdr->am_hdr_sz,
-                                                               hdr->data_sz, attr, NULL);
-    MPL_free(buf);
-    MPIR_ERR_CHECK(mpi_errno);
+    if (hdr->handler_id == MPIDI_SOCK_DYNAMIC_HANDLER_ID) {
+        /* the queue takes over buf */
+        mpi_errno = MPIDI_SOCK_dynamic_enqueue(hdr, buf);
+        MPIR_ERR_CHECK(mpi_errno);
+    } else {
+        uint32_t attr = 0;      /* is_local = 0, is_async = 0 */
+        MPIDIG_AM_ATTR_SET_VCIS(attr, hdr->src_vci, hdr->dst_vci);
+        mpi_errno = MPIDIG_global.target_msg_cbs[hdr->handler_id] (buf, buf + hdr->am_hdr_sz,
+                                                                   hdr->data_sz, attr, NULL);
+        MPL_free(buf);
+        MPIR_ERR_CHECK(mpi_errno);
+    }
 
   fn_exit:
     return mpi_errno;
