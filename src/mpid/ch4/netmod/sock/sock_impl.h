@@ -24,6 +24,10 @@ void MPIDI_SOCK_conn_close(MPIDI_SOCK_conn_t * conn);
 int MPIDI_SOCK_set_nonblock(int fd);
 
 /* sock_io.c */
+int MPIDI_SOCK_send(MPIDI_av_entry_t * av, int handler_id, const void *am_hdr, MPI_Aint am_hdr_sz,
+                    const void *data, MPI_Aint data_sz, void *pack_buf,
+                    int src_vci, int dst_vci, MPIR_Request * sreq);
+int MPIDI_SOCK_flush(void);
 int MPIDI_SOCK_progress(int *made_progress);
 
 #endif /* SOCK_IMPL_H_INCLUDED */

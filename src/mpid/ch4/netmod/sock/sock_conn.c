@@ -80,6 +80,16 @@ void MPIDI_SOCK_conn_close(MPIDI_SOCK_conn_t * conn)
         conn->fd = -1;
         MPIDI_SOCK_global.pollfds[conn->poll_idx].fd = -1;
     }
+    MPL_free(conn->recv_buf);
+    conn->recv_buf = NULL;
+    while (conn->sendq_head) {
+        MPIDI_SOCK_sendq_elem_t *elem = conn->sendq_head;
+        conn->sendq_head = elem->next;
+        MPL_free(elem->hdr_buf);
+        MPL_free(elem->pack_buf);
+        MPL_free(elem);
+    }
+    conn->sendq_tail = NULL;
 }
 
 /* Create a connection for a connected socket and add it to the poll array.
@@ -104,13 +114,15 @@ static int add_conn(int fd, bool is_outgoing, MPIDI_SOCK_conn_t ** conn_p)
 
     conn->fd = fd;
     conn->is_outgoing = is_outgoing;
+    conn->recv_state = MPIDI_SOCK_RECV_HDR;
+    conn->recv_need = sizeof(MPIDI_SOCK_am_header_t);
 
     int idx = MPIDI_SOCK_global.num_pollfds++;
     conn->poll_idx = idx;
     MPIDI_SOCK_global.conns[idx] = conn;
     MPIDI_SOCK_global.pollfds[idx].fd = fd;
-    /* nothing is read or written on a connection yet */
-    MPIDI_SOCK_global.pollfds[idx].events = 0;
+    /* an outgoing connection is polled for POLLOUT only while its send queue is not empty */
+    MPIDI_SOCK_global.pollfds[idx].events = is_outgoing ? 0 : POLLIN;
     MPIDI_SOCK_global.pollfds[idx].revents = 0;
 
     *conn_p = conn;

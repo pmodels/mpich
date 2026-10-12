@@ -8,6 +8,29 @@
 #include <sys/resource.h>
 #include <unistd.h>
 
+/*
+=== BEGIN_MPI_T_CVAR_INFO_BLOCK ===
+
+categories :
+    - name : CH4_SOCK
+      description : A category for CH4 SOCK netmod variables
+
+cvars:
+    - name        : MPIR_CVAR_CH4_SOCK_EAGER_SIZE
+      category    : CH4_SOCK
+      type        : int
+      default     : 131072
+      class       : none
+      verbosity   : MPI_T_VERBOSITY_USER_BASIC
+      scope       : MPI_T_SCOPE_LOCAL
+      description : >-
+        The max size in bytes of the active message header plus data that the
+        sock netmod sends as an eager message. Larger messages use the
+        rendezvous protocol.
+
+=== END_MPI_T_CVAR_INFO_BLOCK ===
+*/
+
 static void raise_fd_limit(rlim_t * p_fd_limit);
 static int init_listener(void);
 static void print_summary(rlim_t fd_limit, int tag_bits);
@@ -20,6 +43,7 @@ int MPIDI_SOCK_init_local(int *tag_bits)
     int mpi_errno = MPI_SUCCESS;
 
     MPIDI_SOCK_global.listen_fd = -1;
+    MPIDI_SOCK_global.eager_size = MPIR_CVAR_CH4_SOCK_EAGER_SIZE;
 
     rlim_t fd_limit;
     raise_fd_limit(&fd_limit);
@@ -50,6 +74,10 @@ int MPIDI_SOCK_init_local(int *tag_bits)
 int MPIDI_SOCK_mpi_finalize_hook(void)
 {
     int mpi_errno = MPI_SUCCESS;
+
+    /* write out everything that is still queued */
+    mpi_errno = MPIDI_SOCK_flush();
+    MPIR_ERR_CHECK(mpi_errno);
 
     if (!MPIR_CVAR_NO_COLLECTIVE_FINALIZE) {
         /* make sure no process closes its sockets while others may still use them */
@@ -177,6 +205,7 @@ static void print_summary(rlim_t fd_limit, int tag_bits)
     printf("==== SOCK netmod Capability ====\n");
     printf("listening address: %s port %d\n", addr_str, MPIDI_SOCK_global.name.port);
     printf("fd limit: %lu\n", (unsigned long) fd_limit);
+    printf("eager size: %ld\n", (long) MPIDI_SOCK_global.eager_size);
     printf("tag_bits: %d\n", tag_bits);
     printf("================================\n");
 }
