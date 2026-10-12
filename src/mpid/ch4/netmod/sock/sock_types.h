@@ -9,7 +9,8 @@
 #include "mpidimpl.h"
 
 typedef struct {
-    int dummy;
+    int listen_fd;
+    MPIDI_SOCK_name_t name;     /* address of this process */
 } MPIDI_SOCK_global_t;
 
 extern MPIDI_SOCK_global_t MPIDI_SOCK_global;
