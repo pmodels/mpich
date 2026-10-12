@@ -6,7 +6,6 @@
 #include "mpidimpl.h"
 #include "sock_impl.h"
 #include <sys/resource.h>
-#include <fcntl.h>
 #include <unistd.h>
 
 static void raise_fd_limit(rlim_t * p_fd_limit);
@@ -26,6 +25,9 @@ int MPIDI_SOCK_init_local(int *tag_bits)
     raise_fd_limit(&fd_limit);
 
     mpi_errno = init_listener();
+    MPIR_ERR_CHECK(mpi_errno);
+
+    mpi_errno = MPIDI_SOCK_conn_init();
     MPIR_ERR_CHECK(mpi_errno);
 
     /* insert self address */
@@ -55,7 +57,8 @@ int MPIDI_SOCK_mpi_finalize_hook(void)
         MPIR_ERR_CHECK(mpi_errno);
     }
 
-    /* TODO: flush the send queues and close the connections */
+    mpi_errno = MPIDI_SOCK_conn_finalize();
+    MPIR_ERR_CHECK(mpi_errno);
 
     if (MPIDI_SOCK_global.listen_fd >= 0) {
         close(MPIDI_SOCK_global.listen_fd);
@@ -148,11 +151,8 @@ static int init_listener(void)
     MPIR_ERR_CHKANDJUMP2(ret != 0, mpi_errno, MPI_ERR_OTHER, "**listen", "**listen %s %d",
                          MPIR_Strerror(errno, strerrbuf, MPIR_STRERROR_BUF_SIZE), errno);
 
-    int flags = fcntl(fd, F_GETFL, 0);
-    ret = (flags == -1) ? -1 : fcntl(fd, F_SETFL, flags | O_NONBLOCK);
-    MPIR_ERR_CHKANDJUMP2(ret == -1, mpi_errno, MPI_ERR_OTHER, "**ch4_sock_nonblock",
-                         "**ch4_sock_nonblock %s %d",
-                         MPIR_Strerror(errno, strerrbuf, MPIR_STRERROR_BUF_SIZE), errno);
+    mpi_errno = MPIDI_SOCK_set_nonblock(fd);
+    MPIR_ERR_CHECK(mpi_errno);
 
     /* The name is compared as bytes. MPL_get_sockaddr_iface zeros saddr. */
     memset(&MPIDI_SOCK_global.name, 0, sizeof(MPIDI_SOCK_name_t));
