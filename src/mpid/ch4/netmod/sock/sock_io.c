@@ -39,6 +39,8 @@ int MPIDI_SOCK_send(MPIDI_av_entry_t * av, int handler_id, const void *am_hdr, M
         mpi_errno = MPIDI_SOCK_conn_connect(av, &conn);
         MPIR_ERR_CHECK(mpi_errno);
     }
+    MPIR_ERR_CHKANDJUMP1(conn->fd < 0, mpi_errno, MPI_ERR_OTHER, "**ch4_sock_connfailed",
+                         "**ch4_sock_connfailed %s", conn->peer);
 
     MPIDI_SOCK_am_header_t hdr;
     hdr.handler_id = handler_id;
@@ -254,8 +256,10 @@ static int conn_flush(MPIDI_SOCK_conn_t * conn, int *made_progress)
     goto fn_exit;
 }
 
+static void conn_fail(MPIDI_SOCK_conn_t * conn, int mpi_errno);
+
 /* Write as much as the socket takes without blocking. *p_written is 0 if the
- * socket is full. */
+ * socket is full. On an error, the connection is failed with conn_fail. */
 static int sock_writev(MPIDI_SOCK_conn_t * conn, struct iovec *iov, int iov_cnt,
                        MPI_Aint * p_written)
 {
@@ -274,8 +278,8 @@ static int sock_writev(MPIDI_SOCK_conn_t * conn, struct iovec *iov, int iov_cnt,
     } while (n < 0 && errno == EINTR);
 
     if (n < 0) {
-        MPIR_ERR_CHKANDJUMP2(errno != EAGAIN && errno != EWOULDBLOCK, mpi_errno, MPI_ERR_OTHER,
-                             "**ch4_sock_write", "**ch4_sock_write %s %d",
+        MPIR_ERR_CHKANDJUMP3(errno != EAGAIN && errno != EWOULDBLOCK, mpi_errno, MPI_ERR_OTHER,
+                             "**ch4_sock_write", "**ch4_sock_write %s %s %d", conn->peer,
                              MPIR_Strerror(errno, strerrbuf, MPIR_STRERROR_BUF_SIZE), errno);
         n = 0;
     }
@@ -284,18 +288,49 @@ static int sock_writev(MPIDI_SOCK_conn_t * conn, struct iovec *iov, int iov_cnt,
   fn_exit:
     return mpi_errno;
   fn_fail:
+    conn_fail(conn, mpi_errno);
     goto fn_exit;
+}
+
+/* An outgoing connection got an error. Close it and complete the requests of
+ * its queued messages with the error. Later sends on it fail. */
+static void conn_fail(MPIDI_SOCK_conn_t * conn, int mpi_errno)
+{
+    /* Take the queue first. The callbacks may send on this connection. */
+    MPIDI_SOCK_sendq_elem_t *elem = conn->sendq_head;
+    conn->sendq_head = NULL;
+    conn->sendq_tail = NULL;
+    MPIDI_SOCK_conn_close(conn);
+
+    while (elem) {
+        MPIDI_SOCK_sendq_elem_t *next = elem->next;
+        MPIR_Request *sreq = elem->sreq;
+        int handler_id = elem->handler_id;
+        MPL_free(elem->hdr_buf);
+        MPL_free(elem->pack_buf);
+        MPL_free(elem);
+
+        if (sreq) {
+            /* Only the class: the error code refers to an entry in the error
+             * ring, which does not last for many requests. The caller that
+             * ran into the error returns the full one. */
+            sreq->status.MPI_ERROR = MPIR_ERR_GET_CLASS(mpi_errno);
+            MPIDIG_global.origin_cbs[handler_id] (sreq);
+        }
+        elem = next;
+    }
 }
 
 /* ---- receiving ---- */
 
 /* Each connection has a receive state machine that progress resumes: the
- * netmod header, then either the am header and data together (buffered) or
- * the am header, the handler and the data (direct). A close in the middle of
- * a message is an error. */
+ * hello (accepted connections only), the netmod header, then either the am
+ * header and data together (buffered) or the am header, the handler and the
+ * data (direct). A read error or a close in the middle of a message closes
+ * the connection, so that the error is reported once. */
 
 static int recv_bytes(MPIDI_SOCK_conn_t * conn, int *made_progress, bool * p_stop);
-static int recv_state_done(MPIDI_SOCK_conn_t * conn, bool * p_msg_done);
+static int recv_state_done(MPIDI_SOCK_conn_t * conn, bool * p_msg_done, bool * p_stop);
 
 /* Read from an incoming connection and run the handler of each complete
  * message. */
@@ -318,8 +353,11 @@ static int conn_recv(MPIDI_SOCK_conn_t * conn, int *made_progress)
         }
 
         bool msg_done = false;
-        mpi_errno = recv_state_done(conn, &msg_done);
+        mpi_errno = recv_state_done(conn, &msg_done, &stop);
         MPIR_ERR_CHECK(mpi_errno);
+        if (stop) {
+            break;
+        }
         if (msg_done) {
             num_msgs++;
         }
@@ -342,7 +380,9 @@ static int recv_bytes(MPIDI_SOCK_conn_t * conn, int *made_progress, bool * p_sto
     char *p;
     MPI_Aint want = conn->recv_need - conn->recv_got;
     bool is_chunk = false;
-    if (conn->recv_state == MPIDI_SOCK_RECV_HDR) {
+    if (conn->recv_state == MPIDI_SOCK_RECV_HELLO) {
+        p = (char *) &conn->recv_hello + conn->recv_got;
+    } else if (conn->recv_state == MPIDI_SOCK_RECV_HDR) {
         p = (char *) &conn->recv_hdr + conn->recv_got;
     } else if (conn->recv_state == MPIDI_SOCK_RECV_DATA) {
         if (conn->recv_direct) {
@@ -366,16 +406,23 @@ static int recv_bytes(MPIDI_SOCK_conn_t * conn, int *made_progress, bool * p_sto
         if (errno == EAGAIN || errno == EWOULDBLOCK) {
             goto fn_exit;
         }
-        MPIR_ERR_SETANDJUMP2(mpi_errno, MPI_ERR_OTHER, "**ch4_sock_read",
-                             "**ch4_sock_read %s %d",
-                             MPIR_Strerror(errno, strerrbuf, MPIR_STRERROR_BUF_SIZE), errno);
+        /* close it so that the error is reported once */
+        int err = errno;
+        bool is_peer = (conn->recv_state != MPIDI_SOCK_RECV_HELLO);
+        MPIDI_SOCK_conn_close(conn);
+        MPIR_ERR_CHKANDJUMP3(is_peer, mpi_errno, MPI_ERR_OTHER, "**ch4_sock_read",
+                             "**ch4_sock_read %s %s %d", conn->peer,
+                             MPIR_Strerror(err, strerrbuf, MPIR_STRERROR_BUF_SIZE), err);
+        goto fn_exit;
     } else if (n == 0) {
         /* The peer closed the connection. That is expected between messages,
-         * when the peer finalizes. */
+         * when the peer finalizes. Before the hello message it is not a peer. */
         *p_stop = true;
-        bool in_msg = (conn->recv_state != MPIDI_SOCK_RECV_HDR || conn->recv_got > 0);
+        bool in_msg = (conn->recv_state != MPIDI_SOCK_RECV_HELLO &&
+                       (conn->recv_state != MPIDI_SOCK_RECV_HDR || conn->recv_got > 0));
         MPIDI_SOCK_conn_close(conn);
-        MPIR_ERR_CHKANDJUMP(in_msg, mpi_errno, MPI_ERR_OTHER, "**ch4_sock_closed");
+        MPIR_ERR_CHKANDJUMP1(in_msg, mpi_errno, MPI_ERR_OTHER, "**ch4_sock_closed",
+                             "**ch4_sock_closed %s", conn->peer);
         goto fn_exit;
     }
 
@@ -409,11 +456,24 @@ static int dispatch_message(MPIDI_SOCK_conn_t * conn);
 static void conn_recv_reset(MPIDI_SOCK_conn_t * conn);
 
 /* All the bytes of the current state are read: move to the next state, or
- * dispatch the message once it is complete */
-static int recv_state_done(MPIDI_SOCK_conn_t * conn, bool * p_msg_done)
+ * dispatch the message once it is complete. *p_stop is set when the
+ * connection is closed. */
+static int recv_state_done(MPIDI_SOCK_conn_t * conn, bool * p_msg_done, bool * p_stop)
 {
     int mpi_errno = MPI_SUCCESS;
     MPIDI_SOCK_am_header_t *hdr = &conn->recv_hdr;
+
+    if (conn->recv_state == MPIDI_SOCK_RECV_HELLO) {
+        if (conn->recv_hello.magic != MPIDI_SOCK_HELLO_MAGIC ||
+            conn->recv_hello.version != MPIDI_SOCK_HELLO_VERSION) {
+            /* not one of us, drop it */
+            MPIDI_SOCK_conn_close(conn);
+            *p_stop = true;
+            goto fn_exit;
+        }
+        conn_recv_reset(conn);
+        goto fn_exit;
+    }
 
     if (conn->recv_state == MPIDI_SOCK_RECV_HDR) {
         /* Large messages are received directly. Dynamic messages are not
