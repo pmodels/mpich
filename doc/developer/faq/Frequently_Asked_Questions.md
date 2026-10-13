@@ -594,7 +594,7 @@ A: MPICH opens ports for two separate purposes, and each has its own setting:
 | Connections | Setting |
 |---|---|
 | Hydra: between `mpiexec` and its proxies | `MPIEXEC_PORT_RANGE=<low>:<high>` |
-| MPI processes, ch3 (tcp and sock) | `MPICH_PORT_RANGE=<low>:<high>` |
+| MPI processes, ch3 (tcp and sock) and ch4:sock | `MPICH_PORT_RANGE=<low>:<high>` |
 | MPI processes, ch4:ofi with the tcp provider | `FI_TCP_PORT_LOW_RANGE=<low>` and `FI_TCP_PORT_HIGH_RANGE=<high>` |
 | MPI processes, ch4:ucx over tcp | `UCX_TCP_PORT_RANGE=<low>-<high>` |
 
@@ -602,14 +602,14 @@ Set these variables before starting your application with `mpiexec`. The
 output of `mpichversion` shows which device your MPICH uses.
 
 Hydra also reads `MPICH_PORT_RANGE`, and uses it instead of
-`MPIEXEC_PORT_RANGE` if both are set. With ch3, one variable is therefore
+`MPIEXEC_PORT_RANGE` if both are set. With ch3 or ch4:sock, one variable is therefore
 enough to restrict both kinds of connections to ports between 10000 and 10100:
 
 ```
 export MPICH_PORT_RANGE=10000:10100
 ```
 
-With ch4, set the variables of the network library as well. For example, with
+With ch4:ofi or ch4:ucx, set the variables of the network library as well. For example, with
 ch4:ofi and the tcp provider:
 
 ```
