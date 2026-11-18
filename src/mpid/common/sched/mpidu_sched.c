@@ -1193,7 +1193,13 @@ int MPIDU_Sched_progress(int vci, int *made_progress)
      * For example, with MPI_Comm_idup, sched_cb_gcn_allocate_cid will call MPIR_Allreduce.
      * This inner progress should skip Sched progress to avoid recursive situation.
      */
+#if MPICH_THREAD_GRANULARITY == MPICH_THREAD_GRANULARITY__GLOBAL
+    /* process-wide: call_user_op may release the global lock in the middle of sched progress */
+    static int in_sched_progress = 0;
+#else
+    /* set while this thread holds SCHED_LIST_MUTEX */
     static MPL_TLS int in_sched_progress = 0;
+#endif
 
     if (in_sched_progress) {
         return MPI_SUCCESS;
