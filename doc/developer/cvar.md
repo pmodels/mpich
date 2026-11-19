@@ -6,7 +6,7 @@
 - [CH4 Device Layer](#ch4-device-layer) (92)
 - [CH3 Device Layer](#ch3-device-layer) (25)
 - [Process Management](#process-management) (7)
-- [ROMIO (MPI-IO)](#romio-mpi-io) (6)
+- [ROMIO (MPI-IO)](#romio-mpi-io) (7)
 - [Debugging and Development](#debugging-and-development) (15)
 - [Other](#other) (26)
 
@@ -3463,6 +3463,15 @@ Selects how the starting and ending offsets are collected for aggregator collect
 * false - two or three `MPI_Allgather` calls.
 
 Used in functions: `ad_get_env_vars`, which copies it to `romio_tunegather` for `ADIOI_GPFS_WriteStridedColl`, `ADIOI_GPFS_ReadStridedColl`, `ADIOI_LUSTRE_WriteStridedColl`
+
+### MPIR_CVAR_ROMIO_PTHREADIO
+
+Enables a background write thread in two-phase collective writes: a pthread writes one round while the main thread aggregates the data of the next. Useful for large files that need several rounds (more than `cb_buffer_size` of data per aggregator). The user must ensure there is hardware resource for the thread to run. Also read from the legacy ROMIO environment variable `ROMIO_PTHREADIO`.
+
+* false - default, writes are done by the main thread.
+* true - writes are done by a background thread.
+
+Used in functions: `ad_get_env_vars`, which copies it to `romio_pthreadio` for `ADIOI_Exch_and_write`, `ADIOI_LUSTRE_Exch_and_write`, `ADIOI_OneSidedWriteAggregation`, `ADIOI_OneSidedReadAggregation`, `ADIOI_P2PContigWriteAggregation`, `ADIOI_P2PContigReadAggregation`
 
 ## Debugging and Development
 

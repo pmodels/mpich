@@ -124,12 +124,12 @@ cvars:
       verbosity   : MPI_T_VERBOSITY_USER_BASIC
       scope       : MPI_T_SCOPE_ALL_EQ
       description : >-
-        Enables a very simple form of asynchronous I/O where a pthread is
-        spawned to do the POSIX writes while the main thread does the data
-        aggregation - useful for large files where multiple rounds are
-        required (more than cb_buffer_size of data per aggregator). The user
-        must ensure there is hardware resource available for the thread to
-        run.
+        Enables a very simple form of asynchronous I/O in two-phase
+        collective writes: a pthread does the writes of one round while the
+        main thread does the data aggregation of the next - useful for large
+        files where multiple rounds are required (more than cb_buffer_size of
+        data per aggregator). The user must ensure there is hardware resource
+        available for the thread to run.
 
 === END_MPI_T_CVAR_INFO_BLOCK ===
 */
