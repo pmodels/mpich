@@ -1160,7 +1160,8 @@ int MPII_Treeutil_tree_topology_wave_init(MPIR_Comm * comm, int k, int root, boo
     /* free memory */
     for (dim = 0; dim <= MPIR_Process.coords_dims - 1; ++dim)
         utarray_done(&hierarchy[dim]);
-    utarray_free(unv_set);
+    if (unv_set)
+        utarray_free(unv_set);
     for (int i = 0; i < minHeaps.total; i++)
         deleteMinHeap(&minHeaps.heap[i]);
     heap_vector_free(&minHeaps);
