@@ -278,7 +278,7 @@ sub dfs_visit {
     my $out_arr_ref = shift;
 
     $colors_ref->{$u} = $GRAY;
-    foreach my $v (keys %{$dag_ref->{$u}}) {
+    foreach my $v (reverse sort keys %{$dag_ref->{$u}}) {
         # detect cycles in the graph at this point, see ("Classification of edges"
         # in CLR)
         if ((exists $colors_ref->{$v}) && $colors_ref->{$v} == $GRAY) {
@@ -316,7 +316,9 @@ sub topo_sort {
     foreach my $u (keys %$dag_ref) {
         $colors_ref->{$u} = $WHITE;
     }
-    foreach my $u (keys %$dag_ref) {
+    # visit in a fixed order so the output is reproducible; finished vertices
+    # are prepended, so going in reverse keeps unordered files alphabetical
+    foreach my $u (reverse sort keys %$dag_ref) {
         if ($colors_ref->{$u} == $WHITE) {
             dfs_visit($dag_ref, $colors_ref, $u, $out_arr_ref);
         }
