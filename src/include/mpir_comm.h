@@ -228,7 +228,6 @@ struct MPIR_Comm {
         int step2_nphases[MAX_RADIX - 1];
         int **step2_nbrs[MAX_RADIX - 1];
         int nbrs_defined[MAX_RADIX - 1];
-        void **recexch_allreduce_nbr_buffer;
         void *tmpbuf;           /* see coll_tmpbuf.c */
         MPI_Aint tmpbuf_size;
         bool tmpbuf_in_use;

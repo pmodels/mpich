@@ -24,7 +24,6 @@ int MPII_Recexchalgo_comm_init(MPIR_Comm * comm)
         comm->coll.step1_recvfrom[i] = NULL;
         comm->coll.step2_nbrs[i] = NULL;
     }
-    comm->coll.recexch_allreduce_nbr_buffer = NULL;
 
     return mpi_errno;
 }
@@ -45,12 +44,6 @@ int MPII_Recexchalgo_comm_cleanup(MPIR_Comm * comm)
         }
         if (comm->coll.step1_recvfrom[i])
             MPL_free(comm->coll.step1_recvfrom[i]);
-    }
-
-    if (comm->coll.recexch_allreduce_nbr_buffer) {
-        for (j = 0; j < 2 * (MAX_RADIX - 1); j++)
-            MPL_free(comm->coll.recexch_allreduce_nbr_buffer[j]);
-        MPL_free(comm->coll.recexch_allreduce_nbr_buffer);
     }
 
     return mpi_errno;
