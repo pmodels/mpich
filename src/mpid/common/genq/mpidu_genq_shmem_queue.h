@@ -133,9 +133,19 @@ static inline int MPIDU_genqi_nem_mpsc_enqueue(MPIDU_genqi_shmem_pool_s * pool_o
 
 /* NEMESIS MPMC QUEUE */
 
+/* The head is a tagged handle, tag << 32 | handle, and a successful dequeue increments the tag.
+ * Without the tag, the dequeue is subject to ABA: between a consumer loading the head and its
+ * next pointer and the CAS, other consumers can take both cells and the head cell can be freed
+ * back and become the head again. The CAS would then succeed and install a next pointer to a cell
+ * that is already in use, handing that cell out twice. Handles are offsets into the slab plus one,
+ * and the slab size is an int, so a handle fits in 32 bits. */
+
+#define MPIDU_GENQI_MPMC_HANDLE(v) ((void *) (uintptr_t) ((v) & 0xffffffff))
+#define MPIDU_GENQI_MPMC_NEXT_TAG(v) ((((v) >> 32) + 1) << 32)
+
 static inline int MPIDU_genqi_nem_mpmc_init(MPIDU_genq_shmem_queue_u * queue)
 {
-    MPL_atomic_store_ptr(&queue->q.head.m, NULL);
+    MPL_atomic_store_uint64(&queue->q.head.tagged, 0);
     MPL_atomic_store_ptr(&queue->q.tail.m, NULL);
     return 0;
 }
@@ -149,12 +159,14 @@ static inline int MPIDU_genqi_nem_mpmc_dequeue(MPIDU_genqi_shmem_pool_s * pool_o
      * contention on this lock. If this is heavily contended, eventually this will give up and kick
      * back out to the full progress engine. */
     while (counter++ <= 20) {
-        void *handle = MPL_atomic_load_ptr(&queue->q.head.m);
+        uint64_t head = MPL_atomic_load_uint64(&queue->q.head.tagged);
+        void *handle = MPIDU_GENQI_MPMC_HANDLE(head);
         if (!handle) {
             /* queue is empty */
             *cell = NULL;
             break;
         } else {
+            uint64_t tag = MPIDU_GENQI_MPMC_NEXT_TAG(head);
             MPIDU_genqi_shmem_cell_header_s *cell_h = NULL;
             cell_h = HANDLE_TO_HEADER(pool_obj, handle);
             *cell = HEADER_TO_CELL(cell_h);
@@ -162,7 +174,8 @@ static inline int MPIDU_genqi_nem_mpmc_dequeue(MPIDU_genqi_shmem_pool_s * pool_o
             void *next_handle = MPL_atomic_load_ptr(&cell_h->u.nem_queue.next_m);
             if (next_handle != NULL) {
                 /* just dequeue the head */
-                if (MPL_atomic_cas_ptr(&queue->q.head.m, handle, next_handle) != handle) {
+                if (MPL_atomic_cas_uint64(&queue->q.head.tagged, head,
+                                          tag | (uintptr_t) next_handle) != head) {
                     /* Multiple head dequeues at the same time. Give up holding the head of the queue
                      * and start over. */
                     *cell = NULL;
@@ -171,7 +184,7 @@ static inline int MPIDU_genqi_nem_mpmc_dequeue(MPIDU_genqi_shmem_pool_s * pool_o
             } else {
                 /* single element, tail == head,
                  * have to make sure no enqueuing is in progress */
-                if (MPL_atomic_cas_ptr(&queue->q.head.m, handle, NULL) != handle) {
+                if (MPL_atomic_cas_uint64(&queue->q.head.tagged, head, tag) != head) {
                     /* Conflicts over head/tail pointers. Give up holding the head of the queue and
                      * start over. */
                     *cell = NULL;
@@ -184,8 +197,8 @@ static inline int MPIDU_genqi_nem_mpmc_dequeue(MPIDU_genqi_shmem_pool_s * pool_o
                     do {
                         next_handle = MPL_atomic_load_ptr(&cell_h->u.nem_queue.next_m);
                     } while (next_handle == NULL);
-                    /* then set the header */
-                    MPL_atomic_store_ptr(&queue->q.head.m, next_handle);
+                    /* then set the header. The head is empty and only we may set it. */
+                    MPL_atomic_store_uint64(&queue->q.head.tagged, tag | (uintptr_t) next_handle);
                 }
             }
             break;
@@ -206,8 +219,9 @@ static inline int MPIDU_genqi_nem_mpmc_enqueue(MPIDU_genqi_shmem_pool_s * pool_o
     void *tail_handle = NULL;
     tail_handle = MPL_atomic_swap_ptr(&queue->q.tail.m, handle);
     if (tail_handle == NULL) {
-        /* queue was empty */
-        MPL_atomic_store_ptr(&queue->q.head.m, handle);
+        /* queue was empty. The handle part of the head is zero and no consumer writes the head
+         * until it is set, so adding the handle sets it and keeps the tag. */
+        MPL_atomic_fetch_add_uint64(&queue->q.head.tagged, (uintptr_t) handle);
     } else {
         MPIDU_genqi_shmem_cell_header_s *tail_cell_h = NULL;
         tail_cell_h = HANDLE_TO_HEADER(pool_obj, tail_handle);
