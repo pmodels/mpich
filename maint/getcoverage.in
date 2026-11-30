@@ -41,6 +41,7 @@
 # determine which type the break is without parsing the program :(.
 #
 use warnings;
+use FindBin;
 
 $includeFileInOutput = 0;
 $skipErrExits = 1;
@@ -108,7 +109,7 @@ for (@ARGV) {
 	# Create the coverage in default web pages for the device
 	# named as an argument (e.g., maint/getcoverage -webpages=ch3:sock)
 	my $device = $1;
-	my $weblocbase = "@abs_mpichsrcdir@/www/coverage";
+	my $weblocbase = "$FindBin::RealBin/../www/coverage";
 	my $webloc     = $weblocbase . "/$device";
 	$annoteSrcDir = $webloc;
 	$annoteFiles  = 1;

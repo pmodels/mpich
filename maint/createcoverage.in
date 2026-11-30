@@ -11,7 +11,8 @@
 # The default approach is to prepare the coverage for this MPICH 
 # distribution and to place the coverage web pages into a 
 # (mpichsrc)/www/coverage
-srcdir=@abs_mpichsrcdir@
+# the MPICH source directory that contains this script
+srcdir=$(cd "$(dirname "$0")/.." && pwd)
 tsuites=$srcdir/tests/mpi
 weblocbase=$srcdir/www/coverage
 weblocprefix=""
