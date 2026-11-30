@@ -121,6 +121,14 @@ sub run_cmd
     }
 }
 
+# Like run_cmd, but a failure is not fatal (e.g. the first latex passes)
+sub try_cmd
+{
+    my $cmd = shift;
+
+    system("$cmd >> $root/$logfile 2>&1");
+}
+
 # Remove build leftovers (autoconf backups, autom4te caches, Python byte
 # code) from a package directory in the current directory, then tar it up
 # and copy the tarball to $root. The docs build and each "autogen.sh -do=..." run after
@@ -133,6 +141,93 @@ sub make_tarball
     run_cmd("find $name -name '*~' -type f -delete");
     run_cmd("tar -czvf $name.tar.gz $name");
     run_cmd("cp -a $name.tar.gz ${root}/");
+}
+
+# Create the doc directly instead of running full configure
+sub make_doc
+{
+    my ($srcdir, $mpich_version, $has_asciidoctor, $has_latex) = @_;
+
+    if ($has_asciidoctor) {
+        print("===> Creating man pages and HTML documentation... ");
+        # [source dir, file listing the pages, list variable, man dir, html dir]
+        my @doc_sets = (
+            [".", "doc/Makefile.mk", "doc3_src", "man/man3", "www/www3"],
+            ["src/pm/hydra", "Makefile.am", "doc1_src", "man/man1", "www/www1"],
+            ["src/binding/fortran", "Makefile.am", "doc3_src",
+             "src/binding/fortran/man/man3", "www/www3"],
+        );
+        foreach my $s (@doc_sets) {
+            my ($dir, $listfile, $var, $mandir, $htmldir) = @$s;
+            my @src = map { "$srcdir/$dir/$_" } get_doc_src("$srcdir/$dir", $listfile, $var);
+            run_asciidoctor("manpage", $mandir, @src);
+            run_asciidoctor("html5", $htmldir, @src);
+        }
+        run_cmd("$srcdir/maint/alias_mancnst -srcdir=$srcdir");
+        run_cmd("$srcdir/maint/createhtmlindex -wwwroot=. -srcdir=$srcdir");
+        run_cmd("cp -a man www $srcdir");
+        # the Fortran binding installs its own man pages
+        run_cmd("cp -a src/binding/fortran/man $srcdir/src/binding/fortran");
+        print("done\n");
+    }
+
+    if ($has_latex) {
+        print("===> Creating PDF documentation... ");
+        foreach my $doc ("doc/userguide/user", "doc/installguide/install") {
+            my ($dir, $name) = ($doc =~ m{(.*)/(\w+)$});
+            run_cmd("mkdir -p $dir");
+            open(my $in, "<", "$srcdir/$doc.tex.vin") or die "Can't open $srcdir/$doc.tex.vin\n";
+            open(my $out, ">", "$doc.tex") or die "Can't create $doc.tex\n";
+            while (<$in>) {
+                s/%MPICH_VERSION%/$mpich_version/g;
+                print $out $_;
+            }
+            close($in);
+            close($out);
+            my $env = "cd $dir && TEXINPUTS='.:$srcdir/$dir:' BIBINPUTS='.:$srcdir/$dir:'";
+            my $latex = "$env latex -interaction=nonstopmode $name.tex";
+            try_cmd($latex);
+            try_cmd("$env bibtex $name") if -e "$srcdir/$doc.bib";
+            try_cmd($latex);
+            run_cmd($latex);
+            run_cmd("$env dvipdfm $name.dvi");
+            run_cmd("cp -a $doc.pdf $srcdir/$dir");
+        }
+        print("done\n");
+    }
+}
+
+# Return the .adoc files that the "$var =" and "$var +=" lines of a Makefile
+# list, following its includes; paths are relative to $dir
+sub get_doc_src
+{
+    my ($dir, $file, $var) = @_;
+    my @src;
+
+    open(my $in, "<", "$dir/$file") or die "Can't open $dir/$file\n";
+    my $text = do { local $/; <$in> };
+    close($in);
+    $text =~ s/\\\n/ /g;
+    foreach my $line (split /\n/, $text) {
+        if ($line =~ /^include\s+\$\((?:top_)?srcdir\)\/(\S+)/) {
+            push @src, get_doc_src($dir, $1, $var);
+        }
+        elsif ($line =~ /^$var\s*\+?=(.*)/) {
+            push @src, grep { /\.adoc$/ } split(/\s+/, $1);
+        }
+    }
+    return @src;
+}
+
+# Run asciidoctor in batches for efficiency
+sub run_asciidoctor
+{
+    my ($backend, $outdir, @src) = @_;
+
+    run_cmd("mkdir -p $outdir");
+    while (my @batch = splice(@src, 0, 200)) {
+        run_cmd("asciidoctor -b $backend -D $outdir @batch");
+    }
 }
 
 GetOptions(
@@ -269,37 +364,10 @@ print("done\n");
 
 # Get docs
 if ($has_asciidoctor || $has_latex) {
-    print("===> Creating secondary codebase for the docs... ");
     run_cmd("mkdir ${expdir}-build");
     chdir("${expdir}-build");
-    run_cmd("${expdir}/configure --with-device=ch4:stubnm --disable-cxx");
-    print("done\n");
-
-    if ($has_asciidoctor) {
-        print("===> Creating man pages and HTML documentation... ");
-        run_cmd("make mandoc && make htmldoc");
-        run_cmd("cp -a man ${expdir}");
-        run_cmd("cp -a www ${expdir}");
-        # the Fortran binding installs its own man pages; they are built only
-        # when the docs build configures the Fortran binding
-        if (-d "src/binding/fortran/man") {
-            run_cmd("cp -a src/binding/fortran/man ${expdir}/src/binding/fortran");
-            print("done\n");
-        }
-        else {
-            print("done\n");
-            print("\tWARNING: Fortran binding not configured. Fortran man pages\n");
-            print("\t         will be skipped in the release package.\n\n");
-        }
-    }
-
-    if ($has_latex) {
-        print("===> Creating PDF documentation... ");
-        run_cmd("make latexdoc");
-        run_cmd("cp -a doc/userguide/user.pdf ${expdir}/doc/userguide");
-        run_cmd("cp -a doc/installguide/install.pdf ${expdir}/doc/installguide");
-        print("done\n");
-    }
+    chomp(my $mpich_version = $current_ver);
+    make_doc($expdir, $mpich_version, $has_asciidoctor, $has_latex);
 }
 
 if ($has_latex) {
