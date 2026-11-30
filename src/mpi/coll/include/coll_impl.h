@@ -39,6 +39,13 @@ int MPIR_Coll_comm_init(MPIR_Comm * comm);
 /* Function to cleanup any communicators for collectives */
 int MPII_Coll_comm_cleanup(MPIR_Comm * comm);
 
+void MPII_Coll_tmpbuf_comm_init(MPIR_Comm * comm);
+void MPII_Coll_tmpbuf_comm_cleanup(MPIR_Comm * comm);
+/* malloc/free for scratch buffers within a blocking collective, served from a per-comm slab
+ * when possible */
+void *MPIR_Coll_tmpbuf_alloc(MPIR_Comm * comm, MPI_Aint size);
+void MPIR_Coll_tmpbuf_free(MPIR_Comm * comm, void *buf);
+
 /* Hook for any collective algorithms related initialization */
 int MPII_Coll_init(void);
 
