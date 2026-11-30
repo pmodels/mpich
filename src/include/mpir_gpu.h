@@ -25,8 +25,12 @@ cvars:
       scope       : MPI_T_SCOPE_ALL_EQ
       description : >-
         Control MPICH GPU support. If set to 0, all GPU support is disabled
-        and we do not query the buffer type internally because we assume
-        no GPU buffer is use.
+        and MPICH does not query buffer types, treating every buffer as plain
+        host memory. Keep it enabled if the application passes any memory
+        allocated by a GPU runtime to MPI, including host memory such as
+        Level Zero host USM (zeMemAllocHost, sycl::malloc_host). With it set
+        to 0, such buffers can fail in the intranode single-copy paths (CMA,
+        XPMEM) and in the netmod, with errors, wrong data, crashes or hangs.
 
     - name        : MPIR_CVAR_GPU_HAS_WAIT_KERNEL
       category    : GPU
