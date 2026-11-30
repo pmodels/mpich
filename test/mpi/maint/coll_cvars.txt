@@ -188,10 +188,10 @@ algorithms:
             recursive_doubling
             ring
             recexch_doubling
-                .MPIR_CVAR_ALLGATHER_RECEXCH_KVAL=2,3,4
+                .MPIR_CVAR_ALLGATHER_RECEXCH_KVAL=2,3,4,9
                 .MPIR_CVAR_ALLGATHER_RECEXCH_SINGLE_PHASE_RECV=0,1
             recexch_halving
-                .MPIR_CVAR_ALLGATHER_RECEXCH_KVAL=2,3,4
+                .MPIR_CVAR_ALLGATHER_RECEXCH_KVAL=2,3,4,9
                 .MPIR_CVAR_ALLGATHER_RECEXCH_SINGLE_PHASE_RECV=0,1
             circ_graph
                 .MPIR_CVAR_CIRC_GRAPH_CHUNK_SIZE=0,1024,131072,262144
