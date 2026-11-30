@@ -95,9 +95,9 @@ static int MPIR_Allgather_intra_recexch(const void *sendbuf, MPI_Aint sendcount,
 
     is_instep2 = (step1_sendto == -1);  /* whether this rank participates in Step 2 */
 
-    /* This should have been allocated in one of the branches above, but Klocwork doesn't seem to
-     * understand that so this is a hint. */
-    MPIR_Assert(recv_reqs);
+    /* Ranks in Step 2 got recv_reqs from one of the branches above, but Klocwork doesn't seem to
+     * understand that so this is a hint. Ranks outside Step 2 with k > MAX_RADIX have none. */
+    MPIR_Assert(!is_instep2 || recv_reqs);
 
     if (!is_inplace && is_instep2) {
         /* copy the data to recvbuf but only if you are a rank participating in Step 2 */
