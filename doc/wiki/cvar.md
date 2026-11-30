@@ -3651,7 +3651,7 @@ Used in functions: `MPID_nem_lmt_RndvSend`, `pkt_CTS_handler`, `MPIR_Request_is_
 
 Controls whether MPICH initializes GPU support, enables GPU pointer detection and GPU-aware helper paths, reports supported GPU memory kinds, initializes Yaksa with GPU support, enables CH4 IPC GPU setup when the GPU SHM module is built, and requests OFI HMEM capability when OFI HMEM is enabled. During initialization, MPICH may set this CVAR to disabled if no GPU devices are found. Compile-time GPU support and per-thread GPU disable state can also prevent GPU helper paths from being used.
 
-* 0 - Disables MPICH GPU support and treats buffers as host memory for internal GPU queries.
+* 0 - Disables MPICH GPU support and treats buffers as host memory for internal GPU queries. Memory allocated by a GPU runtime, including host memory such as Level Zero host USM (`zeMemAllocHost`, `sycl::malloc_host`), is then unsupported as an MPI buffer: it can fail in the intranode single-copy paths (CMA, XPMEM) and in the netmod.
 * 1 - default, enables MPICH GPU support when GPU support is available and devices are present.
 
 Used in functions: `MPII_init_gpu`, `MPII_finalize_gpu`, `MPIR_get_supported_memory_kinds`, `init_gpu_kinds`, `MPIDI_IPC_comm_bootstrap`, `MPID_Init`, `MPIDI_OFI_init_hints`, `MPIR_Typerep_init`, `MPIR_GPU_query_support_impl`, `MPIDI_GPU_init_local`

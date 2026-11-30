@@ -19,8 +19,9 @@ cvars:
       verbosity   : MPI_T_VERBOSITY_USER_BASIC
       scope       : MPI_T_SCOPE_ALL_EQ
       description : >-
-        Set to 1 to manually enable CMA. It is disabled by default because the CMA requires
-        the ptrace_scope permission, which is often disabled.
+        Set to 0 to disable CMA (cross memory attach) single-copy transfers for
+        intranode messages. It is enabled by default, and MPICH turns it off at
+        initialization if the Linux Yama ptrace_scope setting does not allow CMA.
 
     - name        : MPIR_CVAR_CH4_IPC_CMA_P2P_THRESHOLD
       category    : CH4
