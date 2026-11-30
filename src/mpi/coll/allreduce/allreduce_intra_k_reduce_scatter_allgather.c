@@ -28,7 +28,6 @@ int MPIR_Allreduce_intra_k_reduce_scatter_allgather(const void *sendbuf,
     int i, j, x, phase, recv_phase, p_of_k, T;
     bool in_step2 = true;
     int index = 0, comm_alloc = 1;
-    MPIR_Request *sreqs[MAX_RADIX * 2], *rreqs[MAX_RADIX * 2];
     MPIR_Request **send_reqs = NULL, **recv_reqs = NULL;
     int num_sreq = 0, num_rreq = 0, total_phases = 0;
     void *tmp_recvbuf = NULL;
@@ -58,15 +57,6 @@ int MPIR_Allreduce_intra_k_reduce_scatter_allgather(const void *sendbuf,
         MPII_Recexchalgo_get_neighbors(rank, nranks, &k, &step1_sendto,
                                        &step1_recvfrom, &step1_nrecvs,
                                        &step2_nbrs, &step2_nphases, &p_of_k, &T);
-        /* Allocate requests */
-        if (step1_sendto == -1) {
-            recv_reqs =
-                (MPIR_Request **) MPL_malloc((k - 1) * 2 * sizeof(MPIR_Request *), MPL_MEM_BUFFER);
-            MPIR_ERR_CHKANDJUMP(!recv_reqs, mpi_errno, MPI_ERR_OTHER, "**nomem");
-            send_reqs =
-                (MPIR_Request **) MPL_malloc((k - 1) * 2 * sizeof(MPIR_Request *), MPL_MEM_BUFFER);
-            MPIR_ERR_CHKANDJUMP(!send_reqs, mpi_errno, MPI_ERR_OTHER, "**nomem");
-        }
     } else {
         index = k - 2;  /* we calculate starting k = 2 */
         /* If this is the first time a recursive exchange is called with k, populate the nbr calculation in
@@ -92,10 +82,11 @@ int MPIR_Allreduce_intra_k_reduce_scatter_allgather(const void *sendbuf,
         step1_nrecvs = comm->coll.step1_nrecvs[index];
         step2_nbrs = comm->coll.step2_nbrs[index];
         step2_nphases = comm->coll.step2_nphases[index];
-
-        recv_reqs = rreqs;
-        send_reqs = sreqs;
     }
+    /* recv_reqs and send_reqs, 2 * (k - 1) each */
+    MPIR_CHKLMEM_MALLOC(recv_reqs, 4 * (k - 1) * sizeof(MPIR_Request *));
+    send_reqs = recv_reqs + 2 * (k - 1);
+
     /* allocate temp buffer for receiving in reduce scatter phase */
     tmp_recvbuf = MPL_malloc(buf_size, MPL_MEM_BUFFER);
     MPIR_ERR_CHKANDJUMP(!tmp_recvbuf, mpi_errno, MPI_ERR_OTHER, "**nomem");
@@ -287,10 +278,6 @@ int MPIR_Allreduce_intra_k_reduce_scatter_allgather(const void *sendbuf,
             MPL_free(step2_nbrs[i]);
         MPL_free(step2_nbrs);
         MPL_free(step1_recvfrom);
-        if (in_step2) {
-            MPL_free(recv_reqs);
-            MPL_free(send_reqs);
-        }
     }
     MPL_free((char *) tmp_recvbuf + buf_shift);
   fn_exit:

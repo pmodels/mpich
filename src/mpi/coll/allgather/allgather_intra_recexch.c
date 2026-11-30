@@ -33,8 +33,8 @@ static int MPIR_Allgather_intra_recexch(const void *sendbuf, MPI_Aint sendcount,
     int *step1_recvfrom = NULL, **step2_nbrs = NULL;
     int num_rreq = 0, num_sreq = 0, comm_alloc = 1, total_phases = 0;
     int iter = 0, recv_phase = 0;
-    MPIR_Request *rreqs[MAX_RADIX * 2], *sreqs[MAX_RADIX * 2];
     MPIR_Request **recv_reqs = NULL, **send_reqs = NULL;
+    MPIR_CHKLMEM_DECL();
 
     is_inplace = (sendbuf == MPI_IN_PLACE);
     MPIR_COMM_RANK_SIZE(comm, rank, nranks);
@@ -52,16 +52,6 @@ static int MPIR_Allgather_intra_recexch(const void *sendbuf, MPI_Aint sendcount,
         MPII_Recexchalgo_get_neighbors(rank, nranks, &k, &step1_sendto,
                                        &step1_recvfrom, &step1_nrecvs,
                                        &step2_nbrs, &step2_nphases, &p_of_k, &T);
-
-        /* Allocate requests */
-        if (step1_sendto == -1) {
-            recv_reqs =
-                (MPIR_Request **) MPL_malloc((k - 1) * 2 * sizeof(MPIR_Request *), MPL_MEM_BUFFER);
-            MPIR_ERR_CHKANDJUMP(!recv_reqs, mpi_errno, MPI_ERR_OTHER, "**nomem");
-            send_reqs =
-                (MPIR_Request **) MPL_malloc((k - 1) * 2 * sizeof(MPIR_Request *), MPL_MEM_BUFFER);
-            MPIR_ERR_CHKANDJUMP(!send_reqs, mpi_errno, MPI_ERR_OTHER, "**nomem");
-        }
     } else {
         int index = k - 2;      /* we calculate starting K = 2 */
         /* If this is the first time a recursive exchange algorithm is called with the given k, populate
@@ -88,16 +78,13 @@ static int MPIR_Allgather_intra_recexch(const void *sendbuf, MPI_Aint sendcount,
         step1_nrecvs = comm->coll.step1_nrecvs[index];
         step2_nbrs = comm->coll.step2_nbrs[index];
         step2_nphases = comm->coll.step2_nphases[index];
-
-        recv_reqs = rreqs;
-        send_reqs = sreqs;
     }
 
     is_instep2 = (step1_sendto == -1);  /* whether this rank participates in Step 2 */
 
-    /* This should have been allocated in one of the branches above, but Klocwork doesn't seem to
-     * understand that so this is a hint. */
-    MPIR_Assert(recv_reqs);
+    /* recv_reqs and send_reqs, 2 * (k - 1) each */
+    MPIR_CHKLMEM_MALLOC(recv_reqs, 4 * (k - 1) * sizeof(MPIR_Request *));
+    send_reqs = recv_reqs + 2 * (k - 1);
 
     if (!is_inplace && is_instep2) {
         /* copy the data to recvbuf but only if you are a rank participating in Step 2 */
@@ -276,13 +263,10 @@ static int MPIR_Allgather_intra_recexch(const void *sendbuf, MPI_Aint sendcount,
             MPL_free(step2_nbrs[i]);
         MPL_free(step2_nbrs);
         MPL_free(step1_recvfrom);
-        if (is_instep2) {
-            MPL_free(recv_reqs);
-            MPL_free(send_reqs);
-        }
     }
 
   fn_exit:
+    MPIR_CHKLMEM_FREEALL();
     return mpi_errno;
   fn_fail:
     goto fn_exit;
