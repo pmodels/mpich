@@ -17,13 +17,8 @@ int MPII_Recexchalgo_init(void)
 int MPII_Recexchalgo_comm_init(MPIR_Comm * comm)
 {
     int mpi_errno = MPI_SUCCESS;
-    int i = 0;
 
-    for (i = 0; i < MAX_RADIX - 1; i++) {
-        comm->coll.nbrs_defined[i] = 0;
-        comm->coll.step1_recvfrom[i] = NULL;
-        comm->coll.step2_nbrs[i] = NULL;
-    }
+    comm->coll.recexch_nbrs = NULL;
 
     return mpi_errno;
 }
@@ -33,22 +28,27 @@ int MPII_Recexchalgo_comm_cleanup(MPIR_Comm * comm)
 {
     int mpi_errno = MPI_SUCCESS;
 
-    int i = 0, j = 0;
-
-    for (i = 0; i < MAX_RADIX - 1; i++) {
-        /* free the memory */
-        if (comm->coll.step2_nbrs[i]) {
-            for (j = 0; j < comm->coll.step2_nphases[i]; j++)
-                MPL_free(comm->coll.step2_nbrs[i][j]);
-            MPL_free(comm->coll.step2_nbrs[i]);
-        }
-        if (comm->coll.step1_recvfrom[i])
-            MPL_free(comm->coll.step1_recvfrom[i]);
+    while (comm->coll.recexch_nbrs) {
+        struct MPII_Recexchalgo_nbrs *nbrs = comm->coll.recexch_nbrs;
+        comm->coll.recexch_nbrs = nbrs->next;
+        for (int i = 0; i < nbrs->step2_nphases; i++)
+            MPL_free(nbrs->step2_nbrs[i]);
+        MPL_free(nbrs->step2_nbrs);
+        MPL_free(nbrs->step1_recvfrom);
+        MPL_free(nbrs);
     }
 
     return mpi_errno;
 }
 
+
+/* k is at most the comm size, and at least 2 */
+static int cap_radix(int k, int nranks)
+{
+    if (nranks < k)
+        k = (nranks > 2) ? nranks : 2;
+    return k;
+}
 
 /* This function calculates the ranks to/from which the
  * data is sent/recvd in various steps/phases of recursive exchange
@@ -72,9 +72,7 @@ int MPII_Recexchalgo_get_neighbors(int rank, int nranks, int *k_,
 
     MPIR_FUNC_ENTER;
 
-    k = *k_;
-    if (nranks < k)     /* If size of the communicator is less than k, reduce the value of k */
-        k = (nranks > 2) ? nranks : 2;
+    k = cap_radix(*k_, nranks);
     *k_ = k;
 
     /* Calculate p_of_k, p_of_k is the largest power of k that is less than nranks */
@@ -205,6 +203,42 @@ int MPII_Recexchalgo_get_neighbors(int rank, int nranks, int *k_,
     MPIR_FUNC_EXIT;
 
     return mpi_errno;
+}
+
+
+/* Blocking recexch algorithms keep the neighbors for each k they are called with in a list on
+ * the comm. Its length is bounded by the number of distinct k values, at most the comm size. */
+int MPII_Recexchalgo_get_nbrs(MPIR_Comm * comm, int k, struct MPII_Recexchalgo_nbrs **nbrs_out)
+{
+    int mpi_errno = MPI_SUCCESS;
+    int rank, nranks, T;
+    struct MPII_Recexchalgo_nbrs *nbrs;
+
+    MPIR_COMM_RANK_SIZE(comm, rank, nranks);
+    k = cap_radix(k, nranks);
+    for (nbrs = comm->coll.recexch_nbrs; nbrs; nbrs = nbrs->next) {
+        if (nbrs->k == k)
+            goto fn_exit;
+    }
+
+    nbrs = MPL_malloc(sizeof(*nbrs), MPL_MEM_COLL);
+    MPIR_ERR_CHKANDJUMP(!nbrs, mpi_errno, MPI_ERR_OTHER, "**nomem");
+    nbrs->k = k;
+    mpi_errno = MPII_Recexchalgo_get_neighbors(rank, nranks, &nbrs->k, &nbrs->step1_sendto,
+                                               &nbrs->step1_recvfrom, &nbrs->step1_nrecvs,
+                                               &nbrs->step2_nbrs, &nbrs->step2_nphases,
+                                               &nbrs->p_of_k, &T);
+    MPIR_ERR_CHECK(mpi_errno);
+    nbrs->next = comm->coll.recexch_nbrs;
+    comm->coll.recexch_nbrs = nbrs;
+
+  fn_exit:
+    *nbrs_out = nbrs;
+    return mpi_errno;
+  fn_fail:
+    MPL_free(nbrs);
+    nbrs = NULL;
+    goto fn_exit;
 }
 
 

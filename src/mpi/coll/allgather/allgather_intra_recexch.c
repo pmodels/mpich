@@ -27,11 +27,12 @@ static int MPIR_Allgather_intra_recexch(const void *sendbuf, MPI_Aint sendcount,
     int nranks, rank;
     MPI_Aint recv_extent;
     MPI_Aint recv_lb, true_extent;
-    int step1_sendto = -1, step2_nphases = 0, step1_nrecvs = 0, p_of_k, T;
+    int step1_sendto = -1, step2_nphases = 0, step1_nrecvs = 0;
     int partner, offset, count, send_count, recv_count, send_offset, recv_offset, nbr, phase = 0;
     int rank_for_offset, is_instep2 = 1;
     int *step1_recvfrom = NULL, **step2_nbrs = NULL;
-    int num_rreq = 0, num_sreq = 0, comm_alloc = 1, total_phases = 0;
+    int num_rreq = 0, num_sreq = 0, total_phases = 0;
+    struct MPII_Recexchalgo_nbrs *nbrs;
     int iter = 0, recv_phase = 0;
     MPIR_Request **recv_reqs = NULL, **send_reqs = NULL;
     MPIR_CHKLMEM_DECL();
@@ -43,42 +44,14 @@ static int MPIR_Allgather_intra_recexch(const void *sendbuf, MPI_Aint sendcount,
     MPIR_Type_get_true_extent_impl(recvtype, &recv_lb, &true_extent);
     recv_extent = MPL_MAX(recv_extent, true_extent);
 
-    /* If k value is greater than the maximum radix for which nbrs
-     * are stored in comm, generate nbrs here in the function. Otherwise,
-     * get the nbrs information stored in the communicator */
-    if (k > MAX_RADIX) {
-        comm_alloc = 0;
-        /* get the neighbors, the function allocates the required memory */
-        MPII_Recexchalgo_get_neighbors(rank, nranks, &k, &step1_sendto,
-                                       &step1_recvfrom, &step1_nrecvs,
-                                       &step2_nbrs, &step2_nphases, &p_of_k, &T);
-    } else {
-        int index = k - 2;      /* we calculate starting K = 2 */
-        /* If this is the first time a recursive exchange algorithm is called with the given k, populate
-         * the nbr calculation in the communicator */
-        if (comm->coll.nbrs_defined[index] == 0) {
-            comm->coll.nbrs_defined[index] = 1;
-            comm->coll.k[index] = k;
-            comm->coll.step1_sendto[index] = -1;
-            comm->coll.step1_nrecvs[index] = 0;
-            comm->coll.step2_nphases[index] = 0;
-            mpi_errno =
-                MPII_Recexchalgo_get_neighbors(rank, nranks, &comm->coll.k[index],
-                                               &comm->coll.step1_sendto[index],
-                                               &comm->coll.step1_recvfrom[index],
-                                               &comm->coll.step1_nrecvs[index],
-                                               &comm->coll.step2_nbrs[index],
-                                               &comm->coll.step2_nphases[index],
-                                               &comm->coll.pofk[index], &T);
-        }
-        k = comm->coll.k[index];
-        p_of_k = comm->coll.pofk[index];
-        step1_sendto = comm->coll.step1_sendto[index];
-        step1_recvfrom = comm->coll.step1_recvfrom[index];
-        step1_nrecvs = comm->coll.step1_nrecvs[index];
-        step2_nbrs = comm->coll.step2_nbrs[index];
-        step2_nphases = comm->coll.step2_nphases[index];
-    }
+    mpi_errno = MPII_Recexchalgo_get_nbrs(comm, k, &nbrs);
+    MPIR_ERR_CHECK(mpi_errno);
+    k = nbrs->k;
+    step1_sendto = nbrs->step1_sendto;
+    step1_recvfrom = nbrs->step1_recvfrom;
+    step1_nrecvs = nbrs->step1_nrecvs;
+    step2_nbrs = nbrs->step2_nbrs;
+    step2_nphases = nbrs->step2_nphases;
 
     is_instep2 = (step1_sendto == -1);  /* whether this rank participates in Step 2 */
 
@@ -257,13 +230,6 @@ static int MPIR_Allgather_intra_recexch(const void *sendbuf, MPI_Aint sendcount,
     mpi_errno = MPIC_Waitall(num_rreq, recv_reqs, MPI_STATUSES_IGNORE);
     MPIR_ERR_CHECK(mpi_errno);
 
-    if (!comm_alloc) {
-        /* free the memory */
-        for (i = 0; i < step2_nphases; i++)
-            MPL_free(step2_nbrs[i]);
-        MPL_free(step2_nbrs);
-        MPL_free(step1_recvfrom);
-    }
 
   fn_exit:
     MPIR_CHKLMEM_FREEALL();
