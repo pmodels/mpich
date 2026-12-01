@@ -841,6 +841,15 @@ Sets the maximum shared memory per node that POSIX shared-memory release-gather 
 
 Used in functions: `MPIDI_POSIX_mpi_release_gather_comm_init`, `MPIDI_POSIX_nb_release_gather_comm_init`
 
+### MPIR_CVAR_COLL_TMPBUF_CACHE_MAXSIZE
+
+Limits the size in bytes of the scratch buffer that each communicator keeps cached for reuse by blocking collective algorithms; it does not limit the size of a request. Blocking algorithms that take their per-call scratch memory with `MPIR_Coll_tmpbuf_alloc` get it from this buffer, which grows to the largest request up to the limit and is freed with the communicator; this saves an allocation, and for large buffers fresh page faults, on every call. The buffer serves one request at a time: a request while it is in use, or larger than the limit, is still served, by an allocation for that call only.
+
+* integer - default is 16777216 (16 MiB), the maximum bytes kept per communicator.
+* 0 - no cache; every request is allocated for its call only.
+
+Used in functions: `MPIR_Coll_tmpbuf_alloc`
+
 ### MPIR_CVAR_COLL_TREE_DUMP
 
 Enables dumping MPIR tree algorithm topology information for each rank to `colltree[rank].json` in the current folder when a tree is created, and prints the tree type and output file name to stdout. It is used only when a collective path creates an MPIR treealgo tree. The tree creation paths used by collectives are influenced by tree-type CVARs initialized from `MPIR_CVAR_IALLREDUCE_TREE_TYPE`, `MPIR_CVAR_ALLREDUCE_TREE_TYPE`, `MPIR_CVAR_IBCAST_TREE_TYPE`, `MPIR_CVAR_BCAST_TREE_TYPE`, and `MPIR_CVAR_IREDUCE_TREE_TYPE`.

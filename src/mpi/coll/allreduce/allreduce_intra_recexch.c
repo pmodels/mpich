@@ -28,7 +28,8 @@ int MPIR_Allreduce_intra_recexch(const void *sendbuf,
     int i, j, phase, p_of_k, T;
     bool in_step2 = true;
     void **nbr_buffer = NULL;
-    void *cached_nbr_buffer[2 * (MAX_RADIX - 1)];
+    void *stack_nbr_buffer[2 * (MAX_RADIX - 1)];
+    char *nbr_slab = NULL;
     int index = 0, comm_alloc = 1;
     MPIR_Request *sreqs[MAX_RADIX], *rreqs[MAX_RADIX * 2];
     MPIR_Request **send_reqs = NULL, **recv_reqs = NULL;
@@ -105,49 +106,27 @@ int MPIR_Allreduce_intra_recexch(const void *sendbuf,
         recv_reqs = rreqs;
         send_reqs = sreqs;
     }
-    /* lazy allocation of 8K recv buffer. If the message size is 8K and if the buffer has not been
-     * allocated before, do a lazy allocation here. We do this allocation here since the K value could be updated
-     * after the get_nbrs computation */
-    if (k <= MAX_RADIX && (step1_sendto == -1) && buf_size <= 8192 &&
-        comm->coll.recexch_allreduce_nbr_buffer == NULL) {
-        comm->coll.recexch_allreduce_nbr_buffer =
-            (void **) MPL_malloc(sizeof(void *) * 2 * (MAX_RADIX - 1), MPL_MEM_COLL);
-        MPIR_ERR_CHKANDJUMP(!comm->coll.recexch_allreduce_nbr_buffer, mpi_errno, MPI_ERR_OTHER,
-                            "**nomem");
-        for (j = 0; j < 2 * (MAX_RADIX - 1); j++) {
-            /* allocate buffer for 8K */
-            comm->coll.recexch_allreduce_nbr_buffer[j] = MPL_malloc(8192, MPL_MEM_COLL);
-            MPIR_ERR_CHKANDJUMP(!comm->coll.recexch_allreduce_nbr_buffer[j], mpi_errno,
-                                MPI_ERR_OTHER, "**nomem");
-        }
-    }
-    if (k <= MAX_RADIX && step1_sendto == -1 && buf_size <= 8192) {
-        for (j = 0; j < 2 * (MAX_RADIX - 1); j++) {
-            cached_nbr_buffer[j] = (char *) comm->coll.recexch_allreduce_nbr_buffer[j] - buf_shift;
-        }
-        nbr_buffer = cached_nbr_buffer;
-    }
 
     /* get nearest power-of-two less than or equal to comm_size */
     in_step2 = (step1_sendto == -1);    /* whether this rank participates in Step 2 */
 
-    if (in_step2 && (k > MAX_RADIX || buf_size > 8192)) {
-        if (single_phase_recv) {        /* create recvs for single phase */
-            nbr_buffer = (void **) MPL_malloc(sizeof(void *) * (k - 1), MPL_MEM_COLL);
+    if (in_step2) {
+        /* carve the receive buffers from one scratch slab */
+        int nbufs = single_phase_recv ? (k - 1) : 2 * (k - 1);
+        MPI_Aint stride = MPL_ROUND_UP_ALIGN(buf_size, MPL_CACHELINE_SIZE);
+        if (k <= MAX_RADIX) {
+            nbr_buffer = stack_nbr_buffer;
+        } else {
+            nbr_buffer = (void **) MPL_malloc(sizeof(void *) * nbufs, MPL_MEM_COLL);
             MPIR_ERR_CHKANDJUMP(!nbr_buffer, mpi_errno, MPI_ERR_OTHER, "**nomem");
-            for (j = 0; j < (k - 1); j++) {
-                nbr_buffer[j] = MPL_malloc(buf_size, MPL_MEM_COLL);
-                MPIR_ERR_CHKANDJUMP(!nbr_buffer[j], mpi_errno, MPI_ERR_OTHER, "**nomem");
-                nbr_buffer[j] = (void *) ((char *) nbr_buffer[j] - buf_shift);
-            }
-        } else {        /* create buffers for 2 phases */
-            nbr_buffer = (void **) MPL_malloc(sizeof(void *) * 2 * (k - 1), MPL_MEM_COLL);
-            MPIR_ERR_CHKANDJUMP(!nbr_buffer, mpi_errno, MPI_ERR_OTHER, "**nomem");
-            for (j = 0; j < 2 * (k - 1); j++) {
-                nbr_buffer[j] = MPL_malloc(buf_size, MPL_MEM_COLL);
-                MPIR_ERR_CHKANDJUMP(!nbr_buffer[j], mpi_errno, MPI_ERR_OTHER, "**nomem");
-                nbr_buffer[j] = (void *) ((char *) nbr_buffer[j] - buf_shift);
-            }
+        }
+        if (stride > 0) {
+            nbr_slab = MPIR_Coll_tmpbuf_alloc(comm, nbufs * stride);
+            MPIR_ERR_CHKANDJUMP(!nbr_slab, mpi_errno, MPI_ERR_OTHER, "**nomem");
+        }
+        for (j = 0; j < nbufs; j++) {
+            /* no slab when buf_size is 0, e.g. from barrier */
+            nbr_buffer[j] = nbr_slab ? nbr_slab + j * stride - buf_shift : NULL;
         }
     }
 
@@ -266,21 +245,6 @@ int MPIR_Allreduce_intra_recexch(const void *sendbuf,
         MPIR_ERR_CHECK(mpi_errno);
     }
 
-    if (in_step2 && (k > MAX_RADIX || buf_size > 8192)) {
-        if (single_phase_recv == true) {
-            for (j = 0; j < (k - 1); j++) {
-                nbr_buffer[j] = (void *) ((char *) nbr_buffer[j] + buf_shift);
-                MPL_free(nbr_buffer[j]);
-            }
-        } else {
-            for (j = 0; j < 2 * (k - 1); j++) {
-                nbr_buffer[j] = (void *) ((char *) nbr_buffer[j] + buf_shift);
-                MPL_free(nbr_buffer[j]);
-            }
-        }
-        MPL_free(nbr_buffer);
-    }
-
     if (!comm_alloc) {
         /* free the memory */
         for (i = 0; i < step2_nphases; i++)
@@ -293,6 +257,9 @@ int MPIR_Allreduce_intra_recexch(const void *sendbuf,
         }
     }
   fn_exit:
+    MPIR_Coll_tmpbuf_free(comm, nbr_slab);
+    if (nbr_buffer != stack_nbr_buffer)
+        MPL_free(nbr_buffer);
     return mpi_errno;
   fn_fail:
     goto fn_exit;

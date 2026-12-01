@@ -271,6 +271,8 @@ int MPIR_Coll_comm_init(MPIR_Comm * comm)
     mpi_errno = MPII_TSP_comm_init(comm);
     MPIR_ERR_CHECK(mpi_errno);
 
+    MPII_Coll_tmpbuf_comm_init(comm);
+
     /* initialize algorithms */
     mpi_errno = MPII_Recexchalgo_comm_init(comm);
     if (mpi_errno)
@@ -299,6 +301,8 @@ int MPII_Coll_comm_cleanup(MPIR_Comm * comm)
     /* cleanup transport data */
     mpi_errno = MPII_TSP_comm_cleanup(comm);
     MPIR_ERR_CHECK(mpi_errno);
+
+    MPII_Coll_tmpbuf_comm_cleanup(comm);
 
     /* initialize algorithms */
     mpi_errno = MPII_Recexchalgo_comm_cleanup(comm);
