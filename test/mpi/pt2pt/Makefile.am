@@ -56,6 +56,7 @@ noinst_PROGRAMS =  \
     mprobe         \
     big_count_status	\
     many_isend     \
+    many_to_one    \
     manylmt        \
     huge_underflow \
     huge_anysrc    \
