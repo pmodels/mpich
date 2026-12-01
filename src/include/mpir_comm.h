@@ -10,9 +10,6 @@
 #include "../mpid/common/hcoll/hcollpre.h"
 #endif
 
-/* Maximum radix up to which the nbrs from
- * recursive exchange algorithm will be stored in the communicator */
-#define MAX_RADIX 8
 /*E
   MPIR_Comm_kind_t - Name the two types of communicators
   E*/
@@ -220,14 +217,7 @@ struct MPIR_Comm {
                                          * use int array for fast access */
 
     struct {
-        int pofk[MAX_RADIX - 1];
-        int k[MAX_RADIX - 1];
-        int step1_sendto[MAX_RADIX - 1];
-        int step1_nrecvs[MAX_RADIX - 1];
-        int *step1_recvfrom[MAX_RADIX - 1];
-        int step2_nphases[MAX_RADIX - 1];
-        int **step2_nbrs[MAX_RADIX - 1];
-        int nbrs_defined[MAX_RADIX - 1];
+        struct MPII_Recexchalgo_nbrs *recexch_nbrs;     /* see MPII_Recexchalgo_get_nbrs */
         void *tmpbuf;           /* see coll_tmpbuf.c */
         MPI_Aint tmpbuf_size;
         bool tmpbuf_in_use;

@@ -25,15 +25,14 @@ int MPIR_Allreduce_intra_recexch(const void *sendbuf,
     int buf = 0;
     int step1_sendto = -1, step1_nrecvs = 0, *step1_recvfrom = NULL;
     int step2_nphases = 0, **step2_nbrs;
-    int i, j, phase, p_of_k, T;
+    int i, j, phase;
     bool in_step2 = true;
     void **nbr_buffer = NULL;
-    void *stack_nbr_buffer[2 * (MAX_RADIX - 1)];
     char *nbr_slab = NULL;
-    int index = 0, comm_alloc = 1;
-    MPIR_Request *sreqs[MAX_RADIX], *rreqs[MAX_RADIX * 2];
+    struct MPII_Recexchalgo_nbrs *nbrs;
     MPIR_Request **send_reqs = NULL, **recv_reqs = NULL;
     int send_nreq = 0, recv_nreq = 0, total_phases = 0;
+    MPIR_CHKLMEM_DECL();
 
     MPIR_COMM_RANK_SIZE(comm, rank, nranks);
     is_commutative = MPIR_Op_is_commutative(op);
@@ -59,67 +58,27 @@ int MPIR_Allreduce_intra_recexch(const void *sendbuf,
         MPIR_ERR_CHECK(mpi_errno);
     }
 
-    /* If k value is greater than the maximum radix for which nbrs
-     * are stored in comm, generate nbrs here in the function. Otherwise,
-     * get the nbrs information stored in the communicator */
-    if (k > MAX_RADIX) {
-        comm_alloc = 0;
-        /* get the neighbors, the function allocates the required memory */
-        MPII_Recexchalgo_get_neighbors(rank, nranks, &k, &step1_sendto,
-                                       &step1_recvfrom, &step1_nrecvs,
-                                       &step2_nbrs, &step2_nphases, &p_of_k, &T);
-        /* Allocate requests */
-        if (step1_sendto == -1) {
-            recv_reqs =
-                (MPIR_Request **) MPL_malloc((k - 1) * 2 * sizeof(MPIR_Request *), MPL_MEM_BUFFER);
-            MPIR_ERR_CHKANDJUMP(!recv_reqs, mpi_errno, MPI_ERR_OTHER, "**nomem");
-            send_reqs =
-                (MPIR_Request **) MPL_malloc((k - 1) * sizeof(MPIR_Request *), MPL_MEM_BUFFER);
-            MPIR_ERR_CHKANDJUMP(!send_reqs, mpi_errno, MPI_ERR_OTHER, "**nomem");
-        }
-    } else {
-        index = k - 2;  /* we calculate starting k = 2 */
-        /* If this is the first time a recursive exchange is called with k, populate the nbr calculation in
-         * the communicator */
-        if (comm->coll.nbrs_defined[index] == 0) {
-            comm->coll.nbrs_defined[index] = 1;
-            comm->coll.k[index] = k;
-            comm->coll.step1_sendto[index] = -1;
-            comm->coll.step1_nrecvs[index] = 0;
-            comm->coll.step2_nphases[index] = 0;
-            mpi_errno = MPII_Recexchalgo_get_neighbors(rank, nranks, &comm->coll.k[index],
-                                                       &comm->coll.step1_sendto[index],
-                                                       &comm->coll.step1_recvfrom[index],
-                                                       &comm->coll.step1_nrecvs[index],
-                                                       &comm->coll.step2_nbrs[index],
-                                                       &comm->coll.step2_nphases[index],
-                                                       &comm->coll.pofk[index], &T);
-        }
-        k = comm->coll.k[index];
-        p_of_k = comm->coll.pofk[index];
-        step1_sendto = comm->coll.step1_sendto[index];
-        step1_recvfrom = comm->coll.step1_recvfrom[index];
-        step1_nrecvs = comm->coll.step1_nrecvs[index];
-        step2_nbrs = comm->coll.step2_nbrs[index];
-        step2_nphases = comm->coll.step2_nphases[index];
-
-        recv_reqs = rreqs;
-        send_reqs = sreqs;
-    }
+    mpi_errno = MPII_Recexchalgo_get_nbrs(comm, k, &nbrs);
+    MPIR_ERR_CHECK(mpi_errno);
+    k = nbrs->k;
+    step1_sendto = nbrs->step1_sendto;
+    step1_recvfrom = nbrs->step1_recvfrom;
+    step1_nrecvs = nbrs->step1_nrecvs;
+    step2_nbrs = nbrs->step2_nbrs;
+    step2_nphases = nbrs->step2_nphases;
 
     /* get nearest power-of-two less than or equal to comm_size */
     in_step2 = (step1_sendto == -1);    /* whether this rank participates in Step 2 */
+
+    /* recv_reqs 2 * (k - 1), send_reqs k - 1 */
+    MPIR_CHKLMEM_MALLOC(recv_reqs, 3 * (k - 1) * sizeof(MPIR_Request *));
+    send_reqs = recv_reqs + 2 * (k - 1);
 
     if (in_step2) {
         /* carve the receive buffers from one scratch slab */
         int nbufs = single_phase_recv ? (k - 1) : 2 * (k - 1);
         MPI_Aint stride = MPL_ROUND_UP_ALIGN(buf_size, MPL_CACHELINE_SIZE);
-        if (k <= MAX_RADIX) {
-            nbr_buffer = stack_nbr_buffer;
-        } else {
-            nbr_buffer = (void **) MPL_malloc(sizeof(void *) * nbufs, MPL_MEM_COLL);
-            MPIR_ERR_CHKANDJUMP(!nbr_buffer, mpi_errno, MPI_ERR_OTHER, "**nomem");
-        }
+        MPIR_CHKLMEM_MALLOC(nbr_buffer, sizeof(void *) * nbufs);
         if (stride > 0) {
             nbr_slab = MPIR_Coll_tmpbuf_alloc(comm, nbufs * stride);
             MPIR_ERR_CHKANDJUMP(!nbr_slab, mpi_errno, MPI_ERR_OTHER, "**nomem");
@@ -245,21 +204,9 @@ int MPIR_Allreduce_intra_recexch(const void *sendbuf,
         MPIR_ERR_CHECK(mpi_errno);
     }
 
-    if (!comm_alloc) {
-        /* free the memory */
-        for (i = 0; i < step2_nphases; i++)
-            MPL_free(step2_nbrs[i]);
-        MPL_free(step2_nbrs);
-        MPL_free(step1_recvfrom);
-        if (in_step2) {
-            MPL_free(recv_reqs);
-            MPL_free(send_reqs);
-        }
-    }
   fn_exit:
     MPIR_Coll_tmpbuf_free(comm, nbr_slab);
-    if (nbr_buffer != stack_nbr_buffer)
-        MPL_free(nbr_buffer);
+    MPIR_CHKLMEM_FREEALL();
     return mpi_errno;
   fn_fail:
     goto fn_exit;

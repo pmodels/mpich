@@ -49,8 +49,8 @@ int MPIR_Barrier_intra_k_dissemination(MPIR_Comm * comm, int k, int coll_attr)
     int p_of_k;                 /* minimum power of k that is greater than or equal to number of ranks */
     int shift, to, from;
     int nphases = 0;
-    MPIR_Request *sreqs[MAX_RADIX], *rreqs[MAX_RADIX * 2];
     MPIR_Request **send_reqs = NULL, **recv_reqs = NULL;
+    MPIR_CHKLMEM_DECL();
 
     MPIR_COMM_RANK_SIZE(comm, rank, nranks);
 
@@ -64,19 +64,9 @@ int MPIR_Barrier_intra_k_dissemination(MPIR_Comm * comm, int k, int coll_attr)
         return MPIR_Barrier_intra_dissemination(comm, coll_attr);
     }
 
-    /* If k value is greater than the maximum radix defined by MAX_RADIX macro,
-     * we allocate memory for requests here. Otherwise we use the requests defined
-     * in the communicator for allreduce/barrier recexch */
-    if (k > MAX_RADIX) {
-        recv_reqs =
-            (MPIR_Request **) MPL_malloc((k - 1) * 2 * sizeof(MPIR_Request *), MPL_MEM_BUFFER);
-        MPIR_ERR_CHKANDJUMP(!recv_reqs, mpi_errno, MPI_ERR_OTHER, "**nomem");
-        send_reqs = (MPIR_Request **) MPL_malloc((k - 1) * sizeof(MPIR_Request *), MPL_MEM_BUFFER);
-        MPIR_ERR_CHKANDJUMP(!send_reqs, mpi_errno, MPI_ERR_OTHER, "**nomem");
-    } else {
-        send_reqs = sreqs;
-        recv_reqs = rreqs;
-    }
+    /* recv_reqs 2 * (k - 1), send_reqs k - 1 */
+    MPIR_CHKLMEM_MALLOC(recv_reqs, 3 * (k - 1) * sizeof(MPIR_Request *));
+    send_reqs = recv_reqs + 2 * (k - 1);
 
     p_of_k = 1;
     while (p_of_k < nranks) {
@@ -121,10 +111,7 @@ int MPIR_Barrier_intra_k_dissemination(MPIR_Comm * comm, int k, int coll_attr)
     MPIR_ERR_CHECK(mpi_errno);
 
   fn_exit:
-    if (k > MAX_RADIX) {
-        MPL_free(recv_reqs);
-        MPL_free(send_reqs);
-    }
+    MPIR_CHKLMEM_FREEALL();
     return mpi_errno;
   fn_fail:
     goto fn_exit;
