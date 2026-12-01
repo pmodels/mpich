@@ -980,8 +980,6 @@ if test -n "$enable_fast_opts" ; then
    if test -n "$opt_flags" ; then
       MPI_DEFAULT_COPTS="-$enable_fast_opts"
       MPI_DEFAULT_CXXOPTS="-$enable_fast_opts"
-      MPI_DEFAULT_FOPTS="-$enable_fast_opts"
-      MPI_DEFAULT_FCOPTS="-$enable_fast_opts"
    else
       AC_MSG_WARN([Unknown value $enable_fast_opts for --enable-fast])
    fi
