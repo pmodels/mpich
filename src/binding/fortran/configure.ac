@@ -339,13 +339,16 @@ if test "$enable_g" = "yes"; then
 fi
 
 if test "$enable_g" = "dbg" ; then
+    PAC_APPEND_FLAG([-g],[CFLAGS])
     PAC_APPEND_FLAG([-g],[FCFLAGS])
     PAC_APPEND_FLAG([-g],[WRAPPER_FCFLAGS])
 elif test "$enable_g" = "asan" ; then
+    PAC_APPEND_FLAG([-O1 -g -fsanitize=address -fno-omit-frame-pointer],[CFLAGS])
     PAC_APPEND_FLAG([-O1 -g -fsanitize=address -fno-omit-frame-pointer],[FCFLAGS])
     PAC_APPEND_FLAG([-O1 -g -fsanitize=address -fno-omit-frame-pointer],[WRAPPER_FCFLAGS])
     PAC_APPEND_FLAG([-fsanitize=address],[LDFLAGS])
 elif test "$enable_g" = "ubsan" ; then
+    PAC_APPEND_FLAG([-O1 -g -fsanitize=undefined -fno-omit-frame-pointer],[CFLAGS])
     PAC_APPEND_FLAG([-O1 -g -fsanitize=undefined -fno-omit-frame-pointer],[FCFLAGS])
     PAC_APPEND_FLAG([-O1 -g -fsanitize=undefined -fno-omit-frame-pointer],[WRAPPER_FCFLAGS])
     PAC_APPEND_FLAG([-fsanitize=undefined],[LDFLAGS])
