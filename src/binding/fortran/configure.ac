@@ -84,6 +84,8 @@ AC_SUBST(MPIFCLIBNAME)
 # Find a C compiler.
 # We also need to do this before the F77 and FC test to ensure that we
 # find the C preprocessor reliably.
+# suppress default "-g -O2" from AC_PROG_CC; --enable-fast sets the optimization
+: ${CFLAGS=""}
 AC_PROG_CC
 AM_PROG_CC_C_O
 
@@ -337,16 +339,92 @@ if test "$enable_g" = "yes"; then
 fi
 
 if test "$enable_g" = "dbg" ; then
+    PAC_APPEND_FLAG([-g],[CFLAGS])
     PAC_APPEND_FLAG([-g],[FCFLAGS])
     PAC_APPEND_FLAG([-g],[WRAPPER_FCFLAGS])
 elif test "$enable_g" = "asan" ; then
+    PAC_APPEND_FLAG([-O1 -g -fsanitize=address -fno-omit-frame-pointer],[CFLAGS])
     PAC_APPEND_FLAG([-O1 -g -fsanitize=address -fno-omit-frame-pointer],[FCFLAGS])
     PAC_APPEND_FLAG([-O1 -g -fsanitize=address -fno-omit-frame-pointer],[WRAPPER_FCFLAGS])
     PAC_APPEND_FLAG([-fsanitize=address],[LDFLAGS])
 elif test "$enable_g" = "ubsan" ; then
+    PAC_APPEND_FLAG([-O1 -g -fsanitize=undefined -fno-omit-frame-pointer],[CFLAGS])
     PAC_APPEND_FLAG([-O1 -g -fsanitize=undefined -fno-omit-frame-pointer],[FCFLAGS])
     PAC_APPEND_FLAG([-O1 -g -fsanitize=undefined -fno-omit-frame-pointer],[WRAPPER_FCFLAGS])
     PAC_APPEND_FLAG([-fsanitize=undefined],[LDFLAGS])
+fi
+
+dnl --enable-fast will affect the flags. The top-level configure parses it too,
+dnl but resets the flags to the user's before configuring the Fortran binding.
+AC_ARG_ENABLE(fast,
+[  --enable-fast=option - Control the optimization of the Fortran binding.
+                         option is a list of comma separated names including
+        O<n>    - Add compiler flag -O<n> (default is -O2)
+        ndebug  - Add -DNDEBUG to CFLAGS
+        all|yes - same as "O2,ndebug"
+        none|no - same as "O0"
+        Other options of the top-level configure are ignored.
+],,enable_fast=O2)
+
+AC_ARG_ENABLE(check-compiler-flags,
+    AS_HELP_STRING([--enable-check-compiler-flags], [check that the compiler accepts
+                   the --enable-fast flags. Default is on.]),,
+    enable_check_compiler_flags=yes)
+
+save_IFS="$IFS"
+IFS=","
+for option in $enable_fast ; do
+    case "$option" in
+        O*)
+        enable_fast_opts=$option
+        ;;
+        ndebug)
+        enable_fast_ndebug=yes
+        ;;
+        all|yes)
+        enable_fast_ndebug=yes
+        enable_fast_opts=O2
+        ;;
+        none|no)
+        enable_fast_ndebug=no
+        enable_fast_opts=O0
+        ;;
+    esac
+done
+IFS="$save_IFS"
+
+if test -n "$enable_fast_opts" ; then
+    MPI_DEFAULT_COPTS="-$enable_fast_opts"
+    MPI_DEFAULT_FCOPTS="-$enable_fast_opts"
+fi
+
+if test "$enable_fast_ndebug" = "yes" ; then
+    CFLAGS="$CFLAGS -DNDEBUG"
+fi
+
+# Check if $MPI_DEFAULT_COPTS is valid with $CC
+if test -n "$MPI_DEFAULT_COPTS" ; then
+    if test "$enable_check_compiler_flags" = "yes" ; then
+        PAC_C_CHECK_COMPILER_OPTION( [$MPI_DEFAULT_COPTS], [
+        CFLAGS="$CFLAGS $MPI_DEFAULT_COPTS"
+                                   ] )
+    else
+        CFLAGS="$CFLAGS $MPI_DEFAULT_COPTS"
+    fi
+fi
+
+# Check if $MPI_DEFAULT_FCOPTS is valid with $FC. F77 is the same compiler,
+# so apply it to both FCFLAGS and FFLAGS.
+if test -n "$MPI_DEFAULT_FCOPTS" ; then
+    if test "$enable_check_compiler_flags" = "yes" ; then
+        PAC_FC_CHECK_COMPILER_OPTION( [$MPI_DEFAULT_FCOPTS], [
+        FCFLAGS="$FCFLAGS $MPI_DEFAULT_FCOPTS"
+        FFLAGS="$FFLAGS $MPI_DEFAULT_FCOPTS"
+                                    ] )
+    else
+        FCFLAGS="$FCFLAGS $MPI_DEFAULT_FCOPTS"
+        FFLAGS="$FFLAGS $MPI_DEFAULT_FCOPTS"
+    fi
 fi
 
 AC_ARG_ENABLE([two-level-namespace],
@@ -522,19 +600,6 @@ AC_ARG_ENABLE(multi-aliases,
 PAC_FC_EXT
 FCEXT=$ac_fc_srcext
 AC_SUBST(FCEXT)
-
-if test "$enable_f77" = yes ; then
-    # Check if $MPI_DEFAULT_FOPTS is valid with $F77
-    if test -n "$MPI_DEFAULT_FOPTS" ; then
-        if test "$enable_check_compiler_flags" = "yes" ; then
-            PAC_F77_CHECK_COMPILER_OPTION( [$MPI_DEFAULT_FOPTS], [
-            FFLAGS="$FFLAGS $MPI_DEFAULT_FOPTS"
-                                         ] )
-        else
-            FFLAGS="$FFLAGS $MPI_DEFAULT_FOPTS"
-        fi
-    fi
-fi
 
 #
 # We need to know the name mangling for Fortran before testing for FC
@@ -1049,17 +1114,6 @@ FCINC=-I
 AC_SUBST(FCINC)
 FCINCFLAG=-I
 AC_SUBST(FCINCFLAG)
-
-# Check if $MPI_DEFAULT_FCOPTS is valid with $F90
-if test -n "$MPI_DEFAULT_FCOPTS" ; then
-    if test "$enable_check_compiler_flags" = "yes" ; then
-        PAC_FC_CHECK_COMPILER_OPTION( [$MPI_DEFAULT_FCOPTS], [
-        FCFLAGS="$FCFLAGS $MPI_DEFAULT_FCOPTS"
-                                    ] )
-    else
-        FCFLAGS="$FCFLAGS $MPI_DEFAULT_FCOPTS"
-    fi
-fi
 
 # Most systems allow the Fortran compiler to process .F and .F90 files
 # using the C preprocessor.  However, some systems either do not

@@ -980,8 +980,6 @@ if test -n "$enable_fast_opts" ; then
    if test -n "$opt_flags" ; then
       MPI_DEFAULT_COPTS="-$enable_fast_opts"
       MPI_DEFAULT_CXXOPTS="-$enable_fast_opts"
-      MPI_DEFAULT_FOPTS="-$enable_fast_opts"
-      MPI_DEFAULT_FCOPTS="-$enable_fast_opts"
    else
       AC_MSG_WARN([Unknown value $enable_fast_opts for --enable-fast])
    fi
@@ -993,6 +991,31 @@ if test "$enable_fast_ndebug" = "yes" ; then
     # MPICH does NOT assume any preprocessing support from the Fortran compiler,
     # so no Fortran files contain any preprocessing statements.
     # Don't set FFLAGS or FCFLAGS with any -D.
+fi
+
+# Check if $MPI_DEFAULT_COPTS is valid with $CC
+# Do it before subconfigures so sub-components can inherit the flags
+if test -n "$MPI_DEFAULT_COPTS" ; then
+    if test "$enable_check_compiler_flags" = "yes" ; then
+        PAC_C_CHECK_COMPILER_OPTION( [$MPI_DEFAULT_COPTS], [
+        CFLAGS="$CFLAGS $MPI_DEFAULT_COPTS"
+                                   ] )
+    else
+        CFLAGS="$CFLAGS $MPI_DEFAULT_COPTS"
+    fi
+fi
+
+if test "$enable_cxx" = yes; then
+    # Check if $MPI_DEFAULT_CXXOPTS is valid with $CXX
+    if test -n "$MPI_DEFAULT_CXXOPTS" ; then
+        if test "$enable_check_compiler_flags" = "yes" ; then
+            PAC_CXX_CHECK_COMPILER_OPTION( [$MPI_DEFAULT_CXXOPTS], [
+            CXXFLAGS="$CXXFLAGS $MPI_DEFAULT_CXXOPTS"
+                                     ] )
+        else
+            CXXFLAGS="$CXXFLAGS $MPI_DEFAULT_CXXOPTS"
+        fi
+    fi
 fi
 
 if test -z "$enable_fast_no_strict_alignment" ; then
@@ -1668,17 +1691,6 @@ AM_CONDITIONAL([BUILD_ROMIO], [test x$enable_romio = xyes])
 # Check for whether the compiler defines a symbol that contains the
 # function name. The MPICH code uses this for debugging purposes.
 
-# Check if $MPI_DEFAULT_COPTS is valid with $CC
-if test -n "$MPI_DEFAULT_COPTS" ; then
-    if test "$enable_check_compiler_flags" = "yes" ; then
-        PAC_C_CHECK_COMPILER_OPTION( [$MPI_DEFAULT_COPTS], [
-        CFLAGS="$CFLAGS $MPI_DEFAULT_COPTS"
-                                   ] )
-    else
-        CFLAGS="$CFLAGS $MPI_DEFAULT_COPTS"
-    fi
-fi
-
 # ---------------------------------------------------------------------------
 # determine shared library flags for CC
 # src/env may not exist yet in a vpath build
@@ -1915,19 +1927,6 @@ if test -n "$CXX" ; then
     AC_SUBST_FILE([cxx_shlib_conf])
 fi
 AM_CONDITIONAL([INSTALL_MPICXX],[test -n "$CXX"])
-
-if test "$enable_cxx" = yes; then
-    # Check if $MPI_DEFAULT_CXXOPTS is valid with $CXX
-    if test -n "$MPI_DEFAULT_CXXOPTS" ; then
-        if test "$enable_check_compiler_flags" = "yes" ; then
-            PAC_CXX_CHECK_COMPILER_OPTION( [$MPI_DEFAULT_CXXOPTS], [
-            CXXFLAGS="$CXXFLAGS $MPI_DEFAULT_CXXOPTS"
-                                     ] )
-        else
-            CXXFLAGS="$CXXFLAGS $MPI_DEFAULT_CXXOPTS"
-        fi
-    fi
-fi
 
 AC_SUBST(bindings)
 
