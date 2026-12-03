@@ -1,0 +1,13 @@
+# Keep the pinned GitHub actions in .github/workflows up to date
+version: 2
+updates:
+  - package-ecosystem: "github-actions"
+    directory: "/"
+    schedule:
+      interval: "monthly"
+    commit-message:
+      prefix: "github/ci"
+    groups:
+      github-actions:
+        patterns:
+          - "*"
