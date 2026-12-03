@@ -100,20 +100,6 @@ jobs:
         EOF
         echo "$prefix/bin" >> "$GITHUB_PATH"
 
-    - name: Install doctext
-      run: |
-        # 5.0.x and earlier create the man pages with doctext, not asciidoctor
-        prefix=$RUNNER_TEMP/sowing
-        cd "$RUNNER_TEMP/src"
-        # the file name has no version, this is sowing 1.1.26
-        curl -sSfL --retry 5 -O https://wgropp.cs.illinois.edu/projects/software/sowing/sowing.tar.gz
-        echo "5d04ebf56378c35272022c91092571099d8b0464000caa2b722e90bd954f92bd  sowing.tar.gz" |
-            sha256sum --check
-        tar xzf sowing.tar.gz
-        (cd sowing-1.1.26 && ./configure --prefix="$prefix" && make && make install) \
-            > sowing.log 2>&1 || { tail -50 sowing.log ; exit 1 ; }
-        echo "$prefix/bin" >> "$GITHUB_PATH"
-
     - name: Build tarballs
       env:
         VERSION: ${{ steps.version.outputs.version }}
@@ -131,7 +117,7 @@ jobs:
       run: |
         # release.pl only warns about some problems, so check the results
         cd "$RUNNER_TEMP/release"
-        for name in mpich hydra libpmi mpich-testsuite ; do
+        for name in mpich hydra libpmi mpich-fortran mpich-testsuite ; do
             test -s "$name-$VERSION.tar.gz" ||
                 { echo "::error::$name-$VERSION.tar.gz is missing" ; exit 1 ; }
         done
