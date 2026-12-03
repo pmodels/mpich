@@ -101,6 +101,25 @@ static void unescape_val(char *val)
     *s1 = '\0';
 }
 
+/* The message may come from an untrusted peer, so return errors rather than assert */
+static int set_parsed_cmd(struct PMIU_cmd *pmicmd, const char *val)
+{
+    if (val == NULL || pmicmd->cmd != NULL) {
+        return PMIU_FAIL;
+    }
+    pmicmd->cmd = val;
+    return PMIU_SUCCESS;
+}
+
+static int add_parsed_token(struct PMIU_cmd *pmicmd, const char *key, const char *val)
+{
+    if (pmicmd->num_tokens + 1 >= MAX_PMI_ARGS) {
+        return PMIU_FAIL;
+    }
+    PMIU_CMD_ADD_TOKEN(pmicmd, key, val);
+    return PMIU_SUCCESS;
+}
+
 static int parse_v1(char *buf, struct PMIU_cmd *pmicmd)
 {
     int pmi_errno = PMIU_SUCCESS;
@@ -151,10 +170,11 @@ static int parse_v1(char *buf, struct PMIU_cmd *pmicmd)
         }
 
         if (strcmp(key, "cmd") == 0) {
-            pmicmd->cmd = val;
+            pmi_errno = set_parsed_cmd(pmicmd, val);
         } else {
-            PMIU_CMD_ADD_TOKEN(pmicmd, key, val);
+            pmi_errno = add_parsed_token(pmicmd, key, val);
         }
+        PMIU_ERR_POP(pmi_errno);
 
         if (IS_EOL(last_char)) {
             break;
@@ -221,7 +241,8 @@ static int parse_v1_mcmd(char *buf, struct PMIU_cmd *pmicmd)
             val = NULL;
         }
 
-        PMIU_CMD_ADD_TOKEN(pmicmd, key, val);
+        pmi_errno = add_parsed_token(pmicmd, key, val);
+        PMIU_ERR_POP(pmi_errno);
     }
 
   fn_exit:
@@ -275,14 +296,16 @@ static int parse_v2(char *buf, struct PMIU_cmd *pmicmd)
         /* no escapes needed with PMI-v2 */
 
         if (strcmp(key, "cmd") == 0) {
-            pmicmd->cmd = val;
+            pmi_errno = set_parsed_cmd(pmicmd, val);
         } else {
-            if (strcmp(key, "subcmd") == 0) {
+            if (strcmp(key, "subcmd") == 0 && strcmp(pmicmd->cmd, "spawn") == 0) {
                 /* insert segment divider */
-                PMIU_CMD_ADD_TOKEN(pmicmd, NULL, NULL);
+                pmi_errno = add_parsed_token(pmicmd, NULL, NULL);
+                PMIU_ERR_POP(pmi_errno);
             }
-            PMIU_CMD_ADD_TOKEN(pmicmd, key, val);
+            pmi_errno = add_parsed_token(pmicmd, key, val);
         }
+        PMIU_ERR_POP(pmi_errno);
     }
 
   fn_exit:
