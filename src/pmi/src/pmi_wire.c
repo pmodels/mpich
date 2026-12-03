@@ -645,7 +645,10 @@ struct PMIU_cmd *PMIU_cmd_dup(struct PMIU_cmd *pmicmd)
     assert(pmi_copy);
 
     PMIU_cmd_init(pmi_copy, pmicmd->version, NULL);
-    PMIU_Assert(pmicmd->num_tokens < MAX_STATIC_PMI_ARGS);
+    if (pmicmd->num_tokens >= MAX_STATIC_PMI_ARGS) {
+        pmi_copy->tokens = MPL_malloc(MAX_PMI_ARGS * sizeof(struct PMIU_token), MPL_MEM_OTHER);
+        PMIU_Assert(pmi_copy->tokens);
+    }
     pmi_copy->num_tokens = pmicmd->num_tokens;
     pmi_copy->cmd_id = pmicmd->cmd_id;
 
@@ -654,7 +657,9 @@ struct PMIU_cmd *PMIU_cmd_dup(struct PMIU_cmd *pmicmd)
     buflen += strlen(pmicmd->cmd) + 1;
     for (int i = 0; i < pmicmd->num_tokens; i++) {
         buflen += strlen(pmicmd->tokens[i].key) + 1;
-        buflen += strlen(pmicmd->tokens[i].val) + 1;
+        if (pmicmd->tokens[i].val) {
+            buflen += strlen(pmicmd->tokens[i].val) + 1;
+        }
     }
     /* allocate the buffer */
     pmi_copy->buf = MPL_malloc(buflen, MPL_MEM_OTHER);
@@ -671,9 +676,13 @@ struct PMIU_cmd *PMIU_cmd_dup(struct PMIU_cmd *pmicmd)
         pmi_copy->tokens[i].key = s;
         s += strlen(pmicmd->tokens[i].key) + 1;
 
-        strcpy(s, pmicmd->tokens[i].val);
-        pmi_copy->tokens[i].val = s;
-        s += strlen(pmicmd->tokens[i].val) + 1;
+        if (pmicmd->tokens[i].val) {
+            strcpy(s, pmicmd->tokens[i].val);
+            pmi_copy->tokens[i].val = s;
+            s += strlen(pmicmd->tokens[i].val) + 1;
+        } else {
+            pmi_copy->tokens[i].val = NULL;
+        }
     }
 
     return pmi_copy;
@@ -811,17 +820,25 @@ int PMIU_cmd_output_v1_initack(struct PMIU_cmd *pmicmd, char **buf_out, int *buf
     PMIU_CMD_GET_INTVAL_WITH_DEFAULT(pmicmd, "debug", debug, 0);
 
     pmi_errno = PMIU_cmd_output_v1(pmicmd, buf_out, buflen_out);
+    PMIU_ERR_POP(pmi_errno);
 
     /* if we are setting size and rank, we'll do 3 extra commands */
     if (rank >= 0 && size >= 0) {
         char *s = *buf_out + (*buflen_out);
         int len = MAX_TMP_BUF_SIZE - (*buflen_out);
-        snprintf(s, len, "cmd=set size=%d\ncmd=set rank=%d\ncmd=set debug=%d\n", size, rank, debug);
+        /* a longer message is in an allocated buffer without extra space */
+        PMIU_ERR_CHKANDJUMP(len <= 0, pmi_errno, PMIU_FAIL, "Message too long");
+        int n = snprintf(s, len, "cmd=set size=%d\ncmd=set rank=%d\ncmd=set debug=%d\n",
+                         size, rank, debug);
+        PMIU_ERR_CHKANDJUMP(n >= len, pmi_errno, PMIU_FAIL, "Message too long");
 
-        *buflen_out += strlen(s);
+        *buflen_out += n;
     }
 
+  fn_exit:
     return pmi_errno;
+  fn_fail:
+    goto fn_exit;
 }
 
 int PMIU_cmd_output_v2(struct PMIU_cmd *pmicmd, char **buf_out, int *buflen_out)
