@@ -539,6 +539,7 @@ def dump_MPII_Csel_run_condition():
     G.out.append(decl)
     dump_open('{')
     G.out.append("bool cond;")
+    G.out.append("bool is_comm_const;")
     dump_open("switch(node->type) {")
     for a in G.conditions:
         has_thresh = condition_has_thresh(a)
@@ -547,7 +548,7 @@ def dump_MPII_Csel_run_condition():
         if has_thresh:
             G.out.append("cond = (%s(coll_sig) <= node->u.condition.thresh);" % cond_func)
         else:
-            G.out.append("cond = %s(coll_sig);" % cond_func)
+            G.out.append("cond = %s(coll_sig, &is_comm_const);" % cond_func)
         G.out.append("if (node->u.condition.negate) cond = !cond;")
         G.out.append("return cond ? node->success : node->failure;")
         dump_close("")
@@ -651,8 +652,9 @@ def dump_MPIR_Coll_check_algo_restriction():
     G.out.append(decl)
     dump_open("{")
     G.out.append("unsigned mask = 0;")
+    G.out.append("bool is_comm_const;")
     for k, r in enumerate(G.restrictions):
-        G.out.append("if ((bits & (1u << %d)) && %s(coll_sig)) mask |= 1u << %d;" % (k, get_condition_function(r), k))
+        G.out.append("if ((bits & (1u << %d)) && %s(coll_sig, &is_comm_const)) mask |= 1u << %d;" % (k, get_condition_function(r), k))
     G.out.append("return mask;")
     dump_close("}")
     G.out.append("")
@@ -1184,12 +1186,13 @@ def dump_condition_wrapper(a, out):
         (actual_func, macro_guard) = RE.m.group(1, 2)
         cond_func = get_condition_function(a)
         out.append("")
-        out.append("MPL_STATIC_INLINE_PREFIX bool %s(MPIR_Csel_coll_sig_s * coll_sig)" % cond_func)
+        out.append("MPL_STATIC_INLINE_PREFIX bool %s(MPIR_Csel_coll_sig_s * coll_sig, bool * is_comm_const)" % cond_func)
         out.append("{")
         out.append("#if " + macro_guard)
-        out.append("    return %s(coll_sig);" % actual_func)
+        out.append("    return %s(coll_sig, is_comm_const);" % actual_func)
         out.append("#else")
         # always false, i.e. never select this algorithm/subtree
+        out.append("    *is_comm_const = true;")
         out.append("    return false;")
         out.append("#endif")
         out.append("}")
