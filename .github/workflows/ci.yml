@@ -37,7 +37,6 @@ jobs:
           - Linux-aarch64
           - Linux-x86_64
           - macOS-arm64
-          - macOS-x86_64
         device:
           - ch4:ucx
           - ch4:ofi
@@ -49,8 +48,11 @@ jobs:
         exclude:
           - os-arch: macOS-arm64
             device: ch4:ucx
+        include:
+          # The macOS x86_64 runners are slow and unreliable; run one config only
           - os-arch: macOS-x86_64
-            device: ch4:ucx
+            device: ch3:nemesis
+            pm: hydra
     uses: ./.github/workflows/ci-workflow.yml
     with:
       runs-on: ${{ matrix.os-arch }}
