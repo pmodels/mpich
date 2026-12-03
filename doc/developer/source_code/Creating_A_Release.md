@@ -160,12 +160,13 @@ following assume the repo as working directory.
 mkdir downloads/X.Y.Z
 ```
 
-  - Copy release tarballs (mpich, hydra, libpmi, mpich-testsuite) into new
-    directory, e.g.,
+  - Copy release tarballs (mpich, hydra, libpmi, mpich-fortran,
+    mpich-testsuite) into new directory. There is no mpich-fortran tarball
+    before 5.1. E.g.,
 
 
 ```
-cp -v path/to/{mpich,hydra,libpmi,mpich-testsuite}-X.Y.Z.tar.gz downloads/X.Y.Z/
+cp -v path/to/{mpich,hydra,libpmi,mpich-fortran,mpich-testsuite}-X.Y.Z.tar.gz downloads/X.Y.Z/
 ```
 
   - Copy a shortlog containing changes since the last stable release.
@@ -175,14 +176,14 @@ cp -v path/to/{mpich,hydra,libpmi,mpich-testsuite}-X.Y.Z.tar.gz downloads/X.Y.Z/
 git log --no-merges --format=reference --date=short v4.2.3..v4.3.0 > shortlog
 ```
 
-  - For full release update documentation as well: README.txt,
+  - For full release update documentation as well: README.md,
     installguide.pdf, userguide.pdf (with `mpich-[version]-` prefix)
 
 
 ```
 mkdir ~/sandbox-X.Y.Z && cd ~/sandbox-X.Y.Z
 tar zxvf $REPO/downloads/X.Y.Z/mpich-X.Y.Z.tar.gz
-cp ./mpich-X.Y.Z/README  $REPO/downloads/X.Y.Z/mpich-X.Y.Z-README.txt
+cp ./mpich-X.Y.Z/README.md  $REPO/downloads/X.Y.Z/mpich-X.Y.Z-README.md
 cp ./mpich-X.Y.Z/doc/installguide/install.pdf  $REPO/downloads/X.Y.Z/mpich-X.Y.Z-installguide.pdf
 cp ./mpich-X.Y.Z/doc/userguide/user.pdf  $REPO/downloads/X.Y.Z/mpich-X.Y.Z-userguide.pdf
 ```
