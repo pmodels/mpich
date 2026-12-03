@@ -449,7 +449,8 @@ int PMIU_parse_keyvals(char *st)
             p++;
         /* got non-blank */
         if (*p == '=') {
-            PMIU_printf(1, "PMIU_parse_keyvals:  unexpected = at character %d in %s\n", p - st, st);
+            PMIU_printf(1, "PMIU_parse_keyvals:  unexpected = at character %d in %s\n",
+                        (int) (p - st), st);
             return PMI_FAIL;
         }
         if (*p == '\n' || *p == '\0')
@@ -461,7 +462,7 @@ int PMIU_parse_keyvals(char *st)
         if (*p == ' ' || *p == '\n' || *p == '\0') {
             PMIU_printf(1,
                         "PMIU_parse_keyvals: unexpected key delimiter at character %d in %s\n",
-                        p - st, st);
+                        (int) (p - st), st);
             return PMI_FAIL;
         }
         /* Null terminate the key */
