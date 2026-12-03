@@ -216,9 +216,9 @@ int MPIDI_POSIX_comm_bootstrap(MPIR_Comm * comm)
         mpi_errno = MPIDI_POSIX_init_vci(0);
         MPIR_ERR_CHECK(mpi_errno);
 
-        int eager_shm_size = MPIDI_POSIX_eager_shm_size(MPIR_Process.local_size);
+        MPI_Aint eager_shm_size = MPIDI_POSIX_eager_shm_size(MPIR_Process.local_size);
         int head_shm_size = calc_head_shm_size(MPIR_Process.local_size);
-        int slab_size = head_shm_size + eager_shm_size;
+        MPI_Aint slab_size = head_shm_size + eager_shm_size;
         MPIDI_POSIX_global.shm_slab_size = slab_size;
 
 #ifdef MPL_HAVE_INITSHM

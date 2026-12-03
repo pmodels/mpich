@@ -29,7 +29,7 @@ int MPIDI_POSIX_comm_set_vcis(MPIR_Comm * comm, int num_vcis)
         }
 
         void *slab;
-        int slab_size = MPIDI_POSIX_eager_shm_vci_size(MPIR_Process.local_size, max_vcis);
+        MPI_Aint slab_size = MPIDI_POSIX_eager_shm_vci_size(MPIR_Process.local_size, max_vcis);
         mpi_errno = MPIDU_shm_alloc(node_comm, slab_size, &slab);
         MPIR_ERR_CHECK(mpi_errno);
         MPIDI_POSIX_global.shm_vci_slab = slab;

@@ -36,8 +36,8 @@ typedef struct MPIDI_POSIX_eager_iqueue_transport {
 typedef struct MPIDI_POSIX_eager_iqueue_global {
     int max_vcis;
     /* sizes for shmem slabs */
-    int slab_size;
-    int terminal_offset;
+    MPI_Aint slab_size;
+    MPI_Aint terminal_offset;
     /* shmem slabs */
     void *root_slab;
     void *all_vci_slab;

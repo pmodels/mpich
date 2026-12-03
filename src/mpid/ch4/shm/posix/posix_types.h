@@ -66,7 +66,7 @@ typedef struct {
 #endif
     void *shm_slab;             /* the main shared memory slab */
     void *shm_vci_slab;         /* extra shared memory slab for multiple vcis */
-    int shm_slab_size;
+    MPI_Aint shm_slab_size;
 } MPIDI_POSIX_global_t;
 
 typedef struct MPIDI_POSIX_rma_req {
