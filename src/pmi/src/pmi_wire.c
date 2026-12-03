@@ -307,6 +307,7 @@ int PMIU_cmd_parse(char *buf, int buflen, int version, struct PMIU_cmd *pmicmd)
         }
     } else {
         /* PMIU_WIRE_V2 */
+        PMIU_ERR_CHKANDJUMP(buflen < 6, pmi_errno, PMIU_FAIL, "Message too short");
         pmi_errno = parse_v2(buf, pmicmd);
     }
     PMIU_ERR_POP(pmi_errno);
@@ -319,7 +320,8 @@ int PMIU_cmd_parse(char *buf, int buflen, int version, struct PMIU_cmd *pmicmd)
     goto fn_exit;
 }
 
-/* Just parse the buf to get PMI command name. Do not alter buf. */
+/* Just parse the buf to get PMI command name. Do not alter buf.
+ * Return NULL if there is no valid command name. */
 char *PMIU_wire_get_cmd(char *buf, int buflen, int pmi_version)
 {
     static char cmd[100];       /* sufficient for PMI command name */
@@ -334,7 +336,7 @@ char *PMIU_wire_get_cmd(char *buf, int buflen, int pmi_version)
             return NULL;
         }
     } else {    /* PMI-v2 */
-        if (strncmp(buf + 6, "cmd=", 4) == 0) {
+        if (buflen > 6 && strncmp(buf + 6, "cmd=", 4) == 0) {
             s = buf + 10;
         } else {
             return NULL;
@@ -342,10 +344,12 @@ char *PMIU_wire_get_cmd(char *buf, int buflen, int pmi_version)
     }
 
     int i = 0;
-    while (isalpha(s[i]) || s[i] == '-' || s[i] == '_') {
+    while (isalpha((unsigned char) s[i]) || s[i] == '-' || s[i] == '_') {
         i++;
     }
-    assert(i < 100);
+    if (i >= (int) sizeof(cmd)) {
+        return NULL;
+    }
 
     strncpy(cmd, s, i);
     cmd[i] = '\0';
@@ -422,6 +426,8 @@ int PMIU_check_full_cmd(char *buf, int buflen, int *got_full_cmd,
         memcpy(lenptr, buf, 6);
         lenptr[6] = 0;
         int len = atoi(lenptr);
+        /* need at least "cmd=" and the terminating character */
+        PMIU_ERR_CHKANDJUMP1(len <= 4, pmi_errno, PMIU_FAIL, "Invalid message length %d", len);
 
         if (buflen >= len + 6) {
             *got_full_cmd = 1;
@@ -433,7 +439,11 @@ int PMIU_check_full_cmd(char *buf, int buflen, int *got_full_cmd,
         }
     }
     *cmd_id = PMIU_msg_cmd_to_id(cmdbuf);
+
+  fn_exit:
     return pmi_errno;
+  fn_fail:
+    goto fn_exit;
 }
 
 /* Construct MPII_pmi from scratch */

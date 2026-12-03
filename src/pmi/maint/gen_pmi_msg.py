@@ -106,6 +106,10 @@ def dump_all():
     def dump_cmd_to_id(Out):
         print("int PMIU_msg_cmd_to_id(const char *cmd)", file=Out)
         print("{", file=Out)
+        print("    if (cmd == NULL) {", file=Out)
+        print("        return PMIU_CMD_INVALID;", file=Out)
+        print("    }", file=Out)
+        print("", file=Out)
         t_if = "    if"
         for NAME in G.cmd_list:
             cmp_list = []
