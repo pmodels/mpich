@@ -205,8 +205,6 @@ int MPIDI_OFI_get_local_upids(MPIR_Comm * comm, int **local_upid_size, char **lo
 #endif
 
     MPIR_CHKPMEM_MALLOC((*local_upid_size), comm->local_size * sizeof(int), MPL_MEM_ADDRESS);
-    int upid_size_estimate = MPIDI_OFI_global.addrnamelen + 20; /* 20 bytes as estimate for hostname */
-    MPIR_CHKPMEM_MALLOC(temp_buf, comm->local_size * upid_size_estimate, MPL_MEM_BUFFER);
 
     int buf_size = 0;
     int idx = 0;
@@ -242,6 +240,7 @@ int MPIDI_OFI_get_local_upids(MPIR_Comm * comm, int **local_upid_size, char **lo
   fn_exit:
     return mpi_errno;
   fn_fail:
+    MPL_free(temp_buf);
     MPIR_CHKPMEM_REAP();
     goto fn_exit;
 }
