@@ -1,0 +1,53 @@
+name: codeql
+
+# Weekly CodeQL static analysis of the main branch. The results are listed
+# under "Code scanning" in the Security tab of the repository.
+
+on:  # yamllint disable-line rule:truthy
+  schedule:
+    - cron: "23 5 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      security-events: write  # upload the results
+    steps:
+
+    - name: Checkout
+      uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      with:
+        submodules: recursive
+        persist-credentials: false
+
+    - name: Configure
+      run: |
+        ./autogen.sh
+        ./configure --with-device=ch4:ofi,ucx --with-libfabric=embedded --with-ucx=embedded \
+            --with-hwloc=embedded --disable-fortran --disable-cxx --disable-doc || (cat config.log; exit 1)
+
+    - name: Build modules
+      run: |
+        # CodeQL only analyzes what is compiled after its init step, so build
+        # the third-party modules first
+        make -j "$(nproc)" -C modules/libfabric
+        make -j "$(nproc)" -C modules/ucx
+        make -j "$(nproc)" -C modules/hwloc
+
+    - name: Initialize CodeQL
+      uses: github/codeql-action/init@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
+      with:
+        languages: c-cpp
+        build-mode: manual
+
+    - name: Build
+      run: make -j "$(nproc)"
+
+    - name: Analyze
+      uses: github/codeql-action/analyze@915412ff23e8b7659517e607487dbeae018f2934 # v4.39.5
