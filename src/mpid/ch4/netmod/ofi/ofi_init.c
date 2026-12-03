@@ -1674,13 +1674,14 @@ static int am_post_recv(int vci, int nic)
 
         /* we allocate a single buffer and post recvs using an offset */
         MPIDI_OFI_global.per_vci[vci].am_bufs =
-            MPL_malloc(MPIDI_OFI_AM_BUFF_SZ * MPIDI_OFI_NUM_AM_BUFFERS, MPL_MEM_BUFFER);
+            MPL_malloc((MPI_Aint) MPIDI_OFI_AM_BUFF_SZ * MPIDI_OFI_NUM_AM_BUFFERS, MPL_MEM_BUFFER);
         for (int i = 0; i < MPIDI_OFI_NUM_AM_BUFFERS; i++) {
             MPIDI_OFI_global.per_vci[vci].am_reqs[i].event_id = MPIDI_OFI_EVENT_AM_RECV;
             MPIDI_OFI_global.per_vci[vci].am_reqs[i].index = i;
             MPIR_Assert(MPIDI_OFI_global.per_vci[vci].am_bufs);
             MPIDI_OFI_global.per_vci[vci].am_iov[i].iov_base =
-                (char *) MPIDI_OFI_global.per_vci[vci].am_bufs + (MPIDI_OFI_AM_BUFF_SZ * i);
+                (char *) MPIDI_OFI_global.per_vci[vci].am_bufs +
+                ((MPI_Aint) MPIDI_OFI_AM_BUFF_SZ * i);
             MPIDI_OFI_global.per_vci[vci].am_iov[i].iov_len = MPIDI_OFI_AM_BUFF_SZ;
             MPIDI_OFI_global.per_vci[vci].am_msg[i].msg_iov =
                 &MPIDI_OFI_global.per_vci[vci].am_iov[i];

@@ -197,7 +197,7 @@ static int setup_additional_vcis(void)
 
 #define GET_AV_AND_ADDRNAMES(rank) \
     MPIDI_av_entry_t *av ATTRIBUTE((unused)) = MPIDIU_lpid_to_av(rank); \
-    char *r_names = all_names + rank * max_vcis * num_nics * name_len;
+    char *r_names = all_names + (MPI_Aint) rank * max_vcis * num_nics * name_len;
 
 #define DO_AV_INSERT(ctx_idx, nic, vci) \
     fi_addr_t addr; \
@@ -283,14 +283,14 @@ static int addr_exchange_all_ctx(MPIR_Comm * comm, MPIDI_num_vci_t * all_num_vci
     for (int i = 0; i < size; i++) {
         MPIDI_av_entry_t *av = MPIDIU_comm_rank_to_av(comm, i);
         MPIR_Assert(MPIDI_OFI_AV(av).all_dest == NULL);
-        MPIDI_OFI_AV(av).all_dest = MPL_malloc(max_vcis * num_nics * sizeof(fi_addr_t),
+        MPIDI_OFI_AV(av).all_dest = MPL_malloc((MPI_Aint) max_vcis * num_nics * sizeof(fi_addr_t),
                                                MPL_MEM_ADDRESS);
         MPIR_ERR_CHKANDJUMP(!MPIDI_OFI_AV(av).all_dest, mpi_errno, MPI_ERR_OTHER, "**nomem");
     }
 
     /* libfabric uses uniform name_len within a single provider */
     int name_len = MPIDI_OFI_global.addrnamelen;
-    int my_len = max_vcis * num_nics * name_len;
+    MPI_Aint my_len = (MPI_Aint) max_vcis * num_nics * name_len;
     char *all_names;
     MPIR_CHKLMEM_MALLOC(all_names, size * my_len);
     char *my_names = all_names + rank * my_len;
