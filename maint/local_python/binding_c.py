@@ -2921,7 +2921,7 @@ def dump_validate_userbuffer_coll(func, kind, buf, ct, dt, disp):
             if t2 == "v":
                 cond = "sendtype == recvtype && %scount != 0 && %scounts[comm_rank] !=0" % (a, b)
 
-            buf2 = "(char *) %sbuf + comm_rank * %scount * %stype_size" % (b, b, b)
+            buf2 = "(char *) %sbuf + (MPI_Aint) comm_rank * %scount * %stype_size" % (b, b, b)
             if t2 == "v":
                 buf2 = "(char *) %sbuf + displs[comm_rank] * %stype_size" % (b, b)
 
