@@ -222,7 +222,8 @@ static bool cvar_forces_release_gather(int coll_type)
 void MPIDI_POSIX_release_gather_prepare(MPIR_Csel_coll_sig_s * coll_sig)
 {
     MPIDI_POSIX_release_gather_opcode_t opcode;
-    if (!MPIDI_POSIX_release_gather_eligible(coll_sig, &opcode)) {
+    bool is_comm_const;
+    if (!MPIDI_POSIX_release_gather_eligible(coll_sig, &opcode, &is_comm_const)) {
         return;
     }
 
