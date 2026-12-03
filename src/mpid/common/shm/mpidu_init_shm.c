@@ -49,24 +49,6 @@ int MPIDU_Init_shm_query(int local_rank, void **target_addr)
     return MPI_SUCCESS;
 }
 
-bool MPIDU_Init_shm_atomic_key_exist(void)
-{
-    MPIR_Assert(0);
-    return false;
-}
-
-int MPIDU_Init_shm_atomic_put(void *orig, size_t len)
-{
-    MPIR_Assert(0);
-    return MPI_SUCCESS;
-}
-
-int MPIDU_Init_shm_atomic_get(void *target, size_t len)
-{
-    MPIR_Assert(0);
-    return MPI_SUCCESS;
-}
-
 #else /* ENABLE_NO_LOCAL */
 
 static int init_shm_initialized;
@@ -74,10 +56,6 @@ static int init_shm_initialized;
 typedef struct Init_shm_barrier {
     MPL_atomic_int_t val;
     MPL_atomic_int_t wait;
-    /* fields that support async shm alloc */
-    MPL_atomic_int_t lock;
-    MPL_atomic_int_t alloc_count;
-    char serialized_hnd[MPIDU_INIT_SHM_BLOCK_SIZE];
 } Init_shm_barrier_t;
 
 static size_t init_shm_len;
@@ -314,37 +292,6 @@ int MPIDU_Init_shm_query(int local_rank, void **target_addr)
     MPIR_FUNC_EXIT;
 
     return mpi_errno;
-}
-
-bool MPIDU_Init_shm_atomic_key_exist(void)
-{
-    return (MPL_atomic_load_int(&barrier->alloc_count) > 0);
-}
-
-int MPIDU_Init_shm_atomic_put(void *orig, size_t len)
-{
-    /* get spin lock */
-    while (MPL_atomic_cas_int(&barrier->lock, 0, 1)) {
-    }
-    /* set the data */
-    MPIR_Assert(len <= MPIDU_INIT_SHM_BLOCK_SIZE);
-    MPIR_Memcpy(barrier->serialized_hnd, orig, len);
-    MPL_atomic_store_int(&barrier->alloc_count, 1);
-    /* unlock */
-    MPL_atomic_store_int(&barrier->lock, 0);
-    return MPI_SUCCESS;
-}
-
-int MPIDU_Init_shm_atomic_get(void *target, size_t len)
-{
-    /* get spin lock */
-    while (MPL_atomic_cas_int(&barrier->lock, 0, 1)) {
-    }
-    /* copy the data */
-    MPIR_Memcpy(target, barrier->serialized_hnd, len);
-    /* unlock */
-    MPL_atomic_store_int(&barrier->lock, 0);
-    return MPI_SUCCESS;
 }
 
 #endif /* ENABLE_NO_LOCAL */
