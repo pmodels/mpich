@@ -75,6 +75,7 @@ mprobe 2 env=MPIR_CVAR_CH4_OFI_EAGER_THRESHOLD=16384 env=MPIR_CVAR_CH4_OFI_RNDV_
 mprobe 2 env=MPIR_CVAR_CH4_OFI_AM_LONG_FORCE_PIPELINE=true
 big_count_status 1
 many_isend 3
+many_to_one 8 timeLimit=120
 manylmt 2
 huge_underflow 2
 huge_underflow 2 env=MPIR_CVAR_CH4_OFI_EAGER_THRESHOLD=16384
