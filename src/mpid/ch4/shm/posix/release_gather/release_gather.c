@@ -523,9 +523,18 @@ int MPIDI_POSIX_mpi_release_gather_comm_init(MPIR_Comm * comm_ptr,
   fn_exit:
     MPIR_FUNC_EXIT;
     if (mpi_errno != MPI_SUCCESS) {
-        MPIDI_POSIX_mpi_release_gather_comm_free(comm_ptr);
-        RELEASE_GATHER_FIELD(comm_ptr, is_initialized) = 0;
-        /* TODO: set a flag so next time we skip the try */
+        /* Clean up. If initialize_flags, free everything since nothing was set before. Otherwise,
+         * only free the buffer that is set in this call (a failed bcast buffer leaves nothing to
+         * free). */
+        if (initialize_flags) {
+            MPIDI_POSIX_mpi_release_gather_comm_free(comm_ptr);
+            RELEASE_GATHER_FIELD(comm_ptr, is_initialized) = 0;
+        } else if (initialize_reduce_buf) {
+            MPL_free(RELEASE_GATHER_FIELD(comm_ptr, child_reduce_buf_addr));
+            MPL_free(RELEASE_GATHER_FIELD(comm_ptr, child_reduce_buf_addr_large));
+            RELEASE_GATHER_FIELD(comm_ptr, child_reduce_buf_addr) = NULL;
+            RELEASE_GATHER_FIELD(comm_ptr, child_reduce_buf_addr_large) = NULL;
+        }
     }
     return mpi_errno;
   fn_fail:
