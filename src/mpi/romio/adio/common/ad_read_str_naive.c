@@ -148,8 +148,8 @@ void ADIOI_GEN_ReadStrided_naive(ADIO_File fd, void *buf, MPI_Aint count,
         } else {
             n_etypes_in_filetype = filetype_size / etype_size;
             n_filetypes = offset / n_etypes_in_filetype;
-            etype_in_filetype = (int) (offset % n_etypes_in_filetype);
-            size_in_filetype = (unsigned) etype_in_filetype *(unsigned) etype_size;
+            etype_in_filetype = offset % n_etypes_in_filetype;
+            size_in_filetype = etype_in_filetype * etype_size;
 
             sum = 0;
             for (f_index = 0; f_index < flat_file->count; f_index++) {
