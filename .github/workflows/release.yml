@@ -131,10 +131,8 @@ jobs:
       run: |
         # release.pl only warns about some problems, so check the results
         cd "$RUNNER_TEMP/release"
-        for name in mpich hydra libpmi mpich-testsuite ; do
-            test -s "$name-$VERSION.tar.gz" ||
-                { echo "::error::$name-$VERSION.tar.gz is missing" ; exit 1 ; }
-        done
+        test -s "mpich-$VERSION.tar.gz" ||
+            { echo "::error::mpich-$VERSION.tar.gz is missing" ; exit 1 ; }
         tar xzOf "mpich-$VERSION.tar.gz" "mpich-$VERSION/maint/version.m4" > version.m4
         grep -qF "[libmpi_so_version_m4],[$SO_VERSION]" version.m4 ||
             { echo "::error::the so version is not $SO_VERSION" ; exit 1 ; }
@@ -146,13 +144,14 @@ jobs:
             grep -qxF "mpich-$VERSION/$file" files.txt ||
                 { echo "::error::$file is missing in mpich-$VERSION.tar.gz" ; exit 1 ; }
         done
-        sha256sum -- *.tar.gz | tee -a "$GITHUB_STEP_SUMMARY"
+        sha256sum "mpich-$VERSION.tar.gz" | tee -a "$GITHUB_STEP_SUMMARY"
 
+    # only the mpich tarball is released from this branch
     - name: Upload tarballs
       uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
       with:
         name: tarballs
-        path: ${{ runner.temp }}/release/*.tar.gz
+        path: ${{ runner.temp }}/release/mpich-${{ steps.version.outputs.version }}.tar.gz
         if-no-files-found: error
 
   publish:
