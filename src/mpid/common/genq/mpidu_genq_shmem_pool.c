@@ -50,7 +50,7 @@ static int cell_block_alloc(MPIDU_genqi_shmem_pool_s * pool, int rank)
     MPIDU_genqi_shmem_cell_header_s **new_cell_headers = NULL;
 
     new_cell_headers =
-        (MPIDU_genqi_shmem_cell_header_s **) MPL_malloc(pool->cells_per_free_queue
+        (MPIDU_genqi_shmem_cell_header_s **) MPL_malloc((MPI_Aint) pool->cells_per_free_queue
                                                         * pool->num_free_queue
                                                         * sizeof(MPIDU_genqi_shmem_cell_header_s *),
                                                         MPL_MEM_OTHER);
@@ -67,7 +67,7 @@ static int cell_block_alloc(MPIDU_genqi_shmem_pool_s * pool, int rank)
 
         for (int i = 0; i < cells_per_fq; i++) {
             MPIDU_genqi_shmem_cell_header_s *cell_h = (MPIDU_genqi_shmem_cell_header_s *)
-                (fq_cell_base + i * pool->cell_alloc_size);
+                (fq_cell_base + (MPI_Aint) i * pool->cell_alloc_size);
             /* Have the "host" process for each cell zero-out the cell contents to force the first-touch
              * policy to make the pages resident to that process. */
             memset(cell_h, 0, pool->cell_alloc_size);
@@ -93,9 +93,9 @@ static int cell_block_alloc(MPIDU_genqi_shmem_pool_s * pool, int rank)
 
 typedef struct {
     int cell_alloc_size;
-    int queue_cells_alloc_size;
-    int total_cells_size;
-    int free_queue_size;
+    MPI_Aint queue_cells_alloc_size;
+    MPI_Aint total_cells_size;
+    MPI_Aint free_queue_size;
 } alloc_size_t;
 
 static alloc_size_t calculate_alloc_size(int cell_size, int cells_per_free_queue, int num_proc,
@@ -108,22 +108,23 @@ static alloc_size_t calculate_alloc_size(int cell_size, int cells_per_free_queue
                                                MPL_CACHELINE_SIZE);
     /* total size of cells in a free queue need to round up to page size to make
      * sure queue's NUMA affinity set correctly with first-touch policy */
-    sizes.queue_cells_alloc_size = MPL_ROUND_UP_ALIGN(sizes.cell_alloc_size * cells_per_free_queue,
-                                                      sysconf(_SC_PAGESIZE));
-    sizes.total_cells_size = num_proc * num_free_queue * sizes.queue_cells_alloc_size;
-    sizes.free_queue_size = num_proc * num_free_queue * sizeof(MPIDU_genq_shmem_queue_u);
+    sizes.queue_cells_alloc_size = MPL_ROUND_UP_ALIGN((MPI_Aint) sizes.cell_alloc_size *
+                                                      cells_per_free_queue, sysconf(_SC_PAGESIZE));
+    sizes.total_cells_size = ((MPI_Aint) num_proc) * num_free_queue * sizes.queue_cells_alloc_size;
+    sizes.free_queue_size = ((MPI_Aint) num_proc) * num_free_queue *
+        sizeof(MPIDU_genq_shmem_queue_u);
     return sizes;
 }
 
-int MPIDU_genq_shmem_pool_size(int cell_size, int cells_per_free_queue,
-                               int num_proc, int num_free_queue)
+MPI_Aint MPIDU_genq_shmem_pool_size(int cell_size, int cells_per_free_queue,
+                                    int num_proc, int num_free_queue)
 {
     alloc_size_t sizes = calculate_alloc_size(cell_size, cells_per_free_queue, num_proc,
                                               num_free_queue);
     return sizes.total_cells_size + sizes.free_queue_size;
 }
 
-int MPIDU_genq_shmem_pool_create(void *slab, int slab_size,
+int MPIDU_genq_shmem_pool_create(void *slab, MPI_Aint slab_size,
                                  int cell_size, int cells_per_free_queue,
                                  int num_proc, int rank, int num_free_queue,
                                  int *queue_types, MPIDU_genq_shmem_pool_t * pool)
