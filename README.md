@@ -4,7 +4,7 @@ MPICH is a high-performance and widely portable implementation of the Message Pa
 
 MPICH is widely adopted by multiple vendor partners including Intel, Hewlett Packard Enterprise (HPE), ParTec, Ohio State University (X-ScaleSolutions), and has been deployed on many Top 500 HPC systems.
 
-This README file should contain enough information to get you started with MPICH. More extensive installation and user guides can be found in the doc/installguide/install.pdf and doc/userguide/user.pdf files respectively in the release tarball, or the doc/developer in the source code.
+This README file should contain enough information to get you started with MPICH. More extensive installation and user guides can be found in the doc/installguide/install.pdf and doc/userguide/user.pdf files respectively in the release tarball, or in doc/developer in the source code.
 
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/10611/badge)](https://www.bestpractices.dev/projects/10611)
 
@@ -26,7 +26,7 @@ This README file should contain enough information to get you started with MPICH
 
 ## 1. Getting Started
 
-**Note:** this guide assumes you are building MPICH from a release tarball. If you are starting from a git checkout, you will need a few additional steps. Please refer to the [wiki page](https://github.com/pmodels/mpich/blob/main/doc/developer/Index.md).
+**Note:** this guide assumes you are building MPICH from a release tarball. If you are starting from a git checkout, you will need a few additional steps. Please refer to the [developer documentation](https://github.com/pmodels/mpich/blob/main/doc/developer/Index.md).
 
 The following instructions take you through a sequence of steps to get the default configuration (CH4 device with OFI network module, Hydra process management) of MPICH up and running.
 

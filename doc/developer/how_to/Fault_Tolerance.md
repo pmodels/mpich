@@ -101,7 +101,7 @@ where `<N>` is the checkpoint number you want to restart from.
 
 ## Additional Resources
 
-- [MPICH Checkpointing Wiki](https://github.com/pmodels/mpich/blob/main/doc/developer/design/Checkpointing.md)
+- [MPICH Checkpointing](https://github.com/pmodels/mpich/blob/main/doc/developer/design/Checkpointing.md)
 - BLCR documentation for detailed checkpoint/restart information
 - Hydra process manager documentation for process failure handling
 

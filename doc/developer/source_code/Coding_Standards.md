@@ -15,8 +15,9 @@ The code needs to be readable by people other than the author. Printed
 formats should avoid ugly line wraps, and the code should pass strict
 compilation checks. The C preprocessor should be used sparingly and
 carefully. Make sure that you develop, document, and discuss a design
-before and while implementing it. Use the wiki to make it easy to share
-the design with the group and with others.
+before and while implementing it. Use the developer documentation
+(`doc/developer`) to make it easy to share the design with the group and
+with others.
 
 ### Robust And Reliable
 

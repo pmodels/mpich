@@ -1,6 +1,6 @@
 # Using the Hydra Process Manager
 
-This wiki page only provides information on the external usage of
+This page only provides information on the external usage of
 Hydra. If you are looking for the internal workings of Hydra, you can
 find it [here](../design/Hydra_Process_Management_Framework.md).
 

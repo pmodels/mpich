@@ -1,4 +1,4 @@
-# MPICH Developer Documentation Wiki
+# MPICH Developer Documentation
 
 - [Getting And Building MPICH](source_code/Github.md)
     - [Building MPICH For Development](source_code/Building_MPICH_For_Development.md)

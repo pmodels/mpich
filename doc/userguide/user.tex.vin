@@ -492,7 +492,7 @@ MPICH supports checkpoint/rollback fault tolerance when used with the
 Hydra process manager.  Currently only the BLCR checkpointing library
 is supported.  BLCR needs to be installed separately.  Below we
 describe how to enable the feature in MPICH and how to use it.  This
-information can also be found on the MPICH Wiki:
+information can also be found in the MPICH developer documentation:
 \url{https://github.com/pmodels/mpich/blob/main/doc/developer/design/Checkpointing.md}
 
 \subsection{Configuring for checkpointing}

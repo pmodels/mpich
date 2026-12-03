@@ -188,7 +188,7 @@ MPICH from the same source tree.
 
 ## Platform specific build instructions
 
-The following wiki pages contain additional platform-specific build
+The following pages contain additional platform-specific build
 information.
 
   - [Blue Gene/Q](BGQ.md)

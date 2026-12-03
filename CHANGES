@@ -685,7 +685,7 @@
 
  # Blue Gene/Q implementation supports MPI-3. This release contains a
    functional and compliant Blue Gene/Q implementation of the MPI-3 standard.
-   Instructions to build on Blue Gene/Q are on the mpich.org wiki:
+   Instructions to build on Blue Gene/Q are at:
    https://github.com/pmodels/mpich/blob/main/doc/developer/source_code/BGQ.md
 
  # Fortran 2008 bindings (experimental). Build with --enable-fortran=all. Must have
@@ -768,7 +768,7 @@
  # Several improvements to the Hydra-SLURM integration.
 
  # Several improvements to the Hydra process binding code.  See the
-   Hydra wiki page for more information:
+   Hydra page for more information:
    https://github.com/pmodels/mpich/blob/main/doc/developer/how_to/Using_the_Hydra_Process_Manager.md
 
  # MPICH now supports operations on very large datatypes (those that describe
