@@ -86,32 +86,6 @@ Notes:
 
 ## Create a release tag
 
-*(NOTE: below are the notes from when we managed our source in SVN and
-the project was still called "MPICH2", though they never 100% accurately
-reflected reality. Since the switch to [Git](Git_Workflow.md), we haven't
-been following this model quite as closely. Also, some of the
-instructions below don't make as much sense in Git. These instructions
-are helpful history, but not how we do things now.)*
-
-  - A branch is only created once for a complete release cycle, i.e.,
-    `1.0.7rc1`, `1.0.7rc2`, `1.0.7`, `1.0.7p1`, etc., will have just one
-    branch. At what point a release branch is to be created is not
-    decided yet (e.g., alpha releases, beta releases, RCs, full
-    release), but we currently do that at the time of the RC release.
-    This essentially means an svn-copy of the trunk to the
-    branches/release directory.
-  - If this is the first RC for this release cycle, create a branch.
-    Branches are named as `mpich-X.Z.Y`, where `X`, `Y`, `Z` are the
-    major, minor and revision version numbers.
-  - If this is not the first RC, merge all required changes from the
-    trunk to the release branch.
-  - A tag is created for every release from the branch. Tag is
-    essentially an svn-copy of the branch to the tags/release directory.
-    Tags are named as `mpich-X.Y.Z[ext]`, where `[ext]` is `a1`/`a2`/..
-    (for alpha releases), `rc1`/`rc2`/.. (for RC releases), etc.
-
-**This is how we manage release tags and branches under git:**
-
   - tag the release version in your local git repository:
 
 ```
@@ -133,17 +107,6 @@ make testing
 ```
 git push mpich tag vX.Y.Z
 ```
-
-  - Long term release branches are still discouraged at this time,
-    though they can easily be created after the fact as long as the tag
-    exists. One easy way to do this in git is: `git push origin
-    vX.Y.Z:refs/heads/maint-vX.Y.Z`, which will create a new branch on
-    the remote "origin" named "maint-vX.Y.Z" which starts at the same
-    commit as the tag "vX.Y.Z". Local branches can easily be created to
-    track this remote branch in the usual way: `git branch maint-vX.Y.Z
-    --track origin/maint-vX.Y.Z ; git checkout maint-vX.Y.Z` (or the
-    equivalent shorthand: `git checkout maint-vX.Y.Z`, as long as that
-    branch name only exists in exactly one remote).
 
 ### Update MPICH website
 
