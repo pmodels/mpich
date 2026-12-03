@@ -12,7 +12,7 @@
 /*
  * Multilevel debugging and tracing macros.
  * The design is discussed at
- * https://github.com/pmodels/mpich/blob/main/doc/wiki/design/Debug_Event_Logging.md
+ * https://github.com/pmodels/mpich/blob/main/doc/developer/design/Debug_Event_Logging.md
  *
  * Basically, this provide a way to place debugging messages into
  * groups (called *classes*), with levels of detail, and arbitrary

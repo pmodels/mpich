@@ -13,7 +13,7 @@ runtime decisions at a finer granularity.
 Notice that performance of the application depends on how ranks are mapped to
 the cores of the processor. For information on how to specify process-core
 binding with mpirun, information is provided here:
-https://github.com/pmodels/mpich/blob/main/doc/wiki/how_to/Using_the_Hydra_Process_Manager.md#process-core-binding.
+https://github.com/pmodels/mpich/blob/main/doc/developer/how_to/Using_the_Hydra_Process_Manager.md#process-core-binding.
 
 This document provides information about generic environment variables (Section 1),
 collective selection (Section 2), threading optimizations (Section 3),
@@ -324,7 +324,7 @@ Reductions whose operation cannot run on the GPU copy their operands to
 the host. A tuning file (`MPIR_CVAR_COLL_SELECTION_JSON_FILE`) can send
 collectives with device buffers to `MPIR_Coll_buffer_swap`, which copies
 the device buffers to host buffers and runs the collective there; see
-`doc/wiki/design/Collective_Selection.md`.
+`doc/developer/design/Collective_Selection.md`.
 
 The following CVARs are related to the topology-aware collective algorithms:
 * `MPIR_CVAR_<collname>_TOPO_REORDER_ENABLE`, where \<collname\> is BCAST
