@@ -330,7 +330,7 @@ chomp $date;
 system(qq(perl -p -i -e 's/\\[MPICH_RELEASE_DATE_m4\\],\\[unreleased development copy\\]/[MPICH_RELEASE_DATE_m4],[$date]/g' ./maint/version.m4));
 
 if ($so_version) {
-    system(qq(perl -p -i -e 's/\\[libmpi_so_version_m4\\],\\[0:0:0\\]/[libmpi_so_version_m4],[$so_version]/g' ./maint/version.m4));
+    system(qq(perl -p -i -e 's/\\[libmpi_so_version_m4\\],\\[[\\d:]+\\]/[libmpi_so_version_m4],[$so_version]/g' ./maint/version.m4));
 }
 # the main version.m4 file will be copied to hydra's version.m4, including the
 # above modifications

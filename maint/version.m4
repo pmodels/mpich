@@ -14,6 +14,9 @@
 # changing this by playing with diversions, but then we would probably be
 # playing with autotools-fire.
 
+# The release workflow requires a release tag to be this prefix followed by the
+# version below. Keep the format of this line.
+# Release tag prefix: v
 m4_define([MPICH_VERSION_m4],[5.1.0b1])dnl
 m4_define([MPICH_RELEASE_DATE_m4],[unreleased development copy])dnl
 
@@ -37,7 +40,6 @@ m4_define([MPICH_RELEASE_DATE_m4],[unreleased development copy])dnl
 
 # Use [0:0:0] for unstable (e.g. alpha and beta) releases.
 
-# last version 4.3.0 - 17:0:5
 m4_define([libmpi_so_version_m4],[0:0:0])dnl
 
 # libmpi_abi.so version
