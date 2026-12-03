@@ -11,12 +11,12 @@ MPL_SUPPRESS_OSX_HAS_NO_SYMBOLS_WARNING;
 
 #ifndef MPL_HAVE_POSIX_SHM
 
-void *MPL_initshm_open(const char *name, int size, bool * is_root_p)
+void *MPL_initshm_open(const char *name, size_t size, bool * is_root_p)
 {
     return NULL;
 }
 
-int MPL_initshm_free(const char *name, void *slab, int size, bool need_unlink)
+int MPL_initshm_free(const char *name, void *slab, size_t size, bool need_unlink)
 {
     return MPL_SUCCESS;
 }
@@ -31,7 +31,7 @@ int MPL_initshm_free(const char *name, void *slab, int size, bool need_unlink)
 #include <sys/stat.h>
 #endif
 
-void *MPL_initshm_open(const char *name, int size, bool * is_root_p)
+void *MPL_initshm_open(const char *name, size_t size, bool * is_root_p)
 {
     void *slab = NULL;
     bool is_root = false;
@@ -60,7 +60,7 @@ void *MPL_initshm_open(const char *name, int size, bool * is_root_p)
             }
         } while (statbuf.st_size == 0);
 
-        if (statbuf.st_size < size) {
+        if ((size_t) statbuf.st_size < size) {
             goto fn_fail;
         }
     }
@@ -82,7 +82,7 @@ void *MPL_initshm_open(const char *name, int size, bool * is_root_p)
     return NULL;
 }
 
-int MPL_initshm_free(const char *name, void *slab, int size, bool need_unlink)
+int MPL_initshm_free(const char *name, void *slab, size_t size, bool need_unlink)
 {
     munmap(slab, size);
     if (need_unlink) {
