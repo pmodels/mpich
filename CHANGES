@@ -685,8 +685,6 @@
 
  # Blue Gene/Q implementation supports MPI-3. This release contains a
    functional and compliant Blue Gene/Q implementation of the MPI-3 standard.
-   Instructions to build on Blue Gene/Q are at:
-   https://github.com/pmodels/mpich/blob/main/doc/developer/source_code/BGQ.md
 
  # Fortran 2008 bindings (experimental). Build with --enable-fortran=all. Must have
    a Fortran 2008 + TS 29113 capable compiler.

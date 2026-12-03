@@ -185,11 +185,3 @@ Then `make` and `make install`.
 Next change to the `multiple` directory and issue the same commands but
 replace "single" with "multiple" everywhere. You now have two builds of
 MPICH from the same source tree.
-
-## Platform specific build instructions
-
-The following pages contain additional platform-specific build
-information.
-
-  - [Blue Gene/Q](BGQ.md)
-  - [x86 and POWER using the Parallel Environment Runtime Edition](PE_RTE.md)
