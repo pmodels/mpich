@@ -9,9 +9,9 @@ import requests
 _WEB_LINKS = 0
 _HELP_MSG=\
 """
-Usage: python3 validate_wiki_links.py [OPTIONS]
+Usage: python3 validate_doc_links.py [OPTIONS]
 This script needs to be run from the mpich/doc/ directory. It will crawl
-through the mpich/doc/wiki directory and sub-directories, processing all
+through the mpich/doc/developer directory and sub-directories, processing all
 markdown files. Any link within the file is validated to ensure it still works.
 If the link is a web link, it will check for a 200 HTTP response code. If the
 link is to another file, it will validate if that file exists.
@@ -77,7 +77,7 @@ def parse_links(links):
         link = link[link.find("(")+1:link.find(")")]
         
         # In Markdown you can have a link such as
-        # ["my link"](<link> "wikilink")
+        # ["my link"](<link> "title")
         # We still want to process those links, and just skip the remaining
         # text
         if len(link.split()) > 1:
@@ -179,7 +179,7 @@ def main(argv):
     links = []
 
     parse_arguments(argv)
-    all_files = crawl_dir("wiki")
+    all_files = crawl_dir("developer")
 
     for file in all_files:
         links.append(validate_links(file))
