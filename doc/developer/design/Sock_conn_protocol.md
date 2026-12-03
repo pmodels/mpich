@@ -12,9 +12,7 @@ the FSM at the layer above this one.
 ## Diagram
 !<---
 
-View the wiki source for this node in order to see the graphviz source,
-it's rendered inline via
-[Extension:Graphviz](http://www.mediawiki.org/wiki/Extension:GraphViz).
+The diagram is given below as graphviz source.
 Red transitions indicate points where `vcch->conn` may be assigned to.
 
 <graphviz> digraph ch3_sock_conn_state_machine {

@@ -26,7 +26,7 @@ mpiexec -n <processes> ./your_application
 ```
 
 #### Configuration
-More detailed information on Hydra configuration can be found at [Using the Hydra Process Manager](https://github.com/pmodels/mpich/blob/main/doc/wiki/how_to/Using_the_Hydra_Process_Manager.md).
+More detailed information on Hydra configuration can be found at [Using the Hydra Process Manager](https://github.com/pmodels/mpich/blob/main/doc/developer/how_to/Using_the_Hydra_Process_Manager.md).
 
 ### gforker
 

@@ -197,7 +197,7 @@ testconfig:
 test-clean:
 	( cd test && $(MAKE) $(AM_MAKEFLAGS) clean )
 
-# unit tests of internal routines, see doc/wiki/testing/Unit_Tests.md
+# unit tests of internal routines, see doc/developer/testing/Unit_Tests.md
 unit-testing:
 	CC="$(CC)" python3 $(top_srcdir)/test/units/run_unit.py
 

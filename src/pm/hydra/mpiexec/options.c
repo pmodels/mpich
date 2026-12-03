@@ -126,7 +126,7 @@ static void help_help_fn(void)
     printf("\n");
     printf("Please see the instructions provided at\n");
     printf
-        ("https://github.com/pmodels/mpich/blob/main/doc/wiki/how_to/Using_the_Hydra_Process_Manager.md\n");
+        ("https://github.com/pmodels/mpich/blob/main/doc/developer/how_to/Using_the_Hydra_Process_Manager.md\n");
     printf("for further details\n\n");
 }
 

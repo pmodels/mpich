@@ -1,10 +1,7 @@
-# MPICH Developer Documentation Wiki
+# MPICH Developer Documentation
 
 - [Getting And Building MPICH](source_code/Github.md)
     - [Building MPICH For Development](source_code/Building_MPICH_For_Development.md)
-        - [Blue Gene/Q](source_code/BGQ.md)
-        - [Cray](source_code/Cray.md)
-        - [Summit](source_code/Summit.md)
 
 - [Contributing To MPICH](source_code/Contributing_to_MPICH.md)
     - [Git Workflow](source_code/Git_Workflow.md)

@@ -4,7 +4,7 @@ MPICH is a high-performance and widely portable implementation of the Message Pa
 
 MPICH is widely adopted by multiple vendor partners including Intel, Hewlett Packard Enterprise (HPE), ParTec, Ohio State University (X-ScaleSolutions), and has been deployed on many Top 500 HPC systems.
 
-This README file should contain enough information to get you started with MPICH. More extensive installation and user guides can be found in the doc/installguide/install.pdf and doc/userguide/user.pdf files respectively in the release tarball, or the doc/wiki in the source code.
+This README file should contain enough information to get you started with MPICH. More extensive installation and user guides can be found in the doc/installguide/install.pdf and doc/userguide/user.pdf files respectively in the release tarball, or in doc/developer in the source code.
 
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/10611/badge)](https://www.bestpractices.dev/projects/10611)
 
@@ -26,7 +26,7 @@ This README file should contain enough information to get you started with MPICH
 
 ## 1. Getting Started
 
-**Note:** this guide assumes you are building MPICH from a release tarball. If you are starting from a git checkout, you will need a few additional steps. Please refer to the [wiki page](https://github.com/pmodels/mpich/blob/main/doc/wiki/Index.md).
+**Note:** this guide assumes you are building MPICH from a release tarball. If you are starting from a git checkout, you will need a few additional steps. Please refer to the [developer documentation](https://github.com/pmodels/mpich/blob/main/doc/developer/Index.md).
 
 The following instructions take you through a sequence of steps to get the default configuration (CH4 device with OFI network module, Hydra process management) of MPICH up and running.
 
@@ -36,13 +36,13 @@ You will need the following prerequisites:
 
 - **REQUIRED**: The MPICH source tarball
 - **REQUIRED**: Perl
-- **REQUIRED**: A C compiler (C99 support is required. See [Shifting Toward C99](https://github.com/pmodels/mpich/blob/main/doc/wiki/source_code/Shifting_Toward_C99.md), C11 is preferred for C11 Atomics)
+- **REQUIRED**: A C compiler (C99 support is required. See [Shifting Toward C99](https://github.com/pmodels/mpich/blob/main/doc/developer/source_code/Shifting_Toward_C99.md), C11 is preferred for C11 Atomics)
 
 - **OPTIONAL**: A C++ compiler, if C++ applications are to be used (g++, etc.). If you do not require support for C++ applications, you can disable this support using the configure option `--disable-cxx` (configuring MPICH is described in step 1(d) below).
 - **OPTIONAL**: A Fortran compiler, if Fortran applications are to be used (gfortran, ifort, etc.). If you do not require support for Fortran applications, you can disable this support using `--disable-fortran` (configuring MPICH is described in step 1(d) below).
 - **OPTIONAL**: Python 3. Python 3 is needed to generate Fortran bindings.
 
-**Note:** For users of csh and tcsh shells, please refer to [Using csh and tcsh Shells](doc/wiki/how_to/Using_csh_tcsh_shells.md) for shell-specific examples.
+**Note:** For users of csh and tcsh shells, please refer to [Using csh and tcsh Shells](doc/developer/how_to/Using_csh_tcsh_shells.md) for shell-specific examples.
 
 ### Installation Steps
 
@@ -159,7 +159,7 @@ host4:1
 
 'host1', 'host2', 'host3' and 'host4' are the hostnames of the machines you want to run the job on. The ':2', ':4', ':1' segments depict the number of processes you want to run on each node. If nothing is specified, ':1' is assumed.
 
-More details on interacting with Hydra can be found at [Using the Hydra Process Manager](https://github.com/pmodels/mpich/blob/main/doc/wiki/how_to/Using_the_Hydra_Process_Manager.md)
+More details on interacting with Hydra can be found at [Using the Hydra Process Manager](https://github.com/pmodels/mpich/blob/main/doc/developer/how_to/Using_the_Hydra_Process_Manager.md)
 
 If you have completed all of the above steps, you have successfully installed MPICH and run an MPI example.
 
@@ -169,7 +169,7 @@ If you have completed all of the above steps, you have successfully installed MP
 
 MPICH uses the CH4 device by default, which supports different network modules (netmods) for communication. This section covers the available CH4 netmods and their configuration options.
 
-**Note:** For information about alternate devices and channels (including legacy CH3), please refer to [Alternate Channels and Devices](doc/wiki/how_to/Alternate_Channels_and_Devices.md).
+**Note:** For information about alternate devices and channels (including legacy CH3), please refer to [Alternate Channels and Devices](doc/developer/how_to/Alternate_Channels_and_Devices.md).
 
 ### OFI Netmod
 
@@ -371,7 +371,7 @@ make testing
 
 The distribution has been tested by us on a variety of machines in our environments as well as our partner institutes. If you have problems with the installation or usage of MPICH, please follow these steps:
 
-1. First see the [Frequently Asked Questions (FAQ) page](https://github.com/pmodels/mpich/blob/main/doc/wiki/faq/Frequently_Asked_Questions.md) to see if the problem you are facing has a simple solution. Many common problems and their solutions are listed here.
+1. First see the [Frequently Asked Questions (FAQ) page](https://github.com/pmodels/mpich/blob/main/doc/developer/faq/Frequently_Asked_Questions.md) to see if the problem you are facing has a simple solution. Many common problems and their solutions are listed here.
 
 2. If you cannot find an answer on the FAQ page, look through previous email threads on the [discuss@lists.mpich.org mailing list archive](https://lists.mpich.org/mailman/listinfo/discuss). It is likely someone else had a similar problem, which has already been resolved before.
 
@@ -402,7 +402,7 @@ Finally, please include the actual error you are seeing when running the applica
 
 ## 7. Developer Builds
 
-For MPICH developers who want to directly work on the primary version control system, there are a few additional steps involved (people using the release tarballs do not have to follow these steps). Details about these steps can be found here: [Github](https://github.com/pmodels/mpich/blob/main/doc/wiki/source_code/Github.md)
+For MPICH developers who want to directly work on the primary version control system, there are a few additional steps involved (people using the release tarballs do not have to follow these steps). Details about these steps can be found here: [Github](https://github.com/pmodels/mpich/blob/main/doc/developer/source_code/Github.md)
 
 ---
 

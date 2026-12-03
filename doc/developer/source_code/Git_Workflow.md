@@ -1,7 +1,7 @@
 # Git Workflow
 
 To help get everyone up to speed on the way we use version control, specifically Git
-on projects like MPICH, we've put together this Wiki page as a
+on projects like MPICH, we've put together this page as a
 reference. Some of the content here may be remedial, but please go
 through all of it to make sure you're contributing code in the way that
 everyone else on the team expects. Useful resources on learning the basics of our
