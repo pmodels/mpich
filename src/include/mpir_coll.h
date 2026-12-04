@@ -13,6 +13,8 @@ typedef struct MPIR_Csel_coll_sig MPIR_Csel_coll_sig_s;
 typedef struct MPII_Csel_container MPII_Csel_container_s;
 typedef struct MPIR_Csel_node MPIR_Csel_node_s;
 
+/* An algorithm runs coll_sig with the parameters in cnt. The container is input only: the algorithm
+ * reads it on entry, and neither modifies it nor keeps a pointer to it. */
 typedef int (*MPIR_Coll_algo_fn) (MPIR_Csel_coll_sig_s * coll_sig, MPII_Csel_container_s * cnt);
 
 #include "coll_impl.h"

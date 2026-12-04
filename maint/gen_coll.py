@@ -449,7 +449,8 @@ def dump_MPII_Csel_parse_container():
 
     Each parameter is a JSON member "name": value, where the value type follows
     the type of the parameter's CVAR: an integer for int, true or false for
-    boolean, and one of the CVAR's names for enum.
+    boolean, and one of the CVAR's names for enum. An empty object, for an
+    algorithm that takes parameters, sets cnt->use_param_tree.
     """
     def dump_get_param(struct_name, a, cvar):
         field = "cnt->u.%s.%s" % (struct_name, a)
@@ -491,6 +492,10 @@ def dump_MPII_Csel_parse_container():
                     continue
                 G.out.append("case %s:" % algo_id(get_algo_funcname(algo)))
                 dump_open('{') # scope num_params in the case
+                dump_open("if (!obj->u.child) {")
+                G.out.append("cnt->use_param_tree = true;")
+                G.out.append("break;")
+                dump_close("}")
                 G.out.append("int num_params = 0;")
                 dump_open("MPII_CSEL_JSON_FOREACH(obj, p) {")
                 ifstr = "if"
@@ -539,6 +544,7 @@ def dump_MPII_Csel_run_condition():
     G.out.append(decl)
     dump_open('{')
     G.out.append("bool cond;")
+    G.out.append("bool is_comm_const;")
     dump_open("switch(node->type) {")
     for a in G.conditions:
         has_thresh = condition_has_thresh(a)
@@ -547,7 +553,7 @@ def dump_MPII_Csel_run_condition():
         if has_thresh:
             G.out.append("cond = (%s(coll_sig) <= node->u.condition.thresh);" % cond_func)
         else:
-            G.out.append("cond = %s(coll_sig);" % cond_func)
+            G.out.append("cond = %s(coll_sig, &is_comm_const);" % cond_func)
         G.out.append("if (node->u.condition.negate) cond = !cond;")
         G.out.append("return cond ? node->success : node->failure;")
         dump_close("")
@@ -646,13 +652,31 @@ def dump_MPIR_Coll_check_algo_restriction():
         raise Exception("more than 32 restrictions do not fit the restriction mask")
 
     # the restrictions that hold, among the requested bits (bit k: restriction k)
-    decl = "unsigned MPIR_Csel_restriction_mask(MPIR_Csel_coll_sig_s * coll_sig, unsigned bits)"
+    decl = "unsigned MPIR_Csel_eval_restrictions(MPIR_Csel_coll_sig_s * coll_sig, unsigned bits)"
     add_prototype(decl)
     G.out.append(decl)
     dump_open("{")
     G.out.append("unsigned mask = 0;")
+    G.out.append("bool is_comm_const;")
     for k, r in enumerate(G.restrictions):
-        G.out.append("if ((bits & (1u << %d)) && %s(coll_sig)) mask |= 1u << %d;" % (k, get_condition_function(r), k))
+        G.out.append("if ((bits & (1u << %d)) && %s(coll_sig, &is_comm_const)) mask |= 1u << %d;" % (k, get_condition_function(r), k))
+    G.out.append("return mask;")
+    dump_close("}")
+    G.out.append("")
+
+    # the restrictions whose values can change from call to call on coll_sig's comm, among the
+    # requested bits
+    decl = "unsigned MPIR_Csel_call_dependent_restrictions(MPIR_Csel_coll_sig_s * coll_sig, unsigned bits)"
+    add_prototype(decl)
+    G.out.append(decl)
+    dump_open("{")
+    G.out.append("unsigned mask = 0;")
+    G.out.append("bool is_comm_const;")
+    for k, r in enumerate(G.restrictions):
+        dump_open("if (bits & (1u << %d)) {" % k)
+        G.out.append("%s(coll_sig, &is_comm_const);" % get_condition_function(r))
+        G.out.append("if (!is_comm_const) mask |= 1u << %d;" % k)
+        dump_close("}")
     G.out.append("return mask;")
     dump_close("}")
     G.out.append("")
@@ -689,7 +713,7 @@ def dump_MPIR_Coll_check_algo_restriction():
     G.out.append("    break;")
     dump_close("}")
     G.out.append("unsigned need = MPIR_Coll_get_algo_restriction_bits(algo_id);")
-    G.out.append("return MPIR_Csel_restriction_mask(coll_sig, need) == need;")
+    G.out.append("return MPIR_Csel_eval_restrictions(coll_sig, need) == need;")
     dump_close("}")
 
 #---- dumping to G.out2 (coll_algos.h) ----
@@ -770,6 +794,9 @@ def dump_MPII_Csel_container():
     # MPII_Csel_container_s is typedef'ed in mpir_coll.h
     G.out2.append("struct MPII_Csel_container {")
     G.out2.append("    MPII_Csel_container_type_e id;")
+    G.out2.append("    /* the parameters are not here but in the algorithm's parameter tree; only in a")
+    G.out2.append("     * leaf of a selection tree, never in a container to run */")
+    G.out2.append("    bool use_param_tree;")
     G.out2.append("    union {")
     dump_algo_params()
     G.out2.append("    } u;")
@@ -1184,12 +1211,13 @@ def dump_condition_wrapper(a, out):
         (actual_func, macro_guard) = RE.m.group(1, 2)
         cond_func = get_condition_function(a)
         out.append("")
-        out.append("MPL_STATIC_INLINE_PREFIX bool %s(MPIR_Csel_coll_sig_s * coll_sig)" % cond_func)
+        out.append("MPL_STATIC_INLINE_PREFIX bool %s(MPIR_Csel_coll_sig_s * coll_sig, bool * is_comm_const)" % cond_func)
         out.append("{")
         out.append("#if " + macro_guard)
-        out.append("    return %s(coll_sig);" % actual_func)
+        out.append("    return %s(coll_sig, is_comm_const);" % actual_func)
         out.append("#else")
         # always false, i.e. never select this algorithm/subtree
+        out.append("    *is_comm_const = true;")
         out.append("    return false;")
         out.append("#endif")
         out.append("}")

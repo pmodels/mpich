@@ -55,6 +55,18 @@ cvars:
       description : >-
         Defines the location of tuning file that selects basic collective algorithms.
 
+    - name        : MPIR_CVAR_COLL_SELECTION_CROSS_CHECK
+      category    : COLLECTIVE
+      type        : boolean
+      default     : false
+      class       : none
+      verbosity   : MPI_T_VERBOSITY_MPIDEV_DETAIL
+      scope       : MPI_T_SCOPE_LOCAL
+      description : >-
+        A debug check of the collective selection: if true, every selection also walks
+        the selection trees, as MPICH did before it compiled them per communicator, and
+        aborts if the two choose different algorithms.
+
     - name        : MPIR_CVAR_HIERARCHY_DUMP
       category    : COLLECTIVE
       type        : boolean
@@ -272,6 +284,7 @@ int MPIR_Coll_comm_init(MPIR_Comm * comm)
     MPIR_ERR_CHECK(mpi_errno);
 
     MPII_Coll_tmpbuf_comm_init(comm);
+    comm->coll.csel_cache = NULL;
 
     /* initialize algorithms */
     mpi_errno = MPII_Recexchalgo_comm_init(comm);
@@ -303,6 +316,7 @@ int MPII_Coll_comm_cleanup(MPIR_Comm * comm)
     MPIR_ERR_CHECK(mpi_errno);
 
     MPII_Coll_tmpbuf_comm_cleanup(comm);
+    MPII_Csel_comm_free(comm);
 
     /* initialize algorithms */
     mpi_errno = MPII_Recexchalgo_comm_cleanup(comm);
@@ -323,7 +337,10 @@ int MPIR_Coll_search_and_run(MPIR_Csel_coll_sig_s * coll_sig)
 {
     int mpi_errno = MPI_SUCCESS;
 
-    MPII_Csel_container_s *cnt = MPIR_Csel_search(coll_sig);
+    MPII_Csel_container_s *cnt = MPIR_Csel_select(coll_sig);
+    if (MPIR_CVAR_COLL_SELECTION_CROSS_CHECK) {
+        MPIR_Assertp(cnt == MPIR_Csel_search(coll_sig));
+    }
     MPIR_ERR_CHKANDJUMP(!cnt, mpi_errno, MPI_ERR_OTHER, "**csel_noresult");
 
     mpi_errno = MPIR_Coll_algo_table[cnt->id] (coll_sig, cnt);

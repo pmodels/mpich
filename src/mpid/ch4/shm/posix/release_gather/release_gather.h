@@ -76,11 +76,15 @@ int MPIDI_POSIX_mpi_release_gather_comm_init(MPIR_Comm * comm_ptr,
                                              const MPIDI_POSIX_release_gather_opcode_t operation);
 int MPIDI_POSIX_mpi_release_gather_comm_free(MPIR_Comm * comm_ptr);
 
-/* Whether a blocking release_gather collective fits this call, apart from its shared memory */
+/* Whether a blocking release_gather collective fits this call, apart from its shared memory.
+ * is_comm_const: whether the answer is the same for every call of the collective on the comm */
 MPL_STATIC_INLINE_PREFIX bool
 MPIDI_POSIX_release_gather_eligible(MPIR_Csel_coll_sig_s * coll_sig,
-                                    MPIDI_POSIX_release_gather_opcode_t * opcode_out)
+                                    MPIDI_POSIX_release_gather_opcode_t * opcode_out,
+                                    bool * is_comm_const)
 {
+    *is_comm_const = true;
+
     if (MPIR_IS_THREADED) {
         return false;
     }
@@ -127,6 +131,9 @@ MPIDI_POSIX_release_gather_eligible(MPIR_Csel_coll_sig_s * coll_sig,
     }
 
     if (datatype_for_reduce != MPI_DATATYPE_NULL) {
+        /* depends on the datatype and the op of the call */
+        *is_comm_const = false;
+
         MPI_Aint type_size, dummy_lb, extent, true_lb, true_extent;
         MPIR_Datatype_get_size_macro(datatype_for_reduce, type_size);
         MPIR_Type_get_extent_impl(datatype_for_reduce, &dummy_lb, &extent);
@@ -172,14 +179,21 @@ MPIDI_POSIX_release_gather_is_ready(MPIR_Comm * comm_ptr,
 
 /* The condition MPIDI_CH4_release_gather. It has no side effects: the call counting and the
  * lazy initialization happen in MPIDI_POSIX_release_gather_prepare, before the selection. */
-MPL_STATIC_INLINE_PREFIX bool MPIDI_POSIX_check_release_gather(MPIR_Csel_coll_sig_s * coll_sig)
+MPL_STATIC_INLINE_PREFIX bool MPIDI_POSIX_check_release_gather(MPIR_Csel_coll_sig_s * coll_sig,
+                                                               bool * is_comm_const)
 {
     MPIDI_POSIX_release_gather_opcode_t opcode;
-    if (!MPIDI_POSIX_release_gather_eligible(coll_sig, &opcode)) {
+    if (!MPIDI_POSIX_release_gather_eligible(coll_sig, &opcode, is_comm_const)) {
         return false;
     }
 
-    return MPIDI_POSIX_release_gather_is_ready(coll_sig->comm_ptr, opcode);
+    if (!MPIDI_POSIX_release_gather_is_ready(coll_sig->comm_ptr, opcode)) {
+        /* until enough calls create the shared memory, which stays until the comm is freed */
+        *is_comm_const = false;
+        return false;
+    }
+
+    return true;
 }
 
 MPL_STATIC_INLINE_PREFIX MPIDI_POSIX_release_gather_tree_type_t

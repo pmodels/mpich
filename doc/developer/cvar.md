@@ -2,7 +2,7 @@
 
 ## Table of Contents
 
-- [Collective Algorithms](#collective-algorithms) (233)
+- [Collective Algorithms](#collective-algorithms) (234)
 - [CH4 Device Layer](#ch4-device-layer) (92)
 - [CH3 Device Layer](#ch3-device-layer) (25)
 - [Process Management](#process-management) (7)
@@ -823,6 +823,15 @@ Controls whether MPIDU schedule state is printed for nonblocking collective sche
 * true - print MPIDU schedule dumps to `stderr` when schedules start and during schedule progress.
 
 Used in functions: `MPIDU_Sched_start`, `MPIDU_Sched_progress_state`
+
+### MPIR_CVAR_COLL_SELECTION_CROSS_CHECK
+
+A debug check of the collective selection. A communicator compiles its selection on first use into msg_size dispatch tables; when this CVAR is true, every selection also walks the selection trees on the call, as MPICH did before, and aborts if the two choose different algorithms.
+
+* false - default, select from the compiled tables only.
+* true - also walk the trees on every call and assert that both choose the same algorithm.
+
+Used in functions: `MPIR_Coll_search_and_run`
 
 ### MPIR_CVAR_COLL_SELECTION_TUNING_JSON_FILE
 
