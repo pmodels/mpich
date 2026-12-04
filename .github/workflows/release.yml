@@ -152,6 +152,19 @@ jobs:
       attestations: write  # store the provenance
     steps:
 
+    - name: Check for an existing release
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+      run: |
+        # GitHub allows several drafts for the same tag
+        existing=$(gh release list --limit 100 --json tagName \
+            --jq '.[] | select(.tagName == env.REF) | .tagName')
+        if test -n "$existing" ; then
+            echo "::error::delete the existing release or draft for $REF first"
+            exit 1
+        fi
+
     - name: Download tarballs
       uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
       with:
