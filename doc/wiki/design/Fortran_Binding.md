@@ -113,7 +113,7 @@ The F08 binding defines distinct derived types for each MPI handle (e.g., `TYPE(
 
 The F08 binding supports passing assumed-shape arrays (including array slices) as MPI buffers. This is implemented via `CFI_cdesc_t`, the C descriptor for Fortran arrays defined by the Fortran 2018 standard (`ISO_Fortran_binding.h`).
 
-For MPI functions that take buffer arguments, an intermediate C wrapper accepts a `CFI_cdesc_t *` instead of a plain `void *`. The wrapper function `cdesc_create_datatype()` extracts the array layout (rank, extents, strides) from the descriptor and constructs an MPI derived datatype that describes the memory layout, using `MPI_Type_contiguous` and `MPI_Type_create_hvector`. The Fortran side declares these wrappers in `mpi_c_interface_cdesc.f90`.
+For MPI functions that take buffer arguments, an intermediate C wrapper accepts a `CFI_cdesc_t *` instead of a plain `void *`. The wrapper function `cdesc_create_datatype()` extracts the array layout (rank, extents, strides) from the descriptor and constructs an MPI derived datatype that describes the memory layout, using `MPI_Type_create_hvector` for each dimension. The Fortran side declares these wrappers in `mpi_c_interface_cdesc.f90`.
 
 ### Special Constants
 
