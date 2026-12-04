@@ -116,12 +116,11 @@ jobs:
 
     - name: Build tarballs
       env:
-        VERSION: ${{ steps.version.outputs.version }}
         SO_VERSION: ${{ steps.version.outputs.so_version }}
       run: |
         mkdir "$RUNNER_TEMP/release" && cd "$RUNNER_TEMP/release"
         "$GITHUB_WORKSPACE/maint/release.pl" --git-repo="$GITHUB_WORKSPACE" \
-            --branch="$REF" --version="$VERSION" --so-version="$SO_VERSION" ||
+            --branch="$REF" --so-version="$SO_VERSION" ||
             { tail -100 release.log ; exit 1 ; }
 
     - name: Check tarballs
