@@ -42,8 +42,11 @@ extern int *MPIR_Coll_algo_counters;
 int MPIR_Csel_load_file(const char *json_file);
 int MPIR_Csel_load_buf(const char *json_str);
 int MPIR_Csel_free(void);
-/* the algorithm for coll_sig, from the restriction sets: the search starts at the dispatch */
+/* the algorithm for coll_sig, ready to run, from the comm's compiled selection; NULL: none */
+MPII_Csel_container_s *MPIR_Csel_select(MPIR_Csel_coll_sig_s * coll_sig);
+/* the same by walking the trees on every call, the reference for MPIR_Csel_select */
 MPII_Csel_container_s *MPIR_Csel_search(MPIR_Csel_coll_sig_s * coll_sig);
+void MPII_Csel_comm_free(MPIR_Comm * comm);
 void MPIR_Csel_print_tree(MPIR_Csel_node_s * node, int level);
 int MPIR_Coll_search_and_run(MPIR_Csel_coll_sig_s * coll_sig);
 int MPIR_Coll_run_auto(MPIR_Csel_coll_sig_s * coll_sig);
