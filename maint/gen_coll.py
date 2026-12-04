@@ -659,6 +659,23 @@ def dump_MPIR_Coll_check_algo_restriction():
     dump_close("}")
     G.out.append("")
 
+    # the restrictions whose values can change from call to call on coll_sig's comm, among the
+    # requested bits
+    decl = "unsigned MPIR_Csel_call_dependent_restrictions(MPIR_Csel_coll_sig_s * coll_sig, unsigned bits)"
+    add_prototype(decl)
+    G.out.append(decl)
+    dump_open("{")
+    G.out.append("unsigned mask = 0;")
+    G.out.append("bool is_comm_const;")
+    for k, r in enumerate(G.restrictions):
+        dump_open("if (bits & (1u << %d)) {" % k)
+        G.out.append("%s(coll_sig, &is_comm_const);" % get_condition_function(r))
+        G.out.append("if (!is_comm_const) mask |= 1u << %d;" % k)
+        dump_close("}")
+    G.out.append("return mask;")
+    dump_close("}")
+    G.out.append("")
+
     # the restrictions of an algorithm, as a mask
     decl = "unsigned MPIR_Coll_get_algo_restriction_bits(int algo_id)"
     add_prototype(decl)
