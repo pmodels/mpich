@@ -30,7 +30,7 @@ sub usage
 
     print "\t--git-repo           path to root of the git repository (required)\n";
     print "\t--branch             git branch to be packaged (required)\n";
-    print "\t--version            tarball version (required)\n";
+    print "\t--version            version in the tarball names (default: from maint/version.m4)\n";
     print "\t--append-commit-id   append git commit description (optional)\n";
 
     print "\n";
@@ -249,7 +249,7 @@ if (scalar(@ARGV) != 0) {
     usage();
 }
 
-if (!$branch || !$version) {
+if (!$branch) {
     usage();
 }
 
@@ -293,14 +293,13 @@ print("\n");
 
 my $current_ver = `git show ${branch}:maint/version.m4 | grep MPICH_VERSION_m4 | \
                    sed -e 's/^.*\\[MPICH_VERSION_m4\\],\\[\\(.*\\)\\].*/\\1/g'`;
-if ("$current_ver" ne "$version\n") {
-    print("\tWARNING: maint/version does not match user version\n\n");
-}
+chomp $current_ver;
+$version = $current_ver if !$version;
 
 my $changes_ver = `git show ${branch}:CHANGES | grep -m 1 "Changes in" | \
                    awk '{print \$3}'`;
-if ("$changes_ver" ne "$version\n") {
-    print("\tWARNING: CHANGES/version does not match user version\n\n");
+if ("$changes_ver" ne "$current_ver\n") {
+    print("\tWARNING: CHANGES/version does not match maint/version.m4\n\n");
 }
 
 if ($append_commit_id) {
@@ -366,8 +365,7 @@ print("done\n");
 if ($has_asciidoctor || $has_latex) {
     run_cmd("mkdir ${expdir}-build");
     chdir("${expdir}-build");
-    chomp(my $mpich_version = $current_ver);
-    make_doc($expdir, $mpich_version, $has_asciidoctor, $has_latex);
+    make_doc($expdir, $current_ver, $has_asciidoctor, $has_latex);
 }
 
 if ($has_latex) {
