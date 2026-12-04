@@ -176,7 +176,7 @@ int MPIDI_UCX_comm_addr_exchange(MPIR_Comm * comm)
         int rank;
         char name[];
     };
-    int rankname_len = sizeof(int) + addrnamelen;
+    MPI_Aint rankname_len = sizeof(int) + addrnamelen;
 
     struct rankname *my_rankname, *all_ranknames;
     MPIR_CHKLMEM_MALLOC(my_rankname, rankname_len);
