@@ -1,0 +1,193 @@
+name: release
+
+# Build the release tarballs with maint/release.pl.
+#
+# Pushing a release tag also signs the build provenance of the tarballs and
+# creates a draft GitHub release, to be checked and published by hand. The tag
+# has to be the release tag prefix followed by the version, both from
+# maint/version.m4, e.g. v5.1.0 or aurora-5.0.2.20261019. Running the workflow
+# manually is a dry run: it only builds the tarballs and keeps them as a
+# workflow artifact.
+
+on:  # yamllint disable-line rule:truthy
+  push:
+    tags:
+      - "v[0-9]+.[0-9]+*"
+      - "aurora-[0-9]+.[0-9]+*"
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "Branch or tag to build"
+        default: "main"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  REF: ${{ inputs.ref || github.ref_name }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+
+    - name: Checkout
+      uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+      with:
+        ref: ${{ env.REF }}
+        persist-credentials: false
+
+    - id: version
+      name: Check version
+      run: |
+        version=$(sed -n 's/^m4_define(\[MPICH_VERSION_m4\],\[\(.*\)\]).*/\1/p' maint/version.m4)
+        prefix=$(sed -n 's/^# Release tag prefix: *\([^ ]*\) *$/\1/p' maint/version.m4)
+        so_version=$(sed -n 's/^m4_define(\[libmpi_so_version_m4\],\[\(.*\)\]).*/\1/p' maint/version.m4)
+        echo "ref=$REF prefix=$prefix version=$version so_version=$so_version"
+        test -n "$version"
+        if test "$GITHUB_EVENT_NAME" = push ; then
+            if test -z "$prefix" ; then
+                echo "::error::no \"# Release tag prefix:\" line in maint/version.m4"
+                exit 1
+            fi
+            if test "$REF" != "$prefix$version" ; then
+                echo "::error::tag $REF does not match $prefix$version from maint/version.m4"
+                exit 1
+            fi
+        fi
+        if [[ $prefix == v && ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ; then
+            # alpha, beta and rc releases must not install as the release library
+            so_version=0:0:0
+        elif test "$GITHUB_EVENT_NAME" = push &&
+                [[ ! $so_version =~ ^[0-9]+:[0-9]+:[0-9]+$ || $so_version == 0:0:0 ]] ; then
+            echo "::error::set the real libmpi_so_version_m4 in maint/version.m4"
+            exit 1
+        fi
+        echo "version=$version" >> "$GITHUB_OUTPUT"
+        echo "so_version=$so_version" >> "$GITHUB_OUTPUT"
+
+    - name: Install documentation tools
+      run: |
+        # release.pl skips the documentation if these are missing
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends \
+            asciidoctor gfortran \
+            texlive-latex-base texlive-latex-recommended texlive-fonts-recommended
+        for tool in asciidoctor latex bibtex dvipdfm dvips ; do command -v $tool ; done
+
+    - name: Install autotools
+      run: |
+        # Different autotools versions may change the ABI by accident, so use
+        # fixed versions rather than the ones from the runner image.
+        prefix=$RUNNER_TEMP/autotools
+        export PATH=$prefix/bin:$PATH
+        mkdir "$RUNNER_TEMP/src" && cd "$RUNNER_TEMP/src"
+        while read -r sha256 name version ; do
+            curl -sSfL --retry 5 -O "https://ftp.gnu.org/gnu/$name/$name-$version.tar.gz"
+            echo "$sha256  $name-$version.tar.gz" | sha256sum --check
+            tar xzf "$name-$version.tar.gz"
+            (cd "$name-$version" && ./configure --prefix="$prefix" && make && make install) \
+                > "$name.log" 2>&1 || { tail -50 "$name.log" ; exit 1 ; }
+        done <<EOF
+        954bd69b391edc12d6a4a51a2dd1476543da5c6bbf05a95b59dc0dd6fd4c2969 autoconf 2.69
+        07bd24ad08a64bc17250ce09ec56e921d6343903943e99ccf63bbf0705e34605 automake 1.16.5
+        e3bd4d5d3d025a36c21dd6af7ea818a2afcd4dfc1ea5a17b39d7854bcd0c06e3 libtool 2.4.6
+        EOF
+        echo "$prefix/bin" >> "$GITHUB_PATH"
+
+    - name: Install doctext
+      run: |
+        # 5.0.x and earlier create the man pages with doctext, not asciidoctor
+        prefix=$RUNNER_TEMP/sowing
+        cd "$RUNNER_TEMP/src"
+        # the file name has no version, this is sowing 1.1.26
+        curl -sSfL --retry 5 -O https://wgropp.cs.illinois.edu/projects/software/sowing/sowing.tar.gz
+        echo "5d04ebf56378c35272022c91092571099d8b0464000caa2b722e90bd954f92bd  sowing.tar.gz" |
+            sha256sum --check
+        tar xzf sowing.tar.gz
+        (cd sowing-1.1.26 && ./configure --prefix="$prefix" && make && make install) \
+            > sowing.log 2>&1 || { tail -50 sowing.log ; exit 1 ; }
+        echo "$prefix/bin" >> "$GITHUB_PATH"
+
+    - name: Build tarballs
+      env:
+        VERSION: ${{ steps.version.outputs.version }}
+        SO_VERSION: ${{ steps.version.outputs.so_version }}
+      run: |
+        mkdir "$RUNNER_TEMP/release" && cd "$RUNNER_TEMP/release"
+        "$GITHUB_WORKSPACE/maint/release.pl" --git-repo="$GITHUB_WORKSPACE" \
+            --branch="$REF" --version="$VERSION" --so-version="$SO_VERSION" ||
+            { tail -100 release.log ; exit 1 ; }
+
+    - name: Check tarballs
+      env:
+        VERSION: ${{ steps.version.outputs.version }}
+        SO_VERSION: ${{ steps.version.outputs.so_version }}
+      run: |
+        # release.pl only warns about some problems, so check the results
+        cd "$RUNNER_TEMP/release"
+        test -s "mpich-$VERSION.tar.gz" ||
+            { echo "::error::mpich-$VERSION.tar.gz is missing" ; exit 1 ; }
+        tar xzOf "mpich-$VERSION.tar.gz" "mpich-$VERSION/maint/version.m4" > version.m4
+        grep -qF "[libmpi_so_version_m4],[$SO_VERSION]" version.m4 ||
+            { echo "::error::the so version is not $SO_VERSION" ; exit 1 ; }
+        tar tzf "mpich-$VERSION.tar.gz" > files.txt
+        for file in configure \
+                    man/man1/mpiexec.1 man/man3/MPI_Send.3 www/www3/MPI_Send.html \
+                    doc/userguide/user.pdf doc/installguide/install.pdf \
+                    src/mpi/romio/doc/users-guide.pdf ; do
+            grep -qxF "mpich-$VERSION/$file" files.txt ||
+                { echo "::error::$file is missing in mpich-$VERSION.tar.gz" ; exit 1 ; }
+        done
+        sha256sum "mpich-$VERSION.tar.gz" | tee -a "$GITHUB_STEP_SUMMARY"
+
+    # only the mpich tarball is released from this branch
+    - name: Upload tarballs
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: tarballs
+        path: ${{ runner.temp }}/release/mpich-${{ steps.version.outputs.version }}.tar.gz
+        if-no-files-found: error
+
+  publish:
+    needs: build
+    if: ${{ github.event_name == 'push' && github.ref_type == 'tag' }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write      # create the draft release
+      id-token: write      # sign the provenance
+      attestations: write  # store the provenance
+    steps:
+
+    - name: Download tarballs
+      uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: tarballs
+
+    - id: attest
+      name: Sign build provenance
+      uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+      with:
+        subject-path: "*.tar.gz"
+
+    - name: Create draft release
+      env:
+        GH_TOKEN: ${{ github.token }}
+        GH_REPO: ${{ github.repository }}
+        BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+        VERSION: ${{ needs.build.outputs.version }}
+      run: |
+        cp "$BUNDLE" "mpich-$VERSION.intoto.jsonl"
+        # a normal release is v<major>.<minor>.<patch>, others are pre-releases
+        if [[ $REF =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] ; then
+            prerelease=
+        else
+            prerelease=--prerelease
+        fi
+        gh release create "$REF" --draft --verify-tag $prerelease \
+            --title "MPICH $VERSION Released" --notes "" -- *.tar.gz "mpich-$VERSION.intoto.jsonl"
