@@ -70,7 +70,7 @@ int MPII_Csel_dispatch(MPIR_Csel_coll_sig_s * coll_sig, unsigned drop_mask,
 
     /* build m if needed */
     if (!state->have_m) {
-        state->m = MPIR_Csel_restriction_mask(coll_sig, l->aggregate_mask);
+        state->m = MPIR_Csel_eval_restrictions(coll_sig, l->aggregate_mask);
         /* a _coll and a _local restriction exclude each other */
         if (state->m & MPIR_CSEL_COLL_RESTRICTIONS) {
             state->m &= ~MPIR_CSEL_LOCAL_RESTRICTIONS;

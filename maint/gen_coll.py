@@ -647,7 +647,7 @@ def dump_MPIR_Coll_check_algo_restriction():
         raise Exception("more than 32 restrictions do not fit the restriction mask")
 
     # the restrictions that hold, among the requested bits (bit k: restriction k)
-    decl = "unsigned MPIR_Csel_restriction_mask(MPIR_Csel_coll_sig_s * coll_sig, unsigned bits)"
+    decl = "unsigned MPIR_Csel_eval_restrictions(MPIR_Csel_coll_sig_s * coll_sig, unsigned bits)"
     add_prototype(decl)
     G.out.append(decl)
     dump_open("{")
@@ -691,7 +691,7 @@ def dump_MPIR_Coll_check_algo_restriction():
     G.out.append("    break;")
     dump_close("}")
     G.out.append("unsigned need = MPIR_Coll_get_algo_restriction_bits(algo_id);")
-    G.out.append("return MPIR_Csel_restriction_mask(coll_sig, need) == need;")
+    G.out.append("return MPIR_Csel_eval_restrictions(coll_sig, need) == need;")
     dump_close("}")
 
 #---- dumping to G.out2 (coll_algos.h) ----

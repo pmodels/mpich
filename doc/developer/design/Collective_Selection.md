@@ -241,7 +241,7 @@ select `release_gather` (restriction 9, `MPIDI_CH4_release_gather`),
 hold can fail or hang (e.g. `release_gather` before its shared memory exists).
 The tree can still test any condition, restrictions included.
 
-The dispatch evaluates, in one call to `MPIR_Csel_restriction_mask`, the
+The dispatch evaluates, in one call to `MPIR_Csel_eval_restrictions`, the
 restrictions in the masks of the sets of the call's collective, and continues
 in the set with the most restrictions among those whose masks hold.
 `dispatch(<mask>)` repeats it with the restrictions in the mask left out of what holds, and
