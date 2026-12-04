@@ -62,7 +62,7 @@ static int all_vcis_address_exchange(MPIR_Comm * comm)
     /* ucx address lengths are non-uniform, use MPID_MAX_BC_SIZE */
     size_t name_len = MPID_MAX_BC_SIZE;
 
-    int my_len = num_vcis * name_len;
+    MPI_Aint my_len = num_vcis * name_len;
     char *all_names = MPL_malloc(size * my_len, MPL_MEM_ADDRESS);
     MPIR_Assert(all_names);
 
