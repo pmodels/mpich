@@ -12,16 +12,18 @@
 #include "uthash.h"
 #include "utarray.h"
 
-#define CSEL_MAX_NAME 50
+#define CSEL_MAX_NAME 128
 struct csel_subtree_hash_item {
     char name[CSEL_MAX_NAME];   /* key */
     int tree_idx;
     UT_hash_handle hh;
 };
 
-/* what a subtree's name says: a restriction set of coll_type, or a free subtree */
+/* what a subtree's name says: a restriction set of coll_type, a parameter tree of algo_id, or a free
+ * subtree, reached only by call= */
 struct csel_set {
-    int coll_type;              /* -1: a free name, reached only by call= */
+    int coll_type;              /* -1: not a restriction set */
+    int algo_id;                /* -1: not a parameter tree */
     unsigned mask;
     unsigned variant_mask;      /* the -xxx variants: tuned under the restrictions xxx_coll */
 };
@@ -45,7 +47,7 @@ struct csel_tree_entry {
 };
 
 struct csel_lookup {
-    /* aggregate mask (via OR) over all trees in the tables */
+    /* aggregate mask (via OR) over all trees in the tables and the parameter trees they use */
     unsigned aggregate_mask;
     /* the restrictions in aggregate_mask and those tested in the trees that the sets reach */
     unsigned tested_mask;
@@ -59,6 +61,15 @@ struct csel_lookup {
 };
 
 static struct csel_lookup *csel_lookups[MPIR_CSEL_NUM_COLL_TYPES];
+
+/* ---- parameter trees per algorithm */
+struct csel_param_trees {
+    unsigned aggregate_mask;
+    int n;
+    struct csel_tree_entry trees[];
+};
+
+static struct csel_param_trees *csel_param_trees[MPIR_CSEL_NUM_ALGORITHMS];
 
 static int build_lookups(void);
 
@@ -99,11 +110,28 @@ int MPII_Csel_dispatch(MPIR_Csel_coll_sig_s * coll_sig, unsigned drop_mask,
     return -1;
 }
 
+int MPII_Csel_find_param_tree(int algo_id, const struct csel_dispatch_state *state)
+{
+    const struct csel_param_trees *p = csel_param_trees[algo_id];
+    MPIR_Assert(p);
+    for (int k = 0; k < p->n; k++) {
+        if (!(p->trees[k].mask & ~state->m) && !(p->trees[k].variant_mask & ~state->v)) {
+            return p->trees[k].tree_idx;
+        }
+    }
+    MPIR_Assert(0 && "no default parameter tree");
+    return -1;
+}
+
 static void free_lookups(void)
 {
     for (int t = 0; t < MPIR_CSEL_NUM_COLL_TYPES; t++) {
         MPL_free(csel_lookups[t]);
         csel_lookups[t] = NULL;
+    }
+    for (int a = 0; a < MPIR_CSEL_NUM_ALGORITHMS; a++) {
+        MPL_free(csel_param_trees[a]);
+        csel_param_trees[a] = NULL;
     }
 }
 
@@ -114,6 +142,7 @@ unsigned MPII_Csel_tested_restrictions(int coll_type)
 }
 
 static int compare_trees(const void *a, const void *b);
+static int build_param_trees(void);
 static void add_tested_restrictions(struct csel_lookup *l, MPIR_Csel_node_s * node, int coll_type,
                                     bool * seen);
 
@@ -126,6 +155,10 @@ static int build_lookups(void)
     int n = utarray_len(csel_subtrees);
     bool *seen = MPL_malloc(MPL_MAX(n, 1) * sizeof(bool), MPL_MEM_COLL);
     MPIR_ERR_CHKANDJUMP(!seen, mpi_errno, MPI_ERR_OTHER, "**nomem");
+
+    mpi_errno = build_param_trees();
+    MPIR_ERR_CHECK(mpi_errno);
+
     for (int t = 0; t < MPIR_CSEL_NUM_COLL_TYPES; t++) {
         unsigned aggregate_mask = 0;
         int num_local = 0, num_other = 0;
@@ -173,6 +206,7 @@ static int build_lookups(void)
                 add_tested_restrictions(l, MPII_Csel_get_tree_by_idx(i), t, seen);
             }
         }
+        l->tested_mask |= l->aggregate_mask;
     }
 
   fn_fail:
@@ -180,14 +214,55 @@ static int build_lookups(void)
     return mpi_errno;
 }
 
+static int build_param_trees(void)
+{
+    int mpi_errno = MPI_SUCCESS;
+    int num_trees = MPII_Csel_num_trees();
+    int counts[MPIR_CSEL_NUM_ALGORITHMS] = { 0 };
+
+    for (int i = 0; i < num_trees; i++) {
+        if (MPII_Csel_tree_algo_id(i) >= 0) {
+            counts[MPII_Csel_tree_algo_id(i)]++;
+        }
+    }
+    for (int a = 0; a < MPIR_CSEL_NUM_ALGORITHMS; a++) {
+        if (counts[a] == 0) {
+            continue;
+        }
+
+        struct csel_param_trees *p = MPL_calloc(1, sizeof(*p) + counts[a] *
+                                                sizeof(struct csel_tree_entry), MPL_MEM_COLL);
+        MPIR_ERR_CHKANDJUMP(!p, mpi_errno, MPI_ERR_OTHER, "**nomem");
+        csel_param_trees[a] = p;
+        for (int i = 0; i < num_trees; i++) {
+            if (MPII_Csel_tree_algo_id(i) == a) {
+                p->trees[p->n].tree_idx = i;
+                p->trees[p->n].mask = MPII_Csel_tree_mask(i);
+                p->trees[p->n].variant_mask = MPII_Csel_tree_variant_mask(i);
+                p->aggregate_mask |= MPII_Csel_tree_mask(i);
+                p->n++;
+            }
+        }
+        qsort(p->trees, p->n, sizeof(struct csel_tree_entry), compare_trees);
+    }
+
+  fn_fail:
+    return mpi_errno;
+}
+
 /* Recursively add the restrictions tested in node and in the subtrees it calls, on the paths that
- * coll_type can take. seen marks the subtrees visited. */
+ * coll_type can take, and to the aggregate mask those in the names of the parameter trees that the
+ * leaves use. seen marks the subtrees visited. */
 static void add_tested_restrictions(struct csel_lookup *l, MPIR_Csel_node_s * node, int coll_type,
                                     bool * seen)
 {
     while (node) {
         switch (node->type) {
             case CSEL_NODE_TYPE__CONTAINER:
+                if (node->u.container->use_param_tree) {
+                    l->aggregate_mask |= csel_param_trees[node->u.container->id]->aggregate_mask;
+                }
+                return;
             case CSEL_NODE_TYPE__ERROR:
             case CSEL_NODE_TYPE__OPERATOR__DISPATCH:
                 /* a dispatch goes to a set of coll_type, which the caller visits */
@@ -224,6 +299,7 @@ static void add_tested_restrictions(struct csel_lookup *l, MPIR_Csel_node_s * no
 
 static void add_named_tree(const char *name, const MPII_Csel_json_s * obj);
 static void replace_named_tree(int tree_idx, const MPII_Csel_json_s * obj);
+static bool is_params_name(const char *name);
 static bool is_tree_name_valid(const char *name);
 static int parse_named_trees(void);
 static void free_tree(MPIR_Csel_node_s * node);
@@ -385,6 +461,10 @@ static int parse_json_tree(const MPII_Csel_json_s * obj, MPIR_Csel_node_s ** nod
             return MPII_Csel_json_error(obj, "call= names a free subtree; a restriction set is "
                                         "reached with dispatch(<mask>)");
         }
+        if (MPII_Csel_tree_algo_id(tree_idx) >= 0) {
+            return MPII_Csel_json_error(obj, "call= names a free subtree; a parameter tree is "
+                                        "reached from an algorithm with {} parameters");
+        }
 
         MPIR_Csel_node_s *tmp;
         tmp = MPL_calloc(sizeof(MPIR_Csel_node_s), 1, MPL_MEM_COLL);
@@ -502,6 +582,77 @@ static int parse_json_tree(const MPII_Csel_json_s * obj, MPIR_Csel_node_s ** nod
     goto fn_exit;
 }
 
+static bool is_param_leaf(const MPII_Csel_json_s * obj);
+
+/* Recursively parse a parameter tree of algo_id, e.g.
+ *     {"comm_size(16)": {"k": 2}, "any": {"k": 4}}
+ * Each leaf becomes a complete container. */
+static int parse_param_tree(const MPII_Csel_json_s * obj, int algo_id, MPIR_Csel_node_s ** node_out)
+{
+    int mpi_errno = MPI_SUCCESS;
+    MPIR_Csel_node_s *head = NULL;
+
+    if (obj->type != MPII_CSEL_JSON_OBJECT || !obj->u.child) {
+        return MPII_Csel_json_error(obj, "expect an object of conditions or of all the parameters "
+                                    "of the algorithm");
+    }
+
+    if (is_param_leaf(obj)) {
+        head = MPL_calloc(1, sizeof(MPIR_Csel_node_s), MPL_MEM_COLL);
+        head->type = CSEL_NODE_TYPE__CONTAINER;
+        head->u.container = MPL_calloc(1, sizeof(MPII_Csel_container_s), MPL_MEM_COLL);
+        head->u.container->id = algo_id;
+        mpi_errno = MPII_Csel_parse_container_params(obj, head->u.container);
+        MPIR_ERR_CHECK(mpi_errno);
+        goto fn_exit;
+    }
+
+    MPIR_Csel_node_s **tail = &head;
+    MPII_CSEL_JSON_FOREACH(obj, val) {
+        mpi_errno = check_any_key(val);
+        MPIR_ERR_CHECK(mpi_errno);
+
+        MPIR_Csel_node_s *node = MPL_calloc(1, sizeof(MPIR_Csel_node_s), MPL_MEM_COLL);
+        *tail = node;
+        tail = &node->failure;
+
+        if (key_is_any(val->key)) {
+            node->type = CSEL_NODE_TYPE__OPERATOR__ANY;
+        } else {
+            mpi_errno = parse_condition(val, node);
+            MPIR_ERR_CHECK(mpi_errno);
+            if (!MPIR_Csel_condition_has_thresh[node->type]) {
+                mpi_errno = MPII_Csel_json_error(val, "a parameter tree tests only comm_size, "
+                                                 "num_nodes, ppn and msg_size");
+                goto fn_fail;
+            }
+        }
+        mpi_errno = parse_param_tree(val, algo_id, &node->success);
+        MPIR_ERR_CHECK(mpi_errno);
+    }
+
+  fn_exit:
+    *node_out = head;
+    return mpi_errno;
+  fn_fail:
+    if (head) {
+        free_tree(head);
+    }
+    head = NULL;
+    goto fn_exit;
+}
+
+/* parameters, e.g. {"k": 4}, rather than conditions: no subtree and no "any" */
+static bool is_param_leaf(const MPII_Csel_json_s * obj)
+{
+    MPII_CSEL_JSON_FOREACH(obj, val) {
+        if (val->type == MPII_CSEL_JSON_OBJECT || key_is_any(val->key)) {
+            return false;
+        }
+    }
+    return true;
+}
+
 static void csel_subtree_dtor(void *item)
 {
     struct csel_subtree *p = item;
@@ -512,8 +663,8 @@ static void csel_subtree_dtor(void *item)
     }
 }
 
-/* parse a tuning file: a list of "name=xxx": subtree, the restriction sets and the free subtrees
- * they call */
+/* parse a tuning file: a list of "name=xxx": subtree, the restriction sets, the free subtrees they
+ * call and the parameter trees */
 static int parse_json_names(const MPII_Csel_json_s * obj)
 {
     int mpi_errno = MPI_SUCCESS;
@@ -545,6 +696,12 @@ static int parse_json_names(const MPII_Csel_json_s * obj)
             return MPII_Csel_json_error(val, "there is no main tree: every selection starts at the "
                                         "built-in dispatch, so define the restriction sets, e.g. "
                                         "\"name=bcast-intra-0\"");
+        }
+        if (!is_tree_name_valid(name) && is_params_name(name)) {
+            return MPII_Csel_json_error(val, "malformed parameter tree name: expect "
+                                        "params-<algorithm>-<mask>, with a known algorithm and the "
+                                        "mask and variants as in a restriction set name, e.g. "
+                                        "params-MPIR_Bcast_intra_tree-0");
         }
         if (!is_tree_name_valid(name)) {
             return MPII_Csel_json_error(val, "malformed restriction set name: the mask is in "
@@ -652,7 +809,8 @@ void MPIR_Csel_print_tree(MPIR_Csel_node_s * node, int level)
         printf("    ");
     }
     if (node->type == CSEL_NODE_TYPE__CONTAINER) {
-        printf("Algorithm: %s\n", MPIR_Coll_algo_names[node->u.container->id]);
+        printf("Algorithm: %s%s\n", MPIR_Coll_algo_names[node->u.container->id],
+               node->u.container->use_param_tree ? " (use parameter tree)" : "");
     } else if (node->type == CSEL_NODE_TYPE__OPERATOR__COLLECTIVE) {
         printf("Collective: %s\n", MPIR_Coll_type_names[node->u.collective.coll_type]);
     } else if (node->type == CSEL_NODE_TYPE__OPERATOR__ANY) {
@@ -757,6 +915,11 @@ bool MPII_Csel_tree_is_coll_type(int tree_idx, int coll_type)
     return tree_set(tree_idx)->coll_type == coll_type;
 }
 
+int MPII_Csel_tree_algo_id(int tree_idx)
+{
+    return tree_set(tree_idx)->algo_id;
+}
+
 /* a local set is where the dispatch first goes when a _local restriction holds; it swaps the
  * buffers or leaves the local restrictions out with dispatch(<mask>) */
 bool MPII_Csel_tree_is_local(int tree_idx)
@@ -822,15 +985,45 @@ static bool parse_mask(const char *hex, struct csel_set *set)
     return true;
 }
 
+#define PARAMS_PREFIX "params-"
+
+static bool is_params_name(const char *name)
+{
+    return strncmp(name, PARAMS_PREFIX, strlen(PARAMS_PREFIX)) == 0;
+}
+
+/* params-<algorithm>-<mask in hex>[-xxx ...] */
+static bool parse_params_name(const char *name, struct csel_set *set)
+{
+    const char *algo = name + strlen(PARAMS_PREFIX);
+    size_t len = strcspn(algo, "-");
+    if (algo[len] != '-') {
+        return false;
+    }
+    for (int i = 0; i < MPIR_CSEL_NUM_ALGORITHMS; i++) {
+        if (strncmp(MPIR_Coll_algo_names[i], algo, len) == 0 && !MPIR_Coll_algo_names[i][len]) {
+            set->algo_id = i;
+            return parse_mask(algo + len + 1, set);
+        }
+    }
+    return false;
+}
+
 /* Classify a subtree name. A name of the reserved form, <coll>-<intra|inter>-<hex digits>, alone
  * or followed by "-", is a restriction set, and each "-xxx" after the mask is a variant: a set
  * tuned under the restriction xxx_coll. It is malformed, and parse_set_name returns false, unless
- * parse_mask accepts the mask and the variants. MPII_Csel_validate checks its restrictions. */
+ * parse_mask accepts the mask and the variants. MPII_Csel_validate checks its restrictions. A name
+ * that starts with params- is a parameter tree, with the same rules. */
 static bool parse_set_name(const char *name, struct csel_set *set)
 {
     set->coll_type = -1;
+    set->algo_id = -1;
     set->mask = 0;
     set->variant_mask = 0;
+
+    if (is_params_name(name)) {
+        return parse_params_name(name, set);
+    }
 
     for (int t = 0; t < MPIR_CSEL_NUM_COLL_TYPES; t++) {
         const char *tname = MPIR_Coll_type_names[t];
@@ -897,7 +1090,11 @@ static int parse_named_trees(void)
     for (p = (struct csel_subtree *) utarray_front(csel_subtrees); p;
          p = (struct csel_subtree *) utarray_next(csel_subtrees, p)) {
         if (!p->node && p->json_obj) {
-            mpi_errno = parse_json_tree(p->json_obj, &p->node);
+            if (p->set.algo_id >= 0) {
+                mpi_errno = parse_param_tree(p->json_obj, p->set.algo_id, &p->node);
+            } else {
+                mpi_errno = parse_json_tree(p->json_obj, &p->node);
+            }
             p->json_obj = NULL;
             MPIR_ERR_CHECK(mpi_errno);
             MPIR_Assert(p->node);

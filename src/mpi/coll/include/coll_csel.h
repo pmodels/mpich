@@ -51,16 +51,21 @@ void MPIR_Csel_print_tree(MPIR_Csel_node_s * node, int level);
 int MPIR_Coll_search_and_run(MPIR_Csel_coll_sig_s * coll_sig);
 int MPIR_Coll_run_auto(MPIR_Csel_coll_sig_s * coll_sig);
 
-/* Two types of subtrees:
+/* Three types of subtrees:
  *   - A reserved-name subtree, <coll>-<intra|inter>-<mask in hex>[-xxx], is a restriction set of
  *     the collective <coll>-<intra|inter>: the dispatch selects it when the restrictions in mask
  *     hold, bit k being restriction k. A variant -xxx is a set tuned under the restriction
  *     xxx_coll.
+ *   - A parameter tree, params-<algorithm>-<mask in hex>[-xxx], gives the parameters of the
+ *     algorithm for the leaves that leave them out ({}). The mask and the variants select among
+ *     the trees of an algorithm as they do among the sets of a collective.
  *   - A user-named subtree, any other name, is reachable only via call=. */
 int MPII_Csel_num_trees(void);
 bool MPII_Csel_tree_is_reserved(int tree_idx);
 bool MPII_Csel_tree_is_coll_type(int tree_idx, int coll_type);
 bool MPII_Csel_tree_is_local(int tree_idx);
+/* the algorithm of a parameter tree, or -1 */
+int MPII_Csel_tree_algo_id(int tree_idx);
 unsigned MPII_Csel_tree_variant_mask(int tree_idx);
 unsigned MPII_Csel_tree_mask(int tree_idx);
 
@@ -82,8 +87,12 @@ struct csel_dispatch_state {
 int MPII_Csel_dispatch(MPIR_Csel_coll_sig_s * coll_sig, unsigned drop_mask,
                        struct csel_dispatch_state *state);
 
-/* the restrictions that a selection of coll_type can test: in the names of its sets and in the
- * trees it reaches */
+/* The parameter tree of an algorithm that a search reached in state: the most specific one, in the
+ * same order as the restriction sets. The load has checked that there is a default one. */
+int MPII_Csel_find_param_tree(int algo_id, const struct csel_dispatch_state *state);
+
+/* the restrictions that a selection of coll_type can test: in the names of its sets and parameter
+ * trees, and in the trees it reaches */
 unsigned MPII_Csel_tested_restrictions(int coll_type);
 
 int MPII_Csel_name_to_idx(const char *name);

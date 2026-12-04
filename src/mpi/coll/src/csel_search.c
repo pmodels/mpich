@@ -64,7 +64,12 @@ MPII_Csel_container_s *MPIR_Csel_search(MPIR_Csel_coll_sig_s * coll_sig)
                 break;
 
             case CSEL_NODE_TYPE__CONTAINER:
-                return node->u.container;
+                if (!node->u.container->use_param_tree) {
+                    return node->u.container;
+                }
+                node = MPII_Csel_get_tree_by_idx(MPII_Csel_find_param_tree(node->u.container->id,
+                                                                           &state));
+                break;
 
             case CSEL_NODE_TYPE__ERROR:
                 return NULL;
@@ -210,8 +215,13 @@ static void build_walk(struct csel_msg_size_table *table, MPIR_Csel_coll_sig_s *
                 break;
 
             case CSEL_NODE_TYPE__CONTAINER:
-                cnt = node->u.container;
-                goto fn_append;
+                if (!node->u.container->use_param_tree) {
+                    cnt = node->u.container;
+                    goto fn_append;
+                }
+                node = MPII_Csel_get_tree_by_idx(MPII_Csel_find_param_tree(node->u.container->id,
+                                                                           &state));
+                break;
 
             case CSEL_NODE_TYPE__ERROR:
                 goto fn_append;

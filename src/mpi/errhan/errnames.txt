@@ -256,6 +256,8 @@ A memory object id was expected but a non-memory object id was passed instead
 **colljsonlocal %s %s: Invalid collective tuning JSON: subtree %s tests the local condition %s, which can differ between ranks; only the dispatch tests it, by taking a local set (e.g. <coll>-intra-400) first
 **colljsonset: Invalid collective tuning JSON: a restriction set or dispatch(<mask>) is not used as Collective_Selection.md describes
 **colljsonset %s %s: Invalid collective tuning JSON: subtree %s %s
+**colljsonparams: Invalid collective tuning JSON: an algorithm with {} parameters has no default parameter tree
+**colljsonparams %s %s: Invalid collective tuning JSON: subtree %s selects %s with {} parameters, but the algorithm has no parameter tree params-<algorithm>-0
 
 # -- FIXME: Some (but not all) of the messages below this line have been used
 #---- The messages below this line haven't been used yet.
