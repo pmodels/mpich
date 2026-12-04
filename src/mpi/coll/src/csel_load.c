@@ -237,6 +237,16 @@ static bool key_is_any(const char *ckey)
     }
 }
 
+/* "any" ends every list of cases, so a search never falls off the end */
+static int check_any_key(const MPII_Csel_json_s * val)
+{
+    if (key_is_any(val->key) != (val->next == NULL)) {
+        return MPII_Csel_json_error(val, val->next ? "\"any\" must be the last key" :
+                                    "expect \"any\" as the last key");
+    }
+    return MPI_SUCCESS;
+}
+
 /* Parse the threshold that follows a condition name. "(N)" means the value is
  * at most N. The others are aliases: cond<=N is cond(N), cond<N is cond(N-1),
  * cond>N is !cond(N), and cond>=N is !cond(N-1). Return false if the threshold
@@ -436,11 +446,9 @@ static int parse_json_tree(const MPII_Csel_json_s * obj, MPIR_Csel_node_s ** nod
             goto fn_exit;
         }
 
-        /* "any" ends every list of cases, so a search never falls off the end */
-        if (key_is_any(ckey) != (val->next == NULL)) {
+        mpi_errno = check_any_key(val);
+        if (mpi_errno) {
             MPL_free(tmp);
-            mpi_errno = MPII_Csel_json_error(val, val->next ? "\"any\" must be the last key" :
-                                             "expect \"any\" as the last key");
             goto fn_fail;
         }
 
@@ -780,11 +788,44 @@ static int variant_bit(const char *variant, size_t len)
     return -1;
 }
 
+/* Parse <mask in hex>[-xxx ...], the end of a name, into set's mask and variant_mask. Return false
+ * unless the mask is in lowercase hex without leading zeros and the variants name _coll
+ * restrictions, in the order of their bits. */
+static bool parse_mask(const char *hex, struct csel_set *set)
+{
+    size_t h = strspn(hex, "0123456789abcdefABCDEF");
+    const char *rest = hex + h;
+
+    char buf[100];
+    unsigned long mask = h <= 8 ? strtoul(hex, NULL, 16) : 0;
+    snprintf(buf, sizeof(buf), "%lx", mask);
+    if (h > 8 || strlen(buf) != h || strncmp(buf, hex, h) != 0) {
+        return false;
+    }
+    int last = -1;
+    while (*rest) {
+        if (*rest != '-') {
+            return false;
+        }
+        rest++;
+        size_t len = strcspn(rest, "-");
+        int k = variant_bit(rest, len);
+        if (k <= last) {
+            return false;
+        }
+        set->variant_mask |= 1u << k;
+        last = k;
+        rest += len;
+    }
+
+    set->mask = (unsigned) mask;
+    return true;
+}
+
 /* Classify a subtree name. A name of the reserved form, <coll>-<intra|inter>-<hex digits>, alone
  * or followed by "-", is a restriction set, and each "-xxx" after the mask is a variant: a set
  * tuned under the restriction xxx_coll. It is malformed, and parse_set_name returns false, unless
- * the mask is in lowercase hex without leading zeros and the variants name _coll restrictions, in
- * the order of their bits. MPII_Csel_validate checks its restrictions. */
+ * parse_mask accepts the mask and the variants. MPII_Csel_validate checks its restrictions. */
 static bool parse_set_name(const char *name, struct csel_set *set)
 {
     set->coll_type = -1;
@@ -805,27 +846,10 @@ static bool parse_set_name(const char *name, struct csel_set *set)
             return true;
         }
 
-        char buf[100];
-        unsigned long mask = h <= 8 ? strtoul(hex, NULL, 16) : 0;
-        snprintf(buf, sizeof(buf), "%lx", mask);
-        if (h > 8 || strlen(buf) != h || strncmp(buf, hex, h) != 0) {
+        if (!parse_mask(hex, set)) {
             return false;
         }
-        int last = -1;
-        while (*rest) {
-            rest++;
-            size_t len = strcspn(rest, "-");
-            int k = variant_bit(rest, len);
-            if (k <= last) {
-                return false;
-            }
-            set->variant_mask |= 1u << k;
-            last = k;
-            rest += len;
-        }
-
         set->coll_type = t;
-        set->mask = (unsigned) mask;
         return true;
     }
 
