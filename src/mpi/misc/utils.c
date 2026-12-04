@@ -55,6 +55,19 @@ cvars:
         bytes), then enable GPU-based fast memcpy. It is capped by
         MPIR_CVAR_GPU_FAST_COPY_MAX_SIZE.
 
+    - name        : MPIR_CVAR_GPU_HOST_ENGINE_COPY_MIN_SIZE
+      category    : CH4
+      type        : int
+      default     : 131072
+      class       : none
+      verbosity   : MPI_T_VERBOSITY_USER_BASIC
+      scope       : MPI_T_SCOPE_ALL_EQ
+      description : >-
+        Copies of at least this many bytes between buffers that are not device memory,
+        where at least one of them is registered host memory (e.g. from zeMemAllocHost or
+        SYCL malloc_host) or managed memory (e.g. from zeMemAllocShared), use a GPU copy
+        engine instead of a CPU memcpy. -1 disables it. Only used with Level Zero.
+
 === END_MPI_T_CVAR_INFO_BLOCK ===
 */
 
@@ -244,6 +257,54 @@ static int do_localcopy(const void *sendbuf, MPI_Aint sendcount, MPI_Datatype se
 }
 
 #ifdef MPL_HAVE_GPU
+#ifdef MPL_HAVE_ZE
+/* Returns the device whose GPU engine does the copy, or -1 for a CPU memcpy.
+ * Device memory uses its own device. Registered host and managed memory are accessible by the
+ * CPU, but a CPU core copies at about 6 GB/s on Aurora and a copy engine at 18-24 GB/s, so
+ * copies of at least MPIR_CVAR_GPU_HOST_ENGINE_COPY_MIN_SIZE use the managed buffer's device,
+ * or the first local device. */
+static int get_copy_dev_id(MPL_pointer_attr_t * send_attr, MPL_pointer_attr_t * recv_attr,
+                           MPI_Aint copy_sz)
+{
+    int dev_id = -1;
+
+    if (MPL_gpu_attr_is_dev(send_attr) || MPL_gpu_attr_is_dev(recv_attr)) {
+        if (MPL_gpu_attr_is_dev(send_attr)) {
+            dev_id = MPL_gpu_get_dev_id_from_attr(send_attr);
+        }
+        if (dev_id == -1 && MPL_gpu_attr_is_dev(recv_attr)) {
+            dev_id = MPL_gpu_get_dev_id_from_attr(recv_attr);
+        }
+        /* device memory can't take the CPU memcpy path */
+        MPIR_Assertp(dev_id != -1);
+        return dev_id;
+    }
+
+    if (MPIR_CVAR_GPU_HOST_ENGINE_COPY_MIN_SIZE < 0 ||
+        copy_sz < MPIR_CVAR_GPU_HOST_ENGINE_COPY_MIN_SIZE) {
+        return -1;
+    }
+
+    bool eligible = false;
+    MPL_pointer_attr_t *attrs[2] = { send_attr, recv_attr };
+    for (int i = 0; i < 2; i++) {
+        if (attrs[i]->type == MPL_GPU_POINTER_MANAGED) {
+            eligible = true;
+            if (dev_id == -1) {
+                dev_id = MPL_gpu_get_dev_id_from_attr(attrs[i]);
+            }
+        } else if (attrs[i]->type == MPL_GPU_POINTER_REGISTERED_HOST) {
+            eligible = true;
+        }
+    }
+
+    if (!eligible) {
+        return -1;
+    }
+    return (dev_id == -1) ? 0 : dev_id;
+}
+#endif
+
 static int do_localcopy_gpu(const void *sendbuf, MPI_Aint sendcount, MPI_Datatype sendtype,
                             MPI_Aint sendoffset, MPL_pointer_attr_t * send_attr, void *recvbuf,
                             MPI_Aint recvcount, MPI_Datatype recvtype, MPI_Aint recvoffset,
@@ -319,9 +380,10 @@ static int do_localcopy_gpu(const void *sendbuf, MPI_Aint sendcount, MPI_Datatyp
             goto fn_exit;
         }
 
-        /* memory that is not device memory, e.g. registered host or managed memory, is
-         * accessible by the CPU */
-        if (!MPL_gpu_attr_is_dev(send_attr) && !MPL_gpu_attr_is_dev(recv_attr)) {
+        dev_id = get_copy_dev_id(send_attr, recv_attr, copy_sz);
+        if (dev_id == -1) {
+            /* only CPU-accessible memory: plain host, or a small registered host or
+             * managed memory copy */
             memcpy(recv_ptr, send_ptr, copy_sz);
             if (gpu_req) {
                 gpu_req->type = MPIR_NULL_REQUEST;
@@ -341,21 +403,6 @@ static int do_localcopy_gpu(const void *sendbuf, MPI_Aint sendcount, MPI_Datatyp
         } else {
             dir = MPL_GPU_COPY_DIRECTION_NONE;
         }
-
-        if (MPL_gpu_attr_is_dev(send_attr)) {
-            dev_id = MPL_gpu_get_dev_id_from_attr(send_attr);
-        }
-
-        if (dev_id == -1) {
-            if (MPL_gpu_attr_is_dev(recv_attr)) {
-                dev_id = MPL_gpu_get_dev_id_from_attr(recv_attr);
-            } else {
-                /* fallback to do_localcopy */
-                goto fn_fallback;
-            }
-        }
-        MPIR_ERR_CHKANDJUMP(dev_id == -1, mpi_errno, MPI_ERR_OTHER,
-                            "**mpl_gpu_get_dev_id_from_attr");
 
         MPID_THREAD_CS_ENTER(VCI, MPIR_THREAD_VCI_GPU_MUTEX);
         if (gpu_req == NULL) {

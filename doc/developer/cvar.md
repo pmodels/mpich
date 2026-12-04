@@ -3057,6 +3057,16 @@ Sets the maximum host-to-device receive-copy size for using the GPU fast-copy pa
 
 Used in functions: `do_localcopy_gpu`
 
+### MPIR_CVAR_GPU_HOST_ENGINE_COPY_MIN_SIZE
+
+Sets the minimum size for copying between buffers that are not device memory with a GPU copy engine instead of a CPU memcpy. It is used by GPU localcopy, in ZE builds only, for contiguous copies where neither buffer is device memory and at least one is registered host memory (e.g. allocated with `zeMemAllocHost` or SYCL `malloc_host`) or managed memory (e.g. allocated with `zeMemAllocShared`). Such copies include the CH4 OFI pipeline staging copies of these buffers. The copy runs on the device of the managed buffer, or on the first local device if neither buffer is managed, with the engine type the caller requests. One CPU core copies at about 6 GB/s, so a copy engine (18-24 GB/s on Aurora) is faster for large copies. After a copy engine has accessed managed memory, CPU reads of it were measured about 27% slower until the CPU writes it again.
+
+* 131072 - default, use a GPU copy engine for eligible copies of 128 KiB or more.
+* nonnegative integer - minimum copy size in bytes for using a GPU copy engine.
+* negative integer - always use a CPU memcpy.
+
+Used in functions: `do_localcopy_gpu`
+
 ### MPIR_CVAR_PROGRESS_TIMEOUT
 
 Sets the timeout, in seconds, used by progress-wait debug checks. When enabled, MPICH records the start time of a progress wait, periodically checks elapsed time, dumps outstanding request information and a backtrace after the timeout is exceeded, and raises a progress timeout error if the wait continues beyond the second timeout interval. It does not rely on other CVAR values or modes being active.
