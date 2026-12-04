@@ -15,10 +15,10 @@ int cdesc_create_datatype(CFI_cdesc_t * cdesc, MPI_Aint oldcount, MPI_Datatype o
 {
     MPI_Datatype types[MAX_RANK + 1];   /* Use a fixed size array to avoid malloc. + 1 for oldtype */
     int mpi_errno = MPI_SUCCESS;
-    int accum_elems = 1;
+    MPI_Aint accum_elems = 1;
     int done = 0;               /* Have we created a datatype for oldcount of oldtype? */
     int last;                   /* Index of the last successfully created datatype in types[] */
-    int extent;
+    MPI_Aint extent;
     int i, j;
 
 #ifdef HAVE_ERROR_CHECKING
