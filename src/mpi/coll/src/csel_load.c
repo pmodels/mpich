@@ -47,6 +47,8 @@ struct csel_tree_entry {
 struct csel_lookup {
     /* aggregate mask (via OR) over all trees in the tables */
     unsigned aggregate_mask;
+    /* the restrictions in aggregate_mask and those tested in the trees that the sets reach */
+    unsigned tested_mask;
     /* local trees satisfies some local restrictions, e.g. gpu_local */
     int num_local;
     /* trees with no local restrictions */
@@ -105,7 +107,15 @@ static void free_lookups(void)
     }
 }
 
+unsigned MPII_Csel_tested_restrictions(int coll_type)
+{
+    const struct csel_lookup *l = csel_lookups[coll_type];
+    return l ? l->tested_mask : 0;
+}
+
 static int compare_trees(const void *a, const void *b);
+static void add_tested_restrictions(struct csel_lookup *l, MPIR_Csel_node_s * node, int coll_type,
+                                    bool * seen);
 
 static int build_lookups(void)
 {
@@ -114,6 +124,8 @@ static int build_lookups(void)
     free_lookups();
 
     int n = utarray_len(csel_subtrees);
+    bool *seen = MPL_malloc(MPL_MAX(n, 1) * sizeof(bool), MPL_MEM_COLL);
+    MPIR_ERR_CHKANDJUMP(!seen, mpi_errno, MPI_ERR_OTHER, "**nomem");
     for (int t = 0; t < MPIR_CSEL_NUM_COLL_TYPES; t++) {
         unsigned aggregate_mask = 0;
         int num_local = 0, num_other = 0;
@@ -153,10 +165,59 @@ static int build_lookups(void)
         }
         qsort(l->local, num_local, sizeof(struct csel_tree_entry), compare_trees);
         qsort(l->other, num_other, sizeof(struct csel_tree_entry), compare_trees);
+
+        l->tested_mask = aggregate_mask;
+        memset(seen, 0, n * sizeof(bool));
+        for (int i = 0; i < n; i++) {
+            if (MPII_Csel_tree_is_coll_type(i, t)) {
+                add_tested_restrictions(l, MPII_Csel_get_tree_by_idx(i), t, seen);
+            }
+        }
     }
 
   fn_fail:
+    MPL_free(seen);
     return mpi_errno;
+}
+
+/* Recursively add the restrictions tested in node and in the subtrees it calls, on the paths that
+ * coll_type can take. seen marks the subtrees visited. */
+static void add_tested_restrictions(struct csel_lookup *l, MPIR_Csel_node_s * node, int coll_type,
+                                    bool * seen)
+{
+    while (node) {
+        switch (node->type) {
+            case CSEL_NODE_TYPE__CONTAINER:
+            case CSEL_NODE_TYPE__ERROR:
+            case CSEL_NODE_TYPE__OPERATOR__DISPATCH:
+                /* a dispatch goes to a set of coll_type, which the caller visits */
+                return;
+            case CSEL_NODE_TYPE__OPERATOR__CALL:
+                {
+                    int tree_idx = node->u.call.tree_idx;
+                    if (seen[tree_idx]) {
+                        return;
+                    }
+                    seen[tree_idx] = true;
+                    node = MPII_Csel_get_tree_by_idx(tree_idx);
+                    break;
+                }
+            case CSEL_NODE_TYPE__OPERATOR__COLLECTIVE:
+                node = node->u.collective.coll_type == coll_type ? node->success : node->failure;
+                break;
+            case CSEL_NODE_TYPE__OPERATOR__ANY:
+                node = node->success;
+                break;
+            default:
+                /* the restrictions are the first conditions: restriction k is node type k */
+                if (node->type < MPIR_CSEL_NUM_RESTRICTIONS) {
+                    l->tested_mask |= 1u << node->type;
+                }
+                add_tested_restrictions(l, node->success, coll_type, seen);
+                node = node->failure;
+                break;
+        }
+    }
 }
 
 /* ---- */
