@@ -188,9 +188,9 @@ The library names can be overridden with `MPIABILIBNAME` and
 come from `libmpi_so_version_m4` and `libmpi_abi_so_version_m4` in
 `maint/version.m4`. `libmpi_abi` is pinned to `1:0:0` so that every
 implementation of ABI version 1 installs `libmpi_abi.so.1`. `libmpi` uses
-`0:0:0` on the development branch and in alpha/beta releases, so a build
-from `main` installs `libmpi.so.0`; stable releases restore the
-`libmpi.so.12` SONAME.
+`0:0:0` in git and in pre-releases (alpha, beta and rc), so a build from any
+branch installs `libmpi.so.0`. `maint/release.pl` puts the real version in
+the tarballs of stable releases, which install `libmpi.so.12`.
 
 ### Headers
 

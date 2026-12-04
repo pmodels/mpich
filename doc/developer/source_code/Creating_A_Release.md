@@ -45,13 +45,13 @@ made from `main`, before the release branch is created.
     tarball generation.
   - **\[FIRST BETA RELEASE OF A NEW SERIES ONLY\]** Fork a new `a.b.x`
     branch from `main`, and on that branch set the ABI
-    **`current:revision:age`** string, `libmpi_so_version_m4`, in
-    **`maint/version.m4`** to that of the GA release, `a.b.0`. Increase the
-    first and last numbers of the previous series by one, and set the
+    **`current:revision:age`** string, in the `# Release so version:` line
+    of **`maint/version.m4`**, to that of the GA release, `a.b.0`. Increase
+    the first and last numbers of the previous series by one, and set the
     middle number to 0, e.g. from `18:2:6` in 5.0.2 to `19:0:7` for 5.1.0.
   - **\[STABLE RELEASE ONLY\]** Update the ABI
-    **`current:revision:age`** string in **`maint/version.m4`**. We assume
-    no interface changes within a release branch, so increase the middle
+    **`current:revision:age`** string in the same line. We assume no
+    interface changes within a release branch, so increase the middle
     number by one, e.g. from `18:2:6` in 5.0.2 to `18:3:6` in 5.0.3. The GA
     release, `a.b.0`, already has the right value from the first beta
     release.
@@ -59,11 +59,20 @@ made from `main`, before the release branch is created.
     going through the git log information.
   - Update the `README.md` if necessary.
 
-A release branch keeps the ABI string of the stable release in
-`maint/version.m4`. Pre-releases (alpha, beta and rc) need an ABI string
-of `0:0:0` to avoid getting accidentally linked in place of stable
-libraries, and the release workflow takes care of that. `main` always has
-`0:0:0`.
+The ABI string of the stable release is in a comment line in
+`maint/version.m4`, which is `0:0:0` on `main`:
+
+```
+# Release so version: 19:0:7
+```
+
+`maint/release.pl` puts it in the tarballs of a stable release. Don't
+change `libmpi_so_version_m4` itself. It is always `0:0:0` in git, and
+`release.pl` aborts otherwise. Pre-releases (alpha, beta and rc) and builds
+from git keep `0:0:0` to avoid getting accidentally linked in place of
+stable libraries. To test a build in place of an installed `libmpi.so.12`,
+use the tarball of a stable release, or change `libmpi_so_version_m4`
+locally.
 
 `maint/version.m4` also has the prefix of the release tags, in a comment
 line that the release workflow requires:
@@ -94,11 +103,11 @@ needs its own copy of the workflow.
 
 To check that the tarballs build before pushing a tag, do a dry run. It
 does not sign anything or create a release, and it does not check the tag.
-The tarballs are in the `tarballs` artifact of the workflow run. Use the
-workflow file of the branch to build:
+The tarballs are in the `tarballs` artifact of the workflow run. `--ref` is
+the branch to build:
 
 ```
-gh workflow run release.yml -R pmodels/mpich --ref 5.1.x -f ref=5.1.x
+gh workflow run release.yml -R pmodels/mpich --ref 5.1.x
 ```
 
 ## Test the draft release
@@ -125,8 +134,9 @@ make testing
 ```
 
 If there is a problem, delete the draft release and the tag, fix the
-release branch, and push the tag again. Never move or reuse a tag once its
-release has been published.
+release branch, and push the tag again. The workflow fails if there still
+is a draft for the tag. Never move or reuse a tag once its release has been
+published.
 
 ## Publish the draft release
 
@@ -160,13 +170,11 @@ release workflow does not work.
     and skips the documentation.
   - Use the autotools versions listed in `.github/workflows/release.yml`.
     Different versions may change the ABI by accident.
-  - Run `release.pl` from the branch to build, in an empty directory. The
-    version does not have the leading "v". `--so-version` replaces the ABI
-    string in `maint/version.m4`, so use `0:0:0` for a pre-release:
+  - Run `release.pl` from the branch to build, in an empty directory. It
+    takes the version and the ABI string from `maint/version.m4`:
 
 ```
-path/to/mpich/maint/release.pl --git-repo=path/to/mpich --branch=5.1.x \
-    --version=X.Y.Z --so-version=[current:revision:age]
+path/to/mpich/maint/release.pl --git-repo=path/to/mpich --branch=5.1.x
 ```
 
 ## Update MPICH website
