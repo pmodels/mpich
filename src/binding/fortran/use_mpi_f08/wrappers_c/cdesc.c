@@ -19,7 +19,6 @@ int cdesc_create_datatype(CFI_cdesc_t * cdesc, MPI_Aint oldcount, MPI_Datatype o
     int done = 0;               /* Have we created a datatype for oldcount of oldtype? */
     int last;                   /* Index of the last successfully created datatype in types[] */
     int extent;
-    MPI_Aint type_lb, type_extent;
     int i, j;
 
 #ifdef HAVE_ERROR_CHECKING
@@ -55,28 +54,13 @@ int cdesc_create_datatype(CFI_cdesc_t * cdesc, MPI_Aint oldcount, MPI_Datatype o
             done = 1;
         }
 
-        /* MPI_Type_contiguous places blocks by the extent of types[i], which neglects the
-         * trailing gap in the lower dimension. */
-        mpi_errno = PMPI_Type_get_extent(types[i], &type_lb, &type_extent);
-        if (mpi_errno != MPI_SUCCESS) {
-            last = i;
-            goto fn_fail;
-        }
-
+        /* This covers the contiguous case, where sm equals the extent of types[i] */
         if (extent <= INT_MAX) {
-            if (cdesc->dim[i].sm == type_extent) {
-                mpi_errno = PMPI_Type_contiguous(extent, types[i], &types[i + 1]);
-            } else {
-                mpi_errno = PMPI_Type_create_hvector(extent, 1, cdesc->dim[i].sm,
-                                                     types[i], &types[i + 1]);
-            }
+            mpi_errno = PMPI_Type_create_hvector(extent, 1, cdesc->dim[i].sm,
+                                                 types[i], &types[i + 1]);
         } else {
-            if (cdesc->dim[i].sm == type_extent) {
-                mpi_errno = PMPI_Type_contiguous_c(extent, types[i], &types[i + 1]);
-            } else {
-                mpi_errno = PMPI_Type_create_hvector_c(extent, 1, cdesc->dim[i].sm,
-                                                       types[i], &types[i + 1]);
-            }
+            mpi_errno = PMPI_Type_create_hvector_c(extent, 1, cdesc->dim[i].sm,
+                                                   types[i], &types[i + 1]);
         }
         if (mpi_errno != MPI_SUCCESS) {
             last = i;
