@@ -47,8 +47,7 @@ jobs:
       run: |
         version=$(sed -n 's/^m4_define(\[MPICH_VERSION_m4\],\[\(.*\)\]).*/\1/p' maint/version.m4)
         prefix=$(sed -n 's/^# Release tag prefix: *\([^ ]*\) *$/\1/p' maint/version.m4)
-        so_version=$(sed -n 's/^m4_define(\[libmpi_so_version_m4\],\[\(.*\)\]).*/\1/p' maint/version.m4)
-        echo "ref=$REF prefix=$prefix version=$version so_version=$so_version"
+        echo "ref=$REF prefix=$prefix version=$version"
         test -n "$version"
         if test "$GITHUB_EVENT_NAME" = push ; then
             if test -z "$prefix" ; then
@@ -60,16 +59,7 @@ jobs:
                 exit 1
             fi
         fi
-        if [[ $prefix == v && ! $version =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] ; then
-            # alpha, beta and rc releases must not install as the release library
-            so_version=0:0:0
-        elif test "$GITHUB_EVENT_NAME" = push &&
-                [[ ! $so_version =~ ^[0-9]+:[0-9]+:[0-9]+$ || $so_version == 0:0:0 ]] ; then
-            echo "::error::set the real libmpi_so_version_m4 in maint/version.m4"
-            exit 1
-        fi
         echo "version=$version" >> "$GITHUB_OUTPUT"
-        echo "so_version=$so_version" >> "$GITHUB_OUTPUT"
 
     - name: Install documentation tools
       run: |
@@ -115,18 +105,14 @@ jobs:
         echo "$prefix/bin" >> "$GITHUB_PATH"
 
     - name: Build tarballs
-      env:
-        SO_VERSION: ${{ steps.version.outputs.so_version }}
       run: |
         mkdir "$RUNNER_TEMP/release" && cd "$RUNNER_TEMP/release"
-        "$GITHUB_WORKSPACE/maint/release.pl" --git-repo="$GITHUB_WORKSPACE" \
-            --branch="$REF" --so-version="$SO_VERSION" ||
+        "$GITHUB_WORKSPACE/maint/release.pl" --git-repo="$GITHUB_WORKSPACE" --branch="$REF" ||
             { tail -100 release.log ; exit 1 ; }
 
     - name: Check tarballs
       env:
         VERSION: ${{ steps.version.outputs.version }}
-        SO_VERSION: ${{ steps.version.outputs.so_version }}
       run: |
         # release.pl only warns about some problems, so check the results
         cd "$RUNNER_TEMP/release"
@@ -135,8 +121,17 @@ jobs:
                 { echo "::error::$name-$VERSION.tar.gz is missing" ; exit 1 ; }
         done
         tar xzOf "mpich-$VERSION.tar.gz" "mpich-$VERSION/maint/version.m4" > version.m4
-        grep -qF "[libmpi_so_version_m4],[$SO_VERSION]" version.m4 ||
-            { echo "::error::the so version is not $SO_VERSION" ; exit 1 ; }
+        so_version=$(sed -n 's/^m4_define(\[libmpi_so_version_m4\],\[\(.*\)\]).*/\1/p' version.m4)
+        echo "so_version=$so_version"
+        if [[ $VERSION =~ (a|b|rc)[0-9]+$ ]] ; then
+            if test "$so_version" != 0:0:0 ; then
+                echo "::error::the so version of a pre-release is $so_version, not 0:0:0"
+                exit 1
+            fi
+        elif [[ ! $so_version =~ ^[0-9]+:[0-9]+:[0-9]+$ || $so_version == 0:0:0 ]] ; then
+            echo "::error::set \"# Release so version:\" in maint/version.m4"
+            exit 1
+        fi
         tar tzf "mpich-$VERSION.tar.gz" > files.txt
         for file in configure \
                     man/man1/mpiexec.1 man/man3/MPI_Send.3 www/www3/MPI_Send.html \
