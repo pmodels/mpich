@@ -15,11 +15,10 @@ int cdesc_create_datatype(CFI_cdesc_t * cdesc, MPI_Aint oldcount, MPI_Datatype o
 {
     MPI_Datatype types[MAX_RANK + 1];   /* Use a fixed size array to avoid malloc. + 1 for oldtype */
     int mpi_errno = MPI_SUCCESS;
-    int accum_elems = 1;
-    int accum_sm = cdesc->elem_len;
+    MPI_Aint accum_elems = 1;
     int done = 0;               /* Have we created a datatype for oldcount of oldtype? */
     int last;                   /* Index of the last successfully created datatype in types[] */
-    int extent;
+    MPI_Aint extent;
     int i, j;
 
 #ifdef HAVE_ERROR_CHECKING
@@ -55,20 +54,13 @@ int cdesc_create_datatype(CFI_cdesc_t * cdesc, MPI_Aint oldcount, MPI_Datatype o
             done = 1;
         }
 
+        /* This covers the contiguous case, where sm equals the extent of types[i] */
         if (extent <= INT_MAX) {
-            if (cdesc->dim[i].sm == accum_sm) {
-                mpi_errno = PMPI_Type_contiguous(extent, types[i], &types[i + 1]);
-            } else {
-                mpi_errno = PMPI_Type_create_hvector(extent, 1, cdesc->dim[i].sm,
-                                                     types[i], &types[i + 1]);
-            }
+            mpi_errno = PMPI_Type_create_hvector(extent, 1, cdesc->dim[i].sm,
+                                                 types[i], &types[i + 1]);
         } else {
-            if (cdesc->dim[i].sm == accum_sm) {
-                mpi_errno = PMPI_Type_contiguous_c(extent, types[i], &types[i + 1]);
-            } else {
-                mpi_errno = PMPI_Type_create_hvector_c(extent, 1, cdesc->dim[i].sm,
-                                                       types[i], &types[i + 1]);
-            }
+            mpi_errno = PMPI_Type_create_hvector_c(extent, 1, cdesc->dim[i].sm,
+                                                   types[i], &types[i + 1]);
         }
         if (mpi_errno != MPI_SUCCESS) {
             last = i;
@@ -81,7 +73,6 @@ int cdesc_create_datatype(CFI_cdesc_t * cdesc, MPI_Aint oldcount, MPI_Datatype o
             goto fn_fail;
         }
 
-        accum_sm = cdesc->dim[i].sm * cdesc->dim[i].extent;
         accum_elems *= cdesc->dim[i].extent;
         i++;
     }
