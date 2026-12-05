@@ -515,6 +515,7 @@ part/no_start
 io/rdwrord
 io/rdwrzero
 io/rd_end
+io/rd_end_noncontig
 io/getextent
 io/setinfo
 io/setviewcur
