@@ -17,7 +17,7 @@
 # The release workflow requires a release tag to be this prefix followed by the
 # version below. Keep the format of this line.
 # Release tag prefix: aurora-
-m4_define([MPICH_VERSION_m4],[5.0.2.20261204])dnl
+m4_define([MPICH_VERSION_m4],[5.0.2.20261205])dnl
 m4_define([MPICH_RELEASE_DATE_m4],[unreleased development copy])dnl
 
 # For libtool ABI versioning rules see:
