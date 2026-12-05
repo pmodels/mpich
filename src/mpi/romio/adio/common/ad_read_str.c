@@ -46,6 +46,10 @@
         }                                                               \
         ADIOI_Assert(req_len == (size_t)req_len);                       \
         memcpy((char *)buf + userbuf_off, readbuf+req_off-readbuf_off, req_len); \
+        if (fsize >= 0)                                                 \
+            bufsize_read += MPL_MIN(req_len, MPL_MAX((ADIO_Offset) 0, fsize - req_off)); \
+        else                                                            \
+            bufsize_read += req_len;                                    \
     }
 
 
@@ -70,6 +74,7 @@ void ADIOI_GEN_ReadStrided(ADIO_File fd, void *buf, MPI_Aint count,
     int buf_count, buftype_is_contig, filetype_is_contig;
     ADIO_Offset userbuf_off, req_len, sum;
     ADIO_Offset off, req_off, disp, end_offset = 0, readbuf_off, start_off;
+    ADIO_Offset fsize = -1, bufsize_read = 0;
     char *readbuf, *tmp_buf, *value;
     int info_flag;
     MPI_Aint max_bufsize, readbuf_len;
@@ -115,6 +120,18 @@ void ADIOI_GEN_ReadStrided(ADIO_File fd, void *buf, MPI_Aint count,
     ADIOI_Info_get(fd->info, "ind_rd_buffer_size", MPI_MAX_INFO_VAL, value, &info_flag);
     max_bufsize = atoi(value);
     ADIOI_Free(value);
+
+    /* Current file size: a read extending past EOF must report only the
+     * bytes actually available, not the full request (bufsize_read is
+     * accumulated in ADIOI_BUFFERED_READ). If the driver cannot report a
+     * size, fsize stays -1 and the historical behavior is preserved. */
+    {
+        ADIO_Fcntl_t fcntl_struct;
+        int fsize_error = MPI_SUCCESS;
+        ADIO_Fcntl(fd, ADIO_FCNTL_GET_FSIZE, &fcntl_struct, &fsize_error);
+        if (fsize_error == MPI_SUCCESS)
+            fsize = fcntl_struct.fsize;
+    }
 
 
     if (!buftype_is_contig && filetype_is_contig) {
@@ -240,9 +257,8 @@ void ADIOI_GEN_ReadStrided(ADIO_File fd, void *buf, MPI_Aint count,
                 }
             }
             fd->fp_sys_posn = -1;       /* set it to null. */
-#ifdef HAVE_STATUS_SET_BYTES
-            MPIR_Status_set_bytes(status, datatype, bufsize);
-#endif
+            /* ADIO_ReadContig above already recorded in status the bytes
+             * actually read (short at EOF); do not overwrite it. */
             return;
         }
 
@@ -395,9 +411,10 @@ void ADIOI_GEN_ReadStrided(ADIO_File fd, void *buf, MPI_Aint count,
     fd->fp_sys_posn = -1;       /* set it to null. */
 
 #ifdef HAVE_STATUS_SET_BYTES
-    MPIR_Status_set_bytes(status, datatype, bufsize);
-/* This is a temporary way of filling in status. The right way is to
-   keep track of how much data was actually read and placed in buf
-   by ADIOI_BUFFERED_READ. */
+    /* Report the bytes actually read: a request extending past EOF
+     * transfers fewer bytes than asked for. bufsize_read is accumulated in
+     * ADIOI_BUFFERED_READ; fall back to the full request if the file size
+     * was unavailable. */
+    MPIR_Status_set_bytes(status, datatype, (fsize >= 0) ? bufsize_read : bufsize);
 #endif
 }
