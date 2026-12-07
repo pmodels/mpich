@@ -38,8 +38,9 @@ m4_define([MPICH_RELEASE_DATE_m4],[unreleased development copy])dnl
 # libmpi so version only includes functionality defined in the MPI
 # standard, and does not include MPIX_ functions and C++ bindings.
 
-# Use [0:0:0] for unstable (e.g. alpha and beta) releases.
-
+# Always use [0:0:0] here. For a stable release, maint/release.pl replaces it in
+# the tarballs with the release so version below. Keep the format of this line.
+# Release so version: 0:0:0
 m4_define([libmpi_so_version_m4],[0:0:0])dnl
 
 # libmpi_abi.so version
