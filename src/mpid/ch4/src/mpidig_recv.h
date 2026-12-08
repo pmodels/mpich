@@ -216,7 +216,24 @@ MPL_STATIC_INLINE_PREFIX int MPIDIG_do_irecv(void *buf, MPI_Aint count, MPI_Data
         }
 
         bool has_request = (*request != NULL);
-        if (!has_request) {
+        if (!has_request && (MPIDIG_REQUEST(unexp_req, req->status) & MPIDIG_REQ_BUSY)) {
+            /* The message is still arriving into unexp_req's temporary buffer (an eager message
+             * the transport sends as a pipeline). Returning unexp_req would lose the user buffer:
+             * at completion nothing would copy the data. Give the user a separate request that
+             * records its buffer, as on the enqueuing path below; handle_unexp_cmpl then copies
+             * the data and completes it. */
+            rreq = MPIDIG_request_create(MPIR_REQUEST_KIND__RECV, 2, vci, -1);
+            MPIR_ERR_CHKANDSTMT(rreq == NULL, mpi_errno, MPIX_ERR_NOREQ, goto fn_fail,
+                                "**nomemreq");
+            rreq->comm = comm;
+            MPIR_Comm_add_ref(comm);
+            MPIR_Datatype_add_ref_if_not_builtin(datatype);
+            MPIDIG_prepare_recv_req(rank, tag, context_id, buf, count, datatype, rreq);
+            MPIDIG_REQUEST(rreq, req->remote_vci) = MPIDIG_REQUEST(unexp_req, req->remote_vci);
+            rreq->status = unexp_req->status;
+            MPIDIG_REQUEST(unexp_req, req->rreq.match_req) = rreq;
+            *request = rreq;
+        } else if (!has_request) {
             /* Regular (non-enqueuing) path: MPIDIG is responsible for allocating
              * a request. Here we simply return `unexp_req` */
             *request = unexp_req;
@@ -250,7 +267,16 @@ MPL_STATIC_INLINE_PREFIX int MPIDIG_do_irecv(void *buf, MPI_Aint count, MPI_Data
 #endif
 
         if (MPIDIG_REQUEST(unexp_req, req->status) & MPIDIG_REQ_BUSY) {
-            /* Nothing to do here. MPIDIG_handle_unexpected etc. in mpidig_pt2pt_callbacks.c */
+            /* The data is still arriving; handle_unexp_cmpl (mpidig_pt2pt_callbacks.c) copies it
+             * into match_req's buffer when it is complete. A pre-allocated request (enqueuing
+             * path, e.g. MPI_ANY_SOURCE) has no buffer recorded yet: record it here (the new
+             * request of the path above already has it). */
+            if (has_request) {
+                MPIR_Datatype_add_ref_if_not_builtin(datatype);
+                MPIDIG_REQUEST(*request, datatype) = datatype;
+                MPIDIG_REQUEST(*request, buffer) = buf;
+                MPIDIG_REQUEST(*request, count) = count;
+            }
         } else if (MPIDIG_REQUEST(unexp_req, req->status) & MPIDIG_REQ_RTS) {
             /* the count for unexpected long message is the data size */
             MPI_Aint data_sz = MPIDIG_REQUEST(unexp_req, count);
