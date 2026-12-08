@@ -35,117 +35,149 @@ Check all tests. This includes
 5.  Ensure that there are no performance artifacts, both for
     point-to-point and collective operations.
 
-## Update all necessary files and commit them to the trunk
+## Update all necessary files and commit them to the release branch
+
+Releases are made from a release branch, e.g. `5.1.x`. Alpha releases are
+made from `main`, before the release branch is created.
 
   - **Update the version number in `maint/version.m4`**. Note: don't
     update the release date, as it will be automatically replaced during
     tarball generation.
+  - **\[FIRST BETA RELEASE OF A NEW SERIES ONLY\]** Fork a new `a.b.x`
+    branch from `main`, and on that branch set the ABI
+    **`current:revision:age`** string, in the `# Release so version:` line
+    of **`maint/version.m4`**, to that of the GA release, `a.b.0`. Increase
+    the first and last numbers of the previous series by one, and set the
+    middle number to 0, e.g. from `18:2:6` in 5.0.2 to `19:0:7` for 5.1.0.
   - **\[STABLE RELEASE ONLY\]** Update the ABI
-    **`current:revision:age`** string in **`maint/version.m4`**
-    Pre-releases have an ABI string of 0:0:0 to avoid getting
-    accidentally linked in place of stable libraries.
+    **`current:revision:age`** string in the same line. We assume no
+    interface changes within a release branch, so increase the middle
+    number by one, e.g. from `18:2:6` in 5.0.2 to `18:3:6` in 5.0.3. The GA
+    release, `a.b.0`, already has the right value from the first beta
+    release.
   - Update the `CHANGES` file. You can find the commits that went in by
     going through the git log information.
   - Update the `README.md` if necessary.
 
-## Create a final tarball for the release using the release.pl script
-
-  - Before using release.pl, make sure these tools are ready: latex,
-    [doctext](http://web.engr.illinois.edu/~wgropp/projects/software/sowing/)
-    and [txt2man](http://mvertes.free.fr/download/) (from
-    [freecode](http://freecode.com/projects/txt2man))
-      - txt2man can be installed using package manager. For example,
-
+The ABI string of the stable release is in a comment line in
+`maint/version.m4`, which is `0:0:0` on `main`:
 
 ```
-apt-get install txt2man (on Ubuntu)
-brew install txt2man (on Mac)
+# Release so version: 19:0:7
 ```
 
-  - Get the `release.pl` script in `maint` from the trunk and run it as
+`maint/release.pl` puts it in the tarballs of a stable release. Don't
+change `libmpi_so_version_m4` itself. It is always `0:0:0` in git, and
+`release.pl` aborts otherwise. Pre-releases (alpha, beta and rc) and builds
+from git keep `0:0:0` to avoid getting accidentally linked in place of
+stable libraries. To test a build in place of an installed `libmpi.so.12`,
+use the tarball of a stable release, or change `libmpi_so_version_m4`
+locally.
 
-
-```
-./release.pl --branch=[git_branch_to_use]  --version=[version] --git-repo=[path_to_git_repository]
-```
-
-E.g.,
-
-```
-./release.pl --branch=master --version=X.Y.Z --git-repo=https://github.com/pmodels/mpich
-```
-
-Notes:
-
-  - The release.pl requires specific autotools to run. Even with a newer
-    version, you may not be able to run the script. The script did it on
-    purpose to test it maintain the correctness of ABI. You will need
-    the exact version of autotools to build and release the tarball.
-  - While we use tags are in the format "vX.Y.Z", the version format
-    should not have the leading "v", so it should be "X.Y.Z".
-
-## Create a release tag
-
-*(NOTE: below are the notes from when we managed our source in SVN and
-the project was still called "MPICH2", though they never 100% accurately
-reflected reality. Since the switch to [Git](Git_Workflow.md), we haven't
-been following this model quite as closely. Also, some of the
-instructions below don't make as much sense in Git. These instructions
-are helpful history, but not how we do things now.)*
-
-  - A branch is only created once for a complete release cycle, i.e.,
-    `1.0.7rc1`, `1.0.7rc2`, `1.0.7`, `1.0.7p1`, etc., will have just one
-    branch. At what point a release branch is to be created is not
-    decided yet (e.g., alpha releases, beta releases, RCs, full
-    release), but we currently do that at the time of the RC release.
-    This essentially means an svn-copy of the trunk to the
-    branches/release directory.
-  - If this is the first RC for this release cycle, create a branch.
-    Branches are named as `mpich-X.Z.Y`, where `X`, `Y`, `Z` are the
-    major, minor and revision version numbers.
-  - If this is not the first RC, merge all required changes from the
-    trunk to the release branch.
-  - A tag is created for every release from the branch. Tag is
-    essentially an svn-copy of the branch to the tags/release directory.
-    Tags are named as `mpich-X.Y.Z[ext]`, where `[ext]` is `a1`/`a2`/..
-    (for alpha releases), `rc1`/`rc2`/.. (for RC releases), etc.
-
-**This is how we manage release tags and branches under git:**
-
-  - tag the release version in your local git repository:
+`maint/version.m4` also has the prefix of the release tags, in a comment
+line that the release workflow requires:
 
 ```
-git tag -a -m "tagging 'vX.Y.Z'" vX.Y.
-[COMMIT_HASH] ([COMMIT_HASH] defaults to HEAD if omitted)
+# Release tag prefix: v
 ```
 
-  - **It is strongly recommended** that you create the release tarball
-    locally and completely test it before pushing the tag to the origin
-    repository.
+## Push the release tag
+
+Pushing a release tag starts the
+[release workflow](https://github.com/pmodels/mpich/actions/workflows/release.yml),
+`.github/workflows/release.yml`. It builds the tarballs with
+`maint/release.pl`, signs their build provenance, and creates a draft
+release on GitHub.
+
+The tag has to be the release tag prefix followed by the version, both
+from `maint/version.m4`, or the workflow fails. For example, the tag for
+version `X.Y.Z` is `vX.Y.Z`:
+
+```
+git tag -a -m "MPICH X.Y.Z" vX.Y.Z
+git push origin vX.Y.Z
+```
+
+GitHub uses the workflow file from the tagged commit, so a release branch
+needs its own copy of the workflow.
+
+To check that the tarballs build before pushing a tag, do a dry run. It
+does not sign anything or create a release, and it does not check the tag.
+The tarballs are in the `tarballs` artifact of the workflow run. `--ref` is
+the branch to build:
+
+```
+gh workflow run release.yml -R pmodels/mpich --ref 5.1.x
+```
+
+## Test the draft release
+
+Only people with write access to the repository can see the draft release.
+Download the tarballs and the provenance file from it:
+
+```
+gh release download vX.Y.Z -R pmodels/mpich
+```
+
+  - Check the signature of each tarball:
+
+```
+gh attestation verify mpich-X.Y.Z.tar.gz -R pmodels/mpich
+```
+
+  - Build and install the mpich tarball. A stable release installs
+    `libmpi.so.12`, and a pre-release installs `libmpi.so.0`.
+  - Run the tests in the build directory:
 
 ```
 make testing
 ```
 
-  - Once the candidate tarball has been thoroughly tested and inspected,
-    push the tag to the mpich and hydra repositories:
+If there is a problem, delete the draft release and the tag, fix the
+release branch, and push the tag again. The workflow fails if there still
+is a draft for the tag. Never move or reuse a tag once its release has been
+published.
+
+## Publish the draft release
+
+Add the release notes to the draft on the
+[releases page](https://github.com/pmodels/mpich/releases) and publish it.
+
+  - Anything other than `vX.Y.Z` is already marked as a pre-release.
+  - Don't set a release from an older branch as the latest release.
+
+## Aurora releases
+
+Aurora releases are made from the `aurora_test` branch in the same way,
+with these differences:
+
+  - The release tag prefix is `aurora-`, and the version ends with the
+    date. For example, the tag for version `5.0.2.20261203` is
+    `aurora-5.0.2.20261203`.
+  - The ABI string has to be updated as for a stable release.
+  - Only the mpich tarball is released, and the release is always marked as
+    a pre-release.
+
+## Build the tarballs locally
+
+This is only needed to test changes to `maint/release.pl`, or if the
+release workflow does not work.
+
+  - Install latex and the tool for the man pages, which is
+    [asciidoctor](https://asciidoctor.org/), or
+    [doctext](https://wgropp.cs.illinois.edu/projects/software/sowing/)
+    for 5.0.x and earlier. Without them, `release.pl` only prints a warning
+    and skips the documentation.
+  - Use the autotools versions listed in `.github/workflows/release.yml`.
+    Different versions may change the ABI by accident.
+  - Run `release.pl` from the branch to build, in an empty directory. It
+    takes the version and the ABI string from `maint/version.m4`:
 
 ```
-git push mpich tag vX.Y.Z
+path/to/mpich/maint/release.pl --git-repo=path/to/mpich --branch=5.1.x
 ```
 
-  - Long term release branches are still discouraged at this time,
-    though they can easily be created after the fact as long as the tag
-    exists. One easy way to do this in git is: `git push origin
-    vX.Y.Z:refs/heads/maint-vX.Y.Z`, which will create a new branch on
-    the remote "origin" named "maint-vX.Y.Z" which starts at the same
-    commit as the tag "vX.Y.Z". Local branches can easily be created to
-    track this remote branch in the usual way: `git branch maint-vX.Y.Z
-    --track origin/maint-vX.Y.Z ; git checkout maint-vX.Y.Z` (or the
-    equivalent shorthand: `git checkout maint-vX.Y.Z`, as long as that
-    branch name only exists in exactly one remote).
-
-### Update MPICH website
+## Update MPICH website
 
 The static assets for the MPICH website are stored in
 <https://git.cels.anl.gov/pmodels/mpich-www>. It is recommended you
@@ -160,12 +192,13 @@ following assume the repo as working directory.
 mkdir downloads/X.Y.Z
 ```
 
-  - Copy release tarballs (mpich, hydra, libpmi, mpich-testsuite) into new
-    directory, e.g.,
+  - Copy release tarballs (mpich, hydra, libpmi, mpich-fortran,
+    mpich-testsuite) into new directory. There is no mpich-fortran tarball
+    before 5.1. E.g.,
 
 
 ```
-cp -v path/to/{mpich,hydra,libpmi,mpich-testsuite}-X.Y.Z.tar.gz downloads/X.Y.Z/
+cp -v path/to/{mpich,hydra,libpmi,mpich-fortran,mpich-testsuite}-X.Y.Z.tar.gz downloads/X.Y.Z/
 ```
 
   - Copy a shortlog containing changes since the last stable release.
@@ -175,14 +208,14 @@ cp -v path/to/{mpich,hydra,libpmi,mpich-testsuite}-X.Y.Z.tar.gz downloads/X.Y.Z/
 git log --no-merges --format=reference --date=short v4.2.3..v4.3.0 > shortlog
 ```
 
-  - For full release update documentation as well: README.txt,
+  - For full release update documentation as well: README.md,
     installguide.pdf, userguide.pdf (with `mpich-[version]-` prefix)
 
 
 ```
 mkdir ~/sandbox-X.Y.Z && cd ~/sandbox-X.Y.Z
 tar zxvf $REPO/downloads/X.Y.Z/mpich-X.Y.Z.tar.gz
-cp ./mpich-X.Y.Z/README  $REPO/downloads/X.Y.Z/mpich-X.Y.Z-README.txt
+cp ./mpich-X.Y.Z/README.md  $REPO/downloads/X.Y.Z/mpich-X.Y.Z-README.md
 cp ./mpich-X.Y.Z/doc/installguide/install.pdf  $REPO/downloads/X.Y.Z/mpich-X.Y.Z-installguide.pdf
 cp ./mpich-X.Y.Z/doc/userguide/user.pdf  $REPO/downloads/X.Y.Z/mpich-X.Y.Z-userguide.pdf
 ```
