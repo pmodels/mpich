@@ -40,7 +40,7 @@ m4_define([MPICH_RELEASE_DATE_m4],[unreleased development copy])dnl
 
 # Always use [0:0:0] here. For a stable release, maint/release.pl replaces it in
 # the tarballs with the release so version below. Keep the format of this line.
-# Release so version: 0:0:0
+# Release so version: 19:0:7
 m4_define([libmpi_so_version_m4],[0:0:0])dnl
 
 # libmpi_abi.so version
