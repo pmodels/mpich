@@ -1,3 +1,7 @@
+---
+name: Issue report
+about: Report an MPICH bug, in correctness or performance
+---
 <!--
 Thank you for reporting an issue! We encourage you to submit issues for MPICH
 bugs, whether in correctness or performance.
