@@ -14,7 +14,6 @@ use File::Temp qw( tempdir );
 my $arg = 0;
 my $branch = "";
 my $version = "";
-my $so_version = "";
 my $append_commit_id;
 my $root = cwd();
 my $with_autoconf = "";
@@ -30,7 +29,7 @@ sub usage
 
     print "\t--git-repo           path to root of the git repository (required)\n";
     print "\t--branch             git branch to be packaged (required)\n";
-    print "\t--version            tarball version (required)\n";
+    print "\t--version            version in the tarball names (default: from maint/version.m4)\n";
     print "\t--append-commit-id   append git commit description (optional)\n";
 
     print "\n";
@@ -124,7 +123,6 @@ sub run_cmd
 GetOptions(
     "branch=s" => \$branch,
     "version=s" => \$version,
-    "so-version=s" => \$so_version,
     "append-commit-id!" => \$append_commit_id,
     "with-autoconf" => \$with_autoconf,
     "with-automake" => \$with_automake,
@@ -140,7 +138,7 @@ if (scalar(@ARGV) != 0) {
     usage();
 }
 
-if (!$branch || !$version) {
+if (!$branch) {
     usage();
 }
 
@@ -184,14 +182,13 @@ print("\n");
 
 my $current_ver = `git show ${branch}:maint/version.m4 | grep MPICH_VERSION_m4 | \
                    sed -e 's/^.*\\[MPICH_VERSION_m4\\],\\[\\(.*\\)\\].*/\\1/g'`;
-if ("$current_ver" ne "$version\n") {
-    print("\tWARNING: maint/version does not match user version\n\n");
-}
+chomp $current_ver;
+$version = $current_ver if !$version;
 
 my $changes_ver = `git show ${branch}:CHANGES | grep -m 1 "Changes in" | \
                    awk '{print \$3}'`;
-if ("$changes_ver" ne "$version\n") {
-    print("\tWARNING: CHANGES/version does not match user version\n\n");
+if ("$changes_ver" ne "$current_ver\n") {
+    print("\tWARNING: CHANGES/version does not match maint/version.m4\n\n");
 }
 
 if ($append_commit_id) {
@@ -220,8 +217,14 @@ my $date = `date`;
 chomp $date;
 system(qq(perl -p -i -e 's/\\[MPICH_RELEASE_DATE_m4\\],\\[unreleased development copy\\]/[MPICH_RELEASE_DATE_m4],[$date]/g' ./maint/version.m4));
 
-if ($so_version) {
-    system(qq(perl -p -i -e 's/\\[libmpi_so_version_m4\\],\\[[\\d:]+\\]/[libmpi_so_version_m4],[$so_version]/g' ./maint/version.m4));
+my $version_m4 = `cat maint/version.m4`;
+if ($version_m4 !~ /^m4_define\(\[libmpi_so_version_m4\],\[0:0:0\]\)/m) {
+    die "\tFATAL: libmpi_so_version_m4 in maint/version.m4 must be 0:0:0\n";
+}
+# Pre-releases keep 0:0:0, so they won't be linked in place of a stable library
+if ($current_ver !~ /(a|b|rc)\d+$/ && $version_m4 =~ /^# Release so version: *([\d:]+)/m) {
+    my $so_version = $1;
+    system(qq(perl -p -i -e 's/\\[libmpi_so_version_m4\\],\\[0:0:0\\]/[libmpi_so_version_m4],[$so_version]/g' ./maint/version.m4));
 }
 # the main version.m4 file will be copied to hydra's version.m4, including the
 # above modifications
