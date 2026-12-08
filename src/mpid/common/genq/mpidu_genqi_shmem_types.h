@@ -34,6 +34,7 @@ typedef union MPIDU_genq_shmem_queue {
         union {
             uintptr_t s;
             MPL_atomic_ptr_t m;
+            MPL_atomic_uint64_t tagged;         /* NEM_MPMC: tag << 32 | handle */
             uint8_t pad[MPIDU_SHM_CACHE_LINE_LEN];
         } head;
         union {
