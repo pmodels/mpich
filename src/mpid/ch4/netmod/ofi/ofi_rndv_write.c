@@ -257,6 +257,9 @@ static int send_issue_write(MPIR_Request * sreq, void *buf, MPI_Aint data_sz,
     fi_addr_t addr = MPIDI_OFI_av_to_phys(p->av, p->vci_local, nic, p->vci_remote, nic);
     uint64_t rkey = p->u.send.rkeys[nic];
 
+    /* The tx context has the rma completion counter bound, and windows that share it compare
+     * it with the issued counter. Count this write as issued, as the am rdma read does. */
+    MPIDI_OFI_cntr_incr(p->vci_local, nic);
     MPIDI_OFI_CALL_RETRY(fi_write(MPIDI_OFI_global.ctx[ctx_idx].tx,
                                   buf, data_sz, NULL, addr, disp, rkey, (void *) &t->context),
                          p->vci_local, rdma_write);

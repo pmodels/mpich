@@ -240,6 +240,9 @@ static int recv_issue_read(MPIR_Request * parent_request, int event_id,
     int ctx_idx = MPIDI_OFI_get_ctx_index(vci_local, nic);
     fi_addr_t addr = MPIDI_OFI_av_to_phys(av, vci_local, nic, vci_remote, nic);
 
+    /* The tx context has the rma completion counter bound, and windows that share it compare
+     * it with the issued counter. Count this read as issued, as the am rdma read does. */
+    MPIDI_OFI_cntr_incr(vci_local, nic);
     MPIDI_OFI_CALL_RETRY(fi_read(MPIDI_OFI_global.ctx[ctx_idx].tx,
                                  buf, data_sz, NULL,
                                  addr, remote_disp, rkey, (void *) &r->context),
