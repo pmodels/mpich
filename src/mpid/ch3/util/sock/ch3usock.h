@@ -48,6 +48,8 @@ int MPIDI_CH3_Sockconn_handle_close_event( MPIDI_CH3I_Connection_t * );
 int MPIDI_CH3_Sockconn_handle_conn_event( MPIDI_CH3I_Connection_t * );
 int MPIDI_CH3_Sockconn_handle_connopen_event( MPIDI_CH3I_Connection_t * );
 int MPIDI_CH3_Sockconn_handle_connwrite( MPIDI_CH3I_Connection_t * );
+/* Close an accepted connection that failed the handshake, e.g. from a port scanner */
+int MPIDI_CH3_Sockconn_reject( MPIDI_CH3I_Connection_t * );
 
 /* Start the process of creating a socket connection */
 int MPIDI_CH3I_Sock_connect( MPIDI_VC_t *, const char[], int );
