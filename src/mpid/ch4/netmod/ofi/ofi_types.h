@@ -293,6 +293,13 @@ typedef struct MPIDI_OFI_cq_list_t {
     struct MPIDI_OFI_cq_list_t *next;
 } MPIDI_OFI_cq_list_t;
 
+/* Async things owned by the ofi netmod, see MPIDI_OFI_async_add */
+typedef struct MPIDI_OFI_async {
+    int (*poll_fn) (struct MPIDI_OFI_async * entry);
+    void *state;
+    struct MPIDI_OFI_async *next, *prev;
+} MPIDI_OFI_async_t;
+
 /* global per-vci am related fields */
 typedef struct {
     struct iovec am_iov[MPIDI_OFI_MAX_NUM_AM_BUFFERS];
@@ -305,6 +312,10 @@ typedef struct {
 
     /* Queue to store defferend am send */
     MPIDI_OFI_deferred_am_isend_req_t *deferred_am_isend_q;
+
+    /* Async things polled by MPIDI_NM_progress on this vci */
+    MPIDI_OFI_async_t *async_q;
+    bool async_polling;
 
     /* Sequence number trackers for active messages */
     void *am_send_seq_tracker;
