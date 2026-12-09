@@ -144,6 +144,7 @@ CONFIGURE_OPTS=(
         --mandir=%{_mandir}/%{name}-%{_arch}
         --docdir=%{_datadir}/%{name}/doc
         --htmldir=%{_datadir}/%{name}/doc
+        modincdir=%{_fmoddir}/%{name}
         --with-hwloc
         --with-libfabric
 %ifarch aarch64 ppc64le x86_64 riscv64
@@ -171,10 +172,6 @@ sed -i -e 's| -shared | -Wl,--as-needed\0|g' libtool
 
 %install
 %make_install
-
-mkdir -p %{buildroot}%{_fmoddir}/%{name}
-mv  %{buildroot}%{_includedir}/%{name}-*/*.mod %{buildroot}%{_fmoddir}/%{name}/
-sed -r -i 's|^modincdir=.*|modincdir=%{_fmoddir}/%{name}|' %{buildroot}%{_libdir}/%{name}/bin/mpifort
 
 # Install the module file
 mkdir -p %{buildroot}%{_datadir}/modulefiles/mpi
