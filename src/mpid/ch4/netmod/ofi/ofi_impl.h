@@ -346,6 +346,15 @@ int MPIDI_OFI_am_rdma_read_ack_handler(void *am_hdr, void *data,
 int MPIDI_OFI_rndv_info_handler(void *am_hdr, void *data, MPI_Aint data_sz,
                                 uint32_t attr, MPIR_Request ** req);
 int MPIDI_OFI_control_dispatch(void *buf);
+
+/* Async things owned by the ofi netmod. An entry belongs to a vci and is polled by
+ * MPIDI_NM_progress on that vci with the vci lock held, so poll_fn must not take the vci lock.
+ * Add an entry only while holding that vci lock, e.g. from a cq event or from another poll_fn.
+ * poll_fn returns MPIX_ASYNC_DONE, after which the entry is freed, or MPIX_ASYNC_NOPROGRESS. */
+int MPIDI_OFI_async_add(int vci, int (*poll_fn) (MPIDI_OFI_async_t * entry), void *state);
+int MPIDI_OFI_async_progress(int vci, int *made_progress);
+#define MPIDI_OFI_async_get_state(entry) ((entry)->state)
+
 void MPIDI_OFI_index_datatypes(struct fid_ep *ep);
 int MPIDI_OFI_mr_key_allocator_init(void);
 uint64_t MPIDI_OFI_mr_key_alloc(int key_type, uint64_t requested_key);

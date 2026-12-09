@@ -12,7 +12,7 @@
 
 #define MPIDI_OFI_RNDVREAD_INFLY_CHUNKS 10
 
-static int rndvread_read_poll(MPIX_Async_thing thing);
+static int rndvread_read_poll(MPIDI_OFI_async_t * thing);
 static int recv_issue_read(MPIR_Request * parent_request, int event_id,
                            void *buf, MPI_Aint data_sz, MPI_Aint offset,
                            MPIDI_av_entry_t * av, int vci_local, int vci_remote, int nic,
@@ -20,7 +20,7 @@ static int recv_issue_read(MPIR_Request * parent_request, int event_id,
 static int async_recv_copy(MPIR_Request * rreq, void *chunk_buf, MPI_Aint chunk_sz,
                            void *buf, MPI_Aint count, MPI_Datatype datatype,
                            MPI_Aint offset, MPL_pointer_attr_t * attr);
-static int recv_copy_poll(MPIX_Async_thing thing);
+static int recv_copy_poll(MPIDI_OFI_async_t * thing);
 static void recv_copy_complete(MPIR_Request * rreq, void *chunk_buf, MPI_Aint chunk_sz);
 static int check_recv_complete(MPIR_Request * rreq);
 
@@ -144,21 +144,19 @@ int MPIDI_OFI_rndvread_recv_mrs_event(struct fi_cq_tagged_entry *wc, MPIR_Reques
     p->u.recv.all_issued = false;
 
     /* issue fi_read */
-    mpi_errno = MPIR_Async_things_add(rndvread_read_poll, rreq, NULL);
+    mpi_errno = MPIDI_OFI_async_add(p->vci_local, rndvread_read_poll, rreq);
 
     return mpi_errno;
 }
 
-static int rndvread_read_poll(MPIX_Async_thing thing)
+static int rndvread_read_poll(MPIDI_OFI_async_t * thing)
 {
     int ret = MPIX_ASYNC_NOPROGRESS;
     int mpi_errno = MPI_SUCCESS;
-    MPIR_Request *rreq = MPIR_Async_thing_get_state(thing);
+    MPIR_Request *rreq = MPIDI_OFI_async_get_state(thing);
     MPIDI_OFI_rndvread_t *p = &MPIDI_OFI_AMREQ_READ(rreq);
 
-    /* CS required for genq pool and gpu imemcpy */
-    MPID_THREAD_CS_ENTER(VCI, MPIDI_VCI_LOCK(p->vci_local));
-
+    /* runs under the vci lock of p->vci_local, which the genq pool and gpu imemcpy need */
     int num_nics = MPIDI_OFI_global.num_nics;
     while (p->u.recv.cur_chunk_index < p->u.recv.chunks_per_nic * num_nics) {
         if (p->u.recv.num_infly >= MPIDI_OFI_RNDVREAD_INFLY_CHUNKS) {
@@ -202,7 +200,6 @@ static int rndvread_read_poll(MPIX_Async_thing thing)
     ret = MPIX_ASYNC_DONE;
 
   fn_exit:
-    MPID_THREAD_CS_EXIT(VCI, MPIDI_VCI_LOCK(p->vci_local));
     return ret;
   fn_fail:
     ret = MPIX_ASYNC_NOPROGRESS;
@@ -300,7 +297,7 @@ static int async_recv_copy(MPIR_Request * rreq, void *chunk_buf, MPI_Aint chunk_
     p->chunk_buf = chunk_buf;
     p->chunk_sz = chunk_sz;
 
-    mpi_errno = MPIR_Async_things_add(recv_copy_poll, p, NULL);
+    mpi_errno = MPIDI_OFI_async_add(MPIDI_OFI_AMREQ_READ(rreq).vci_local, recv_copy_poll, p);
 
   fn_exit:
     return mpi_errno;
@@ -308,9 +305,9 @@ static int async_recv_copy(MPIR_Request * rreq, void *chunk_buf, MPI_Aint chunk_
     goto fn_exit;
 }
 
-static int recv_copy_poll(MPIX_Async_thing thing)
+static int recv_copy_poll(MPIDI_OFI_async_t * thing)
 {
-    struct recv_copy *p = MPIR_Async_thing_get_state(thing);
+    struct recv_copy *p = MPIDI_OFI_async_get_state(thing);
 
     int is_done = 0;
     MPIR_async_test(&(p->async_req), &is_done);
@@ -328,13 +325,11 @@ static void recv_copy_complete(MPIR_Request * rreq, void *chunk_buf, MPI_Aint ch
 {
     MPIDI_OFI_rndvread_t *p = &MPIDI_OFI_AMREQ_READ(rreq);
 
-    MPID_THREAD_CS_ENTER(VCI, MPIDI_VCI_LOCK(p->vci_local));
     MPIDU_genq_private_pool_free_cell(MPIDI_OFI_global.per_vci[p->vci_local].pipeline_pool,
                                       chunk_buf);
 
     p->u.recv.u.copy_infly--;
     check_recv_complete(rreq);
-    MPID_THREAD_CS_EXIT(VCI, MPIDI_VCI_LOCK(p->vci_local));
 }
 
 static int check_recv_complete(MPIR_Request * rreq)

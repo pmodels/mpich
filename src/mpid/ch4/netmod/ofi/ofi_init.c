@@ -926,10 +926,11 @@ int MPIDI_OFI_mpi_finalize_hook(void)
     MPIR_FUNC_ENTER;
 
     if (MPIDI_OFI_global.fabric_initialized) {
-        /* Progress until we drain all inflight RMA send long buffers */
+        /* Progress until we drain all inflight RMA send long buffers and async things */
         /* NOTE: am currently only use vci 0. Need update once that changes */
         for (int vci = 0; vci < MPIDI_OFI_global.num_vcis; vci++) {
-            while (MPIDI_OFI_global.per_vci[vci].am_inflight_rma_send_mrs > 0) {
+            while (MPIDI_OFI_global.per_vci[vci].am_inflight_rma_send_mrs > 0 ||
+                   MPIDI_OFI_global.per_vci[vci].async_q) {
                 MPIDI_OFI_PROGRESS(vci);
             }
         }
@@ -1639,6 +1640,8 @@ static int am_init(int vci)
         MPIDIU_map_create(&MPIDI_OFI_global.per_vci[vci].req_map, MPL_MEM_OTHER);
 
         MPIDI_OFI_global.per_vci[vci].deferred_am_isend_q = NULL;
+        MPIDI_OFI_global.per_vci[vci].async_q = NULL;
+        MPIDI_OFI_global.per_vci[vci].async_polling = false;
 
         MPIDI_OFI_global.per_vci[vci].am_inflight_inject_emus = 0;
         MPIDI_OFI_global.per_vci[vci].am_inflight_rma_send_mrs = 0;

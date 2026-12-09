@@ -116,6 +116,11 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_progress(int vci, int *made_progress)
         }
     }
 
+    if (unlikely(mpi_errno == MPI_SUCCESS && MPIDI_OFI_global.per_vci[vci].async_q)) {
+        mpi_errno = MPIDI_OFI_async_progress(vci, made_progress);
+        MPIR_ERR_CHECK(mpi_errno);
+    }
+
   fn_exit:
     MPIR_FUNC_EXIT;
     return mpi_errno;
