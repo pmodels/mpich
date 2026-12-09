@@ -106,6 +106,7 @@ noinst_PROGRAMS =          \
     acc_loc                \
     acc_ordering           \
     fence_shm              \
+    fence_rndv             \
     get_struct             \
     rput_local_comp        \
     racc_local_comp        \
