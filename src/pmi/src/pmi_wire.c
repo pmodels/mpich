@@ -101,6 +101,25 @@ static void unescape_val(char *val)
     *s1 = '\0';
 }
 
+/* The message may come from an untrusted peer, so return errors rather than assert */
+static int set_parsed_cmd(struct PMIU_cmd *pmicmd, const char *val)
+{
+    if (val == NULL || pmicmd->cmd != NULL) {
+        return PMIU_FAIL;
+    }
+    pmicmd->cmd = val;
+    return PMIU_SUCCESS;
+}
+
+static int add_parsed_token(struct PMIU_cmd *pmicmd, const char *key, const char *val)
+{
+    if (pmicmd->num_tokens + 1 >= MAX_PMI_ARGS) {
+        return PMIU_FAIL;
+    }
+    PMIU_CMD_ADD_TOKEN(pmicmd, key, val);
+    return PMIU_SUCCESS;
+}
+
 static int parse_v1(char *buf, struct PMIU_cmd *pmicmd)
 {
     int pmi_errno = PMIU_SUCCESS;
@@ -151,10 +170,11 @@ static int parse_v1(char *buf, struct PMIU_cmd *pmicmd)
         }
 
         if (strcmp(key, "cmd") == 0) {
-            pmicmd->cmd = val;
+            pmi_errno = set_parsed_cmd(pmicmd, val);
         } else {
-            PMIU_CMD_ADD_TOKEN(pmicmd, key, val);
+            pmi_errno = add_parsed_token(pmicmd, key, val);
         }
+        PMIU_ERR_POP(pmi_errno);
 
         if (IS_EOL(last_char)) {
             break;
@@ -221,7 +241,8 @@ static int parse_v1_mcmd(char *buf, struct PMIU_cmd *pmicmd)
             val = NULL;
         }
 
-        PMIU_CMD_ADD_TOKEN(pmicmd, key, val);
+        pmi_errno = add_parsed_token(pmicmd, key, val);
+        PMIU_ERR_POP(pmi_errno);
     }
 
   fn_exit:
@@ -275,14 +296,16 @@ static int parse_v2(char *buf, struct PMIU_cmd *pmicmd)
         /* no escapes needed with PMI-v2 */
 
         if (strcmp(key, "cmd") == 0) {
-            pmicmd->cmd = val;
+            pmi_errno = set_parsed_cmd(pmicmd, val);
         } else {
-            if (strcmp(key, "subcmd") == 0) {
+            if (strcmp(key, "subcmd") == 0 && strcmp(pmicmd->cmd, "spawn") == 0) {
                 /* insert segment divider */
-                PMIU_CMD_ADD_TOKEN(pmicmd, NULL, NULL);
+                pmi_errno = add_parsed_token(pmicmd, NULL, NULL);
+                PMIU_ERR_POP(pmi_errno);
             }
-            PMIU_CMD_ADD_TOKEN(pmicmd, key, val);
+            pmi_errno = add_parsed_token(pmicmd, key, val);
         }
+        PMIU_ERR_POP(pmi_errno);
     }
 
   fn_exit:
@@ -307,6 +330,7 @@ int PMIU_cmd_parse(char *buf, int buflen, int version, struct PMIU_cmd *pmicmd)
         }
     } else {
         /* PMIU_WIRE_V2 */
+        PMIU_ERR_CHKANDJUMP(buflen < 6, pmi_errno, PMIU_FAIL, "Message too short");
         pmi_errno = parse_v2(buf, pmicmd);
     }
     PMIU_ERR_POP(pmi_errno);
@@ -319,7 +343,8 @@ int PMIU_cmd_parse(char *buf, int buflen, int version, struct PMIU_cmd *pmicmd)
     goto fn_exit;
 }
 
-/* Just parse the buf to get PMI command name. Do not alter buf. */
+/* Just parse the buf to get PMI command name. Do not alter buf.
+ * Return NULL if there is no valid command name. */
 char *PMIU_wire_get_cmd(char *buf, int buflen, int pmi_version)
 {
     static char cmd[100];       /* sufficient for PMI command name */
@@ -334,7 +359,7 @@ char *PMIU_wire_get_cmd(char *buf, int buflen, int pmi_version)
             return NULL;
         }
     } else {    /* PMI-v2 */
-        if (strncmp(buf + 6, "cmd=", 4) == 0) {
+        if (buflen > 6 && strncmp(buf + 6, "cmd=", 4) == 0) {
             s = buf + 10;
         } else {
             return NULL;
@@ -342,10 +367,12 @@ char *PMIU_wire_get_cmd(char *buf, int buflen, int pmi_version)
     }
 
     int i = 0;
-    while (isalpha(s[i]) || s[i] == '-' || s[i] == '_') {
+    while (isalpha((unsigned char) s[i]) || s[i] == '-' || s[i] == '_') {
         i++;
     }
-    assert(i < 100);
+    if (i >= (int) sizeof(cmd)) {
+        return NULL;
+    }
 
     strncpy(cmd, s, i);
     cmd[i] = '\0';
@@ -422,6 +449,8 @@ int PMIU_check_full_cmd(char *buf, int buflen, int *got_full_cmd,
         memcpy(lenptr, buf, 6);
         lenptr[6] = 0;
         int len = atoi(lenptr);
+        /* need at least "cmd=" and the terminating character */
+        PMIU_ERR_CHKANDJUMP1(len <= 4, pmi_errno, PMIU_FAIL, "Invalid message length %d", len);
 
         if (buflen >= len + 6) {
             *got_full_cmd = 1;
@@ -433,7 +462,11 @@ int PMIU_check_full_cmd(char *buf, int buflen, int *got_full_cmd,
         }
     }
     *cmd_id = PMIU_msg_cmd_to_id(cmdbuf);
+
+  fn_exit:
     return pmi_errno;
+  fn_fail:
+    goto fn_exit;
 }
 
 /* Construct MPII_pmi from scratch */
@@ -612,7 +645,10 @@ struct PMIU_cmd *PMIU_cmd_dup(struct PMIU_cmd *pmicmd)
     assert(pmi_copy);
 
     PMIU_cmd_init(pmi_copy, pmicmd->version, NULL);
-    PMIU_Assert(pmicmd->num_tokens < MAX_STATIC_PMI_ARGS);
+    if (pmicmd->num_tokens >= MAX_STATIC_PMI_ARGS) {
+        pmi_copy->tokens = MPL_malloc(MAX_PMI_ARGS * sizeof(struct PMIU_token), MPL_MEM_OTHER);
+        PMIU_Assert(pmi_copy->tokens);
+    }
     pmi_copy->num_tokens = pmicmd->num_tokens;
     pmi_copy->cmd_id = pmicmd->cmd_id;
 
@@ -621,7 +657,9 @@ struct PMIU_cmd *PMIU_cmd_dup(struct PMIU_cmd *pmicmd)
     buflen += strlen(pmicmd->cmd) + 1;
     for (int i = 0; i < pmicmd->num_tokens; i++) {
         buflen += strlen(pmicmd->tokens[i].key) + 1;
-        buflen += strlen(pmicmd->tokens[i].val) + 1;
+        if (pmicmd->tokens[i].val) {
+            buflen += strlen(pmicmd->tokens[i].val) + 1;
+        }
     }
     /* allocate the buffer */
     pmi_copy->buf = MPL_malloc(buflen, MPL_MEM_OTHER);
@@ -638,9 +676,13 @@ struct PMIU_cmd *PMIU_cmd_dup(struct PMIU_cmd *pmicmd)
         pmi_copy->tokens[i].key = s;
         s += strlen(pmicmd->tokens[i].key) + 1;
 
-        strcpy(s, pmicmd->tokens[i].val);
-        pmi_copy->tokens[i].val = s;
-        s += strlen(pmicmd->tokens[i].val) + 1;
+        if (pmicmd->tokens[i].val) {
+            strcpy(s, pmicmd->tokens[i].val);
+            pmi_copy->tokens[i].val = s;
+            s += strlen(pmicmd->tokens[i].val) + 1;
+        } else {
+            pmi_copy->tokens[i].val = NULL;
+        }
     }
 
     return pmi_copy;
@@ -778,17 +820,25 @@ int PMIU_cmd_output_v1_initack(struct PMIU_cmd *pmicmd, char **buf_out, int *buf
     PMIU_CMD_GET_INTVAL_WITH_DEFAULT(pmicmd, "debug", debug, 0);
 
     pmi_errno = PMIU_cmd_output_v1(pmicmd, buf_out, buflen_out);
+    PMIU_ERR_POP(pmi_errno);
 
     /* if we are setting size and rank, we'll do 3 extra commands */
     if (rank >= 0 && size >= 0) {
         char *s = *buf_out + (*buflen_out);
         int len = MAX_TMP_BUF_SIZE - (*buflen_out);
-        snprintf(s, len, "cmd=set size=%d\ncmd=set rank=%d\ncmd=set debug=%d\n", size, rank, debug);
+        /* a longer message is in an allocated buffer without extra space */
+        PMIU_ERR_CHKANDJUMP(len <= 0, pmi_errno, PMIU_FAIL, "Message too long");
+        int n = snprintf(s, len, "cmd=set size=%d\ncmd=set rank=%d\ncmd=set debug=%d\n",
+                         size, rank, debug);
+        PMIU_ERR_CHKANDJUMP(n >= len, pmi_errno, PMIU_FAIL, "Message too long");
 
-        *buflen_out += strlen(s);
+        *buflen_out += n;
     }
 
+  fn_exit:
     return pmi_errno;
+  fn_fail:
+    goto fn_exit;
 }
 
 int PMIU_cmd_output_v2(struct PMIU_cmd *pmicmd, char **buf_out, int *buflen_out)
@@ -1224,6 +1274,8 @@ void PMIU_msg_set_query_spawn(struct PMIU_cmd *pmi_query, int version, bool is_s
 /* macros to make the code less clutter */
 #define KEYi pmi->tokens[i].key
 #define VALi pmi->tokens[i].val
+#define CHECK_SPAWN(cond) \
+    PMIU_ERR_CHKANDJUMP(!(cond), pmi_errno, PMIU_FAIL, "Invalid spawn command")
 
 int PMIU_msg_get_query_spawn_sizes(struct PMIU_cmd *pmi, int *count, int *total_args,
                                    int *total_info_keys, int *num_preput)
@@ -1241,15 +1293,22 @@ int PMIU_msg_get_query_spawn_sizes(struct PMIU_cmd *pmi, int *count, int *total_
             i_seg++;
             continue;
         }
+        if (VALi == NULL) {
+            continue;
+        }
         if (pmi->version == PMIU_WIRE_V1) {
             if (i_seg == 1 && strcmp(KEYi, "totspawns") == 0) {
                 *count = atoi(VALi);
             } else if (i_seg == 1 && strcmp(KEYi, "preput_num") == 0) {
                 *num_preput = atoi(VALi);
             } else if (strcmp(KEYi, "argcnt") == 0) {
-                *total_args += atoi(VALi);
+                int val = atoi(VALi);
+                CHECK_SPAWN(val >= 0 && val <= pmi->num_tokens);
+                *total_args += val;
             } else if (strcmp(KEYi, "info_num") == 0) {
-                *total_info_keys += atoi(VALi);
+                int val = atoi(VALi);
+                CHECK_SPAWN(val >= 0 && val <= pmi->num_tokens);
+                *total_info_keys += val;
             }
         } else if (pmi->version == PMIU_WIRE_V2) {
             if (strcmp(KEYi, "ncmds") == 0) {
@@ -1257,24 +1316,40 @@ int PMIU_msg_get_query_spawn_sizes(struct PMIU_cmd *pmi, int *count, int *total_
             } else if (strcmp(KEYi, "preputcount") == 0) {
                 *num_preput = atoi(VALi);
             } else if (strcmp(KEYi, "argc") == 0) {
-                *total_args += atoi(VALi);
+                int val = atoi(VALi);
+                CHECK_SPAWN(val >= 0 && val <= pmi->num_tokens);
+                *total_args += val;
             } else if (strcmp(KEYi, "infokeycount") == 0) {
-                *total_info_keys += atoi(VALi);
+                int val = atoi(VALi);
+                CHECK_SPAWN(val >= 0 && val <= pmi->num_tokens);
+                *total_info_keys += val;
             }
         }
     }
+    /* the caller allocates arrays of these sizes; each entry needs a token */
+    CHECK_SPAWN(*count > 0 && *count <= pmi->num_tokens);
+    CHECK_SPAWN(*num_preput >= 0 && *num_preput <= pmi->num_tokens);
+    CHECK_SPAWN(*total_args <= pmi->num_tokens);
+    CHECK_SPAWN(*total_info_keys <= pmi->num_tokens);
 
+  fn_exit:
     return pmi_errno;
+  fn_fail:
+    goto fn_exit;
 }
 
+/* The arrays must have the sizes from PMIU_msg_get_query_spawn_sizes */
 int PMIU_msg_get_query_spawn(struct PMIU_cmd *pmi, const char **cmds, int *maxprocs,
                              int *argcs, const char **argvs, int *info_counts,
                              struct PMIU_token *info_keyvals, struct PMIU_token *preput_keyvals)
 {
     int pmi_errno = PMIU_SUCCESS;
 
-    int count = 0;
-    int num_preput = 0, total_args = 0, total_info_keys = 0;
+    int count, num_preput, total_args, total_info_keys;
+    pmi_errno = PMIU_msg_get_query_spawn_sizes(pmi, &count, &total_args, &total_info_keys,
+                                               &num_preput);
+    PMIU_ERR_POP(pmi_errno);
+
     int i_cmd = 0, i_nprocs = 0, i_argc = 0, i_info_count = 0;
     int i_argv = 0, i_info_key = 0, i_info_val = 0, i_preput_key = 0, i_preput_val = 0;
 
@@ -1284,82 +1359,89 @@ int PMIU_msg_get_query_spawn(struct PMIU_cmd *pmi, const char **cmds, int *maxpr
             i_seg++;
             continue;
         }
+        if (VALi == NULL) {
+            continue;
+        }
         if (pmi->version == PMIU_WIRE_V1) {
             if (strcmp(KEYi, "totspawns") == 0) {
-                if (i_seg == 1) {
-                    count = atoi(VALi);
-                } else {
-                    PMIU_ERR_POP(atoi(VALi) != count);
-                }
+                CHECK_SPAWN(atoi(VALi) == count);
             } else if (strcmp(KEYi, "spawnssofar") == 0) {
-                PMIU_ERR_POP(atoi(VALi) != i_seg);
+                CHECK_SPAWN(atoi(VALi) == i_seg);
             } else if (strcmp(KEYi, "execname") == 0) {
+                CHECK_SPAWN(i_cmd < count);
                 cmds[i_cmd++] = VALi;
-                PMIU_ERR_POP(i_cmd != i_seg);
+                CHECK_SPAWN(i_cmd == i_seg);
             } else if (strcmp(KEYi, "nprocs") == 0) {
+                CHECK_SPAWN(i_nprocs < count);
                 maxprocs[i_nprocs++] = atoi(VALi);
-                PMIU_ERR_POP(i_nprocs != i_seg);
+                CHECK_SPAWN(i_nprocs == i_seg && maxprocs[i_nprocs - 1] >= 0);
             } else if (strcmp(KEYi, "argcnt") == 0) {
-                int val = atoi(VALi);
-                argcs[i_argc++] = val;
-                PMIU_ERR_POP(i_argc != i_seg);
-                total_args += val;
+                CHECK_SPAWN(i_argc < count);
+                argcs[i_argc++] = atoi(VALi);
+                CHECK_SPAWN(i_argc == i_seg);
             } else if (strncmp(KEYi, "arg", 3) == 0) {
+                CHECK_SPAWN(i_argv < total_args);
                 argvs[i_argv++] = VALi;
-            } else if (i_seg == 1 && strcmp(KEYi, "preput_num") == 0) {
-                num_preput = atoi(VALi);
             } else if (i_seg == 1 && strncmp(KEYi, "preput_key_", 10) == 0) {
+                CHECK_SPAWN(i_preput_key < num_preput);
                 preput_keyvals[i_preput_key++].key = VALi;
             } else if (i_seg == 1 && strncmp(KEYi, "preput_val_", 10) == 0) {
+                CHECK_SPAWN(i_preput_val < num_preput);
                 preput_keyvals[i_preput_val++].val = VALi;
             } else if (strcmp(KEYi, "info_num") == 0) {
+                CHECK_SPAWN(i_info_count < count);
                 info_counts[i_info_count++] = atoi(VALi);
-                PMIU_ERR_POP(i_info_count != i_seg);
+                CHECK_SPAWN(i_info_count == i_seg);
             } else if (strncmp(KEYi, "info_key_", 8) == 0) {
+                CHECK_SPAWN(i_info_key < total_info_keys);
                 info_keyvals[i_info_key++].key = VALi;
             } else if (strncmp(KEYi, "info_val_", 8) == 0) {
+                CHECK_SPAWN(i_info_val < total_info_keys);
                 info_keyvals[i_info_val++].val = VALi;
             }
         } else if (pmi->version == PMIU_WIRE_V2) {
-            if (i_seg == 0 && strcmp(KEYi, "ncmds") == 0) {
-                count = atoi(VALi);
-            } else if (strcmp(KEYi, "subcmd") == 0) {
+            if (strcmp(KEYi, "subcmd") == 0) {
+                CHECK_SPAWN(i_cmd < count);
                 cmds[i_cmd++] = VALi;
-                PMIU_ERR_POP(i_cmd != i_seg);
+                CHECK_SPAWN(i_cmd == i_seg);
             } else if (strcmp(KEYi, "maxprocs") == 0) {
+                CHECK_SPAWN(i_nprocs < count);
                 maxprocs[i_nprocs++] = atoi(VALi);
-                PMIU_ERR_POP(i_nprocs != i_seg);
+                CHECK_SPAWN(i_nprocs == i_seg && maxprocs[i_nprocs - 1] >= 0);
             } else if (strcmp(KEYi, "argc") == 0) {
-                int val = atoi(VALi);
-                argcs[i_argc++] = val;
-                PMIU_ERR_POP(i_argc != i_seg);
-                total_args += val;
+                CHECK_SPAWN(i_argc < count);
+                argcs[i_argc++] = atoi(VALi);
+                CHECK_SPAWN(i_argc == i_seg);
             } else if (strncmp(KEYi, "argv", 4) == 0) {
+                CHECK_SPAWN(i_argv < total_args);
                 argvs[i_argv++] = VALi;
-            } else if (i_seg == 0 && strcmp(KEYi, "preputcount") == 0) {
-                num_preput = atoi(VALi);
             } else if (i_seg == 0 && strncmp(KEYi, "ppkey", 5) == 0) {
+                CHECK_SPAWN(i_preput_key < num_preput);
                 preput_keyvals[i_preput_key++].key = VALi;
             } else if (i_seg == 0 && strncmp(KEYi, "ppval", 5) == 0) {
+                CHECK_SPAWN(i_preput_val < num_preput);
                 preput_keyvals[i_preput_val++].val = VALi;
             } else if (strcmp(KEYi, "infokeycount") == 0) {
+                CHECK_SPAWN(i_info_count < count);
                 info_counts[i_info_count++] = atoi(VALi);
-                PMIU_ERR_POP(i_info_count != i_seg);
+                CHECK_SPAWN(i_info_count == i_seg);
             } else if (strncmp(KEYi, "infokey", 7) == 0) {
+                CHECK_SPAWN(i_info_key < total_info_keys);
                 info_keyvals[i_info_key++].key = VALi;
             } else if (strncmp(KEYi, "infoval_", 7) == 0) {
+                CHECK_SPAWN(i_info_val < total_info_keys);
                 info_keyvals[i_info_val++].val = VALi;
             }
         }
     }
-    PMIU_ERR_POP(i_seg != count);
-    PMIU_ERR_POP(i_cmd != count);
-    PMIU_ERR_POP(i_nprocs != count);
-    PMIU_ERR_POP(i_argc != count);
-    PMIU_ERR_POP(i_info_count != count);
-    PMIU_ERR_POP(i_argv != total_args);
-    PMIU_ERR_POP(i_preput_val != num_preput || i_preput_key != num_preput);
-    PMIU_ERR_POP(i_info_val != total_info_keys || i_info_key != total_info_keys);
+    CHECK_SPAWN(i_seg == count);
+    CHECK_SPAWN(i_cmd == count);
+    CHECK_SPAWN(i_nprocs == count);
+    CHECK_SPAWN(i_argc == count);
+    CHECK_SPAWN(i_info_count == count);
+    CHECK_SPAWN(i_argv == total_args);
+    CHECK_SPAWN(i_preput_val == num_preput && i_preput_key == num_preput);
+    CHECK_SPAWN(i_info_val == total_info_keys && i_info_key == total_info_keys);
 
   fn_exit:
     return pmi_errno;

@@ -225,7 +225,7 @@ static HYD_status check_pmi_cmd(char **buf, int *buflen_out, int *pmi_version, i
     int pmi_errno;
     pmi_errno = PMIU_check_full_cmd(sptr, pmi_storage_len, &full_command, &buflen,
                                     pmi_version, &cmd_id);
-    assert(!pmi_errno);
+    HYDU_ERR_CHKANDJUMP(status, pmi_errno, HYD_INTERNAL_ERROR, "invalid PMI command\n");
 
     if (full_command) {
         /* We have a full command */
@@ -253,6 +253,9 @@ static HYD_status check_pmi_cmd(char **buf, int *buflen_out, int *pmi_version, i
   fn_exit:
     HYDU_FUNC_EXIT();
     return status;
+
+  fn_fail:
+    goto fn_exit;
 }
 
 static HYD_status pmi_cb(int fd, HYD_event_t events, void *userp)
