@@ -12,12 +12,12 @@
 
 #define MPIDI_OFI_RNDVWRITE_INFLY_CHUNKS 10
 
-static int rndvwrite_write_poll(MPIX_Async_thing thing);
-static int async_send_copy(MPIX_Async_thing thing, MPIR_Request * sreq, int nic, uint64_t disp,
+static int rndvwrite_write_poll(MPIDI_OFI_async_t * thing);
+static int async_send_copy(MPIR_Request * sreq, int nic, uint64_t disp,
                            void *chunk_buf, MPI_Aint chunk_sz,
                            const void *buf, MPI_Aint count, MPI_Datatype datatype,
                            MPI_Aint offset, MPL_pointer_attr_t * attr);
-static int send_copy_poll(MPIX_Async_thing thing);
+static int send_copy_poll(MPIDI_OFI_async_t * thing);
 static int send_issue_write(MPIR_Request * sreq, void *buf, MPI_Aint data_sz,
                             int nic, MPI_Aint disp);
 
@@ -83,20 +83,19 @@ int MPIDI_OFI_rndvwrite_recv_mrs_event(struct fi_cq_tagged_entry *wc, MPIR_Reque
     p->u.send.write_infly = 0;
 
     /* issue fi_write */
-    mpi_errno = MPIR_Async_things_add(rndvwrite_write_poll, sreq, NULL);
+    mpi_errno = MPIDI_OFI_async_add(p->vci_local, rndvwrite_write_poll, sreq);
 
     return mpi_errno;
 }
 
-static int rndvwrite_write_poll(MPIX_Async_thing thing)
+static int rndvwrite_write_poll(MPIDI_OFI_async_t * thing)
 {
     int ret = MPIX_ASYNC_NOPROGRESS;
     int mpi_errno = MPI_SUCCESS;
-    MPIR_Request *sreq = MPIR_Async_thing_get_state(thing);
+    MPIR_Request *sreq = MPIDI_OFI_async_get_state(thing);
     MPIDI_OFI_rndvwrite_t *p = &MPIDI_OFI_AMREQ_WRITE(sreq);
 
-    /* CS required for genq pool and gpu imemcpy */
-    MPID_THREAD_CS_ENTER(VCI, MPIDI_VCI_LOCK(p->vci_local));
+    /* runs under the vci lock of p->vci_local, which the genq pool and gpu imemcpy need */
 
     int num_nics = MPIDI_OFI_global.num_nics;
     while (p->u.send.cur_chunk_index < p->u.send.chunks_per_nic * num_nics) {
@@ -132,7 +131,7 @@ static int rndvwrite_write_poll(MPIX_Async_thing thing)
                 goto fn_exit;
             }
             /* issue async copy */
-            mpi_errno = async_send_copy(thing, sreq, nic, disp, chunk_buf, chunk_sz,
+            mpi_errno = async_send_copy(sreq, nic, disp, chunk_buf, chunk_sz,
                                         p->buf, p->count, p->datatype, total_offset, &p->attr);
             MPIR_ERR_CHECK(mpi_errno);
         } else {
@@ -150,7 +149,6 @@ static int rndvwrite_write_poll(MPIX_Async_thing thing)
     ret = MPIX_ASYNC_DONE;
 
   fn_exit:
-    MPID_THREAD_CS_EXIT(VCI, MPIDI_VCI_LOCK(p->vci_local));
     return ret;
   fn_fail:
     goto fn_exit;
@@ -167,7 +165,7 @@ struct send_copy {
     bool is_done;
 };
 
-static int async_send_copy(MPIX_Async_thing thing, MPIR_Request * sreq, int nic, uint64_t disp,
+static int async_send_copy(MPIR_Request * sreq, int nic, uint64_t disp,
                            void *chunk_buf, MPI_Aint chunk_sz,
                            const void *buf, MPI_Aint count, MPI_Datatype datatype,
                            MPI_Aint offset, MPL_pointer_attr_t * attr)
@@ -191,7 +189,7 @@ static int async_send_copy(MPIX_Async_thing thing, MPIR_Request * sreq, int nic,
     p->disp = disp;
     p->is_done = false;
 
-    MPIR_Async_thing_spawn(thing, send_copy_poll, p, NULL);
+    mpi_errno = MPIDI_OFI_async_add(MPIDI_OFI_AMREQ_WRITE(sreq).vci_local, send_copy_poll, p);
 
   fn_exit:
     return mpi_errno;
@@ -199,9 +197,9 @@ static int async_send_copy(MPIX_Async_thing thing, MPIR_Request * sreq, int nic,
     goto fn_exit;
 }
 
-static int send_copy_poll(MPIX_Async_thing thing)
+static int send_copy_poll(MPIDI_OFI_async_t * thing)
 {
-    struct send_copy *p = MPIR_Async_thing_get_state(thing);
+    struct send_copy *p = MPIDI_OFI_async_get_state(thing);
     MPIDI_OFI_rndvwrite_t *q = &MPIDI_OFI_AMREQ_WRITE(p->sreq);
 
     if (!p->is_done) {
@@ -218,9 +216,7 @@ static int send_copy_poll(MPIX_Async_thing thing)
     } else if (q->u.send.write_infly >= MPIDI_OFI_RNDVWRITE_INFLY_CHUNKS) {
         return MPIX_ASYNC_NOPROGRESS;
     } else {
-        MPID_THREAD_CS_ENTER(VCI, MPIDI_VCI_LOCK(q->vci_local));
         int mpi_errno = send_issue_write(p->sreq, p->chunk_buf, p->chunk_sz, p->nic, p->disp);
-        MPID_THREAD_CS_EXIT(VCI, MPIDI_VCI_LOCK(q->vci_local));
         MPIR_Assertp(mpi_errno == MPI_SUCCESS);
 
         MPL_free(p);
