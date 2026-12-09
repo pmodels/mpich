@@ -37,6 +37,7 @@
     - [Jenkins](testing/Jenkins.md)
     - [Writing Tests](testing/Writing_Tests.md)
     - [Unit Tests](testing/Unit_Tests.md)
+    - [Fuzzing](testing/Fuzzing.md)
     - [Testing Crons](testing/Testing_Crons.md)
     - [Code Coverage Reports](testing/Code_Coverage_Reports.md)
     - [MPICH ABI Tests](testing/MPICH_ABI_Tests.md)
