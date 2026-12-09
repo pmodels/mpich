@@ -161,6 +161,11 @@ static int token_copy(const char *token, char *str, int maxlen)
         /* quoted copy */
         token++;        /* move over the first quote */
         do {
+            if (*token == '\0') {
+                /* no closing quote */
+                *str = '\0';
+                return MPL_ERR_STR_FAIL;
+            }
             if (*token == MPL_STR_ESCAPE_CHAR) {
                 if (*(token + 1) == MPL_STR_QUOTE_CHAR)
                     token++;
