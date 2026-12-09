@@ -529,6 +529,21 @@ static int send_tmpvc_info(const sockconn_t * const sc)
     goto fn_exit;
 }
 
+/* Whether hdr can be the first packet on an accepted connection. Anything can
+   connect to the listener, e.g. a port scanner; an invalid header makes the
+   caller close the connection. */
+static bool is_valid_info_hdr(const MPIDI_nem_tcp_header_t * hdr)
+{
+    if (hdr->pkt_type == MPIDI_NEM_TCP_SOCKSM_PKT_ID_INFO) {
+        return hdr->datalen >= (intptr_t) sizeof(MPIDI_nem_tcp_idinfo_t) &&
+            hdr->datalen <= (intptr_t) sizeof(MPIDI_nem_tcp_idinfo_t) + MPIDI_MAX_KVS_VALUE_LEN;
+    } else if (hdr->pkt_type == MPIDI_NEM_TCP_SOCKSM_PKT_TMPVC_INFO) {
+        return hdr->datalen == (intptr_t) sizeof(MPIDI_nem_tcp_portinfo_t);
+    } else {
+        return false;
+    }
+}
+
 static int recv_id_or_tmpvc_info(sockconn_t * const sc, int *got_sc_eof)
 {
     int mpi_errno = MPI_SUCCESS;
@@ -562,9 +577,7 @@ static int recv_id_or_tmpvc_info(sockconn_t * const sc, int *got_sc_eof)
                          errno != EAGAIN, mpi_errno, MPI_ERR_OTHER, "**read", "**read %s",
                          MPIR_Strerror(errno, strerrbuf, MPIR_STRERROR_BUF_SIZE));
     MPIR_ERR_CHKANDJUMP(nread != hdr_len, mpi_errno, MPI_ERR_OTHER, "**read");  /* FIXME-Z1 */
-    MPIR_Assert(hdr.pkt_type == MPIDI_NEM_TCP_SOCKSM_PKT_ID_INFO ||
-                hdr.pkt_type == MPIDI_NEM_TCP_SOCKSM_PKT_TMPVC_INFO);
-    MPIR_Assert(hdr.datalen != 0);
+    MPIR_ERR_CHKINTERNAL(!is_valid_info_hdr(&hdr), mpi_errno, "invalid connection header");
 
     if (hdr.pkt_type == MPIDI_NEM_TCP_SOCKSM_PKT_ID_INFO) {
         iov[0].iov_base = (void *) &(sc->pg_rank);
@@ -581,6 +594,8 @@ static int recv_id_or_tmpvc_info(sockconn_t * const sc, int *got_sc_eof)
                              errno != EAGAIN, mpi_errno, MPI_ERR_OTHER, "**read", "**read %s",
                              MPIR_Strerror(errno, strerrbuf, MPIR_STRERROR_BUF_SIZE));
         MPIR_ERR_CHKANDJUMP(nread != hdr.datalen, mpi_errno, MPI_ERR_OTHER, "**read");  /* FIXME-Z1 */
+        MPIR_ERR_CHKINTERNAL(pg_id_len != 0 && pg_id[pg_id_len - 1] != '\0', mpi_errno,
+                             "invalid pg_id");
         if (pg_id_len == 0) {
             sc->is_same_pg = TRUE;
             mpi_errno = MPID_nem_tcp_get_vc_from_conninfo(MPIDI_Process.my_pg->id,
@@ -617,9 +632,21 @@ static int recv_id_or_tmpvc_info(sockconn_t * const sc, int *got_sc_eof)
     } else if (hdr.pkt_type == MPIDI_NEM_TCP_SOCKSM_PKT_TMPVC_INFO) {
         MPIDI_VC_t *vc;
         MPID_nem_tcp_vc_area *vc_tcp;
+        int port_name_tag;
 
         MPL_DBG_MSG_FMT(MPIDI_NEM_TCP_DBG_DET, VERBOSE,
                         (MPL_DBG_FDEST, "PKT_TMPVC_INFO: sc->fd=%d", sc->fd));
+        /* get the port's tag from the packet; read it before creating the VC,
+         * so that a failed read leaves no VC behind */
+        iov[0].iov_base = (void *) &port_name_tag;
+        iov[0].iov_len = sizeof(port_name_tag);
+
+        nread = MPL_large_readv(sc->fd, iov, iov_cnt);
+        MPIR_ERR_CHKANDJUMP1(nread == -1 &&
+                             errno != EAGAIN, mpi_errno, MPI_ERR_OTHER, "**read", "**read %s",
+                             MPIR_Strerror(errno, strerrbuf, MPIR_STRERROR_BUF_SIZE));
+        MPIR_ERR_CHKANDJUMP(nread != hdr.datalen, mpi_errno, MPI_ERR_OTHER, "**read");  /* FIXME-Z1 */
+
         /* create a new VC */
         MPIR_CHKPMEM_MALLOC(vc, sizeof(MPIDI_VC_t), MPL_MEM_ADDRESS);
         /* --BEGIN ERROR HANDLING-- */
@@ -644,15 +671,8 @@ static int recv_id_or_tmpvc_info(sockconn_t * const sc, int *got_sc_eof)
 
         ASSIGN_SC_TO_VC(vc_tcp, sc);
 
-        /* get the port's tag from the packet and stash it in the VC */
-        iov[0].iov_base = (void *) &(sc->vc->port_name_tag);
-        iov[0].iov_len = sizeof(sc->vc->port_name_tag);
-
-        nread = MPL_large_readv(sc->fd, iov, iov_cnt);
-        MPIR_ERR_CHKANDJUMP1(nread == -1 &&
-                             errno != EAGAIN, mpi_errno, MPI_ERR_OTHER, "**read", "**read %s",
-                             MPIR_Strerror(errno, strerrbuf, MPIR_STRERROR_BUF_SIZE));
-        MPIR_ERR_CHKANDJUMP(nread != hdr.datalen, mpi_errno, MPI_ERR_OTHER, "**read");  /* FIXME-Z1 */
+        /* stash the port's tag in the VC */
+        sc->vc->port_name_tag = port_name_tag;
         sc->is_same_pg = FALSE;
         sc->pg_id = NULL;
         sc->is_tmpvc = TRUE;
@@ -1848,7 +1868,8 @@ int MPID_nem_tcp_state_listening_handler(struct pollfd *const unused_1, sockconn
                              "after accept, l_sc=%p lstnfd=%d connfd=%d, errno=%d:%s ", l_sc,
                              l_sc->fd, connfd, errno,
                              MPIR_Strerror(errno, strerrbuf, MPIR_STRERROR_BUF_SIZE)));
-            if (errno == EINTR)
+            /* a connection reset before accept is not an error of the listener */
+            if (errno == EINTR || errno == ECONNABORTED || errno == EPROTO)
                 continue;
             else if (errno == EWOULDBLOCK || errno == EAGAIN)
                 break;  /*  no connection in the listen queue. get out of here.(N1) */
