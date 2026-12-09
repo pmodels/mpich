@@ -1,0 +1,1 @@
+   216cmd=spawn;ncmds=2;preputcount=1;ppkey0=PARENT_ROOT_PORT_NAME;ppval0=tag#0$;subcmd=./a.out;maxprocs=2;argc=2;argv0=-x;argv1=1;infokeycount=1;infokey0=wdir;infoval0=/tmp;subcmd=./b.out;maxprocs=1;argc=0;infokeycount=0;
