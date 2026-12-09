@@ -482,6 +482,12 @@ int MPIDI_CH3_Sockconn_handle_accept_event( void )
     mpi_errno = MPIDI_CH3I_Sock_accept(MPIDI_CH3I_listener_conn->sock,
 				  MPIDI_CH3I_sock_set, conn, &conn->sock);
     if (mpi_errno != MPI_SUCCESS) {
+        if (MPIR_ERR_GET_CLASS(mpi_errno) == MPIDI_CH3I_SOCK_ERR_NO_NEW_SOCK) {
+            /* the connection was gone before it could be accepted */
+            connection_destroy(conn);
+            mpi_errno = MPI_SUCCESS;
+            goto fn_exit;
+        }
 	MPIR_ERR_SETANDJUMP(mpi_errno,MPI_ERR_OTHER, "**ch3|sock|accept");
     }
     
