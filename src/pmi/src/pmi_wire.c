@@ -505,14 +505,19 @@ void PMIU_cmd_free(struct PMIU_cmd *pmicmd)
 
 static void transfer_pmi(struct PMIU_cmd *from, struct PMIU_cmd *to)
 {
-    PMIU_Assert(from->num_tokens < MAX_STATIC_PMI_ARGS);
     PMIU_cmd_init_zero(to);
     to->buf = from->buf;
     to->version = from->version;
     to->cmd = from->cmd;
     to->num_tokens = from->num_tokens;
-    for (int i = 0; i < to->num_tokens; i++) {
-        to->tokens[i] = from->tokens[i];
+    if (from->tokens != from->static_token_buf) {
+        /* too many tokens for the static array: hand over the heap array */
+        to->tokens = from->tokens;
+        from->tokens = from->static_token_buf;
+    } else {
+        for (int i = 0; i < to->num_tokens; i++) {
+            to->tokens[i] = from->tokens[i];
+        }
     }
 
     from->buf = NULL;
