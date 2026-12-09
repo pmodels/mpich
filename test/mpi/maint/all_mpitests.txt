@@ -403,6 +403,7 @@ rma/contention_putget
 rma/contig_displ
 rma/derived_acc_flush_local
 rma/fence_shm
+rma/fence_rndv
 rma/fetchandadd
 rma/fetchandadd_am
 rma/fetchandadd_tree

@@ -1340,6 +1340,7 @@
 /rma/contig_displ
 /rma/derived_acc_flush_local
 /rma/epochtest
+/rma/fence_rndv
 /rma/fence_shm
 /rma/fetchandadd
 /rma/fetchandadd_am
