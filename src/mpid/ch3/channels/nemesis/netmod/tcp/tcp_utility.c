@@ -40,7 +40,7 @@ int MPID_nem_tcp_get_vc_from_conninfo(char *pg_id, int pg_rank, struct MPIDI_VC 
 
     MPIR_ERR_CHKINTERNAL(pg == NULL, mpi_errno, "invalid PG");
     MPIR_ERR_CHKINTERNAL(pg_rank < 0 ||
-                         pg_rank > MPIDI_PG_Get_size(pg), mpi_errno, "invalid pg_rank");
+                         pg_rank >= MPIDI_PG_Get_size(pg), mpi_errno, "invalid pg_rank");
 
     MPIDI_PG_Get_vc_set_active(pg, pg_rank, vc);
 
