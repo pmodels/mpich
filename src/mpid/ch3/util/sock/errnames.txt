@@ -27,6 +27,4 @@
 **ch3|sock|scconnaccept:[ch3:sock] failed to handle connection accept packet
 **ch3|sock|badhost:[ch3:soc] invalid host description
 **ch3|sock|badhost %s %d %s:[ch3:sock] invalid host description, %s:%d (%s)
-**pglookup:unable to find the process group structure
-**pglookup %s:unable to find the process group structure with id <%s>
 **ch3|sock|handle_sock_event:an error occurred while handling an event returned by MPIDI_CH3I_Sock_Wait()
