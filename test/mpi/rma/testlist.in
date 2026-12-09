@@ -140,6 +140,8 @@ badrma 2
 acc_loc 4
 acc_ordering 2
 fence_shm 2
+fence_rndv 2 env=MPIR_CVAR_NOLOCAL=1 env=MPIR_CVAR_CH4_OFI_EAGER_THRESHOLD=16384 env=MPIR_CVAR_CH4_OFI_RNDV_PROTOCOL=read
+fence_rndv 2 env=MPIR_CVAR_NOLOCAL=1 env=MPIR_CVAR_CH4_OFI_EAGER_THRESHOLD=16384 env=MPIR_CVAR_CH4_OFI_RNDV_PROTOCOL=write
 win_shared_zerobyte 4
 win_shared_put_flush_get 4
 get_struct 2
