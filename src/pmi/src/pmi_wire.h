@@ -46,7 +46,7 @@ struct PMIU_cmd {
             PMIU_Assert(!PMIU_cmd_is_static(pmi)); \
             pmi->tokens = MPL_malloc(MAX_PMI_ARGS * sizeof(struct PMIU_token), MPL_MEM_OTHER); \
             PMIU_Assert(pmi->tokens); \
-            memcpy(pmi->tokens, pmi->static_token_buf, pmi->num_tokens * sizeof(struct PMIU_token)); \
+            memcpy(pmi->tokens, pmi->static_token_buf, sizeof(pmi->static_token_buf)); \
         } \
     } while (0)
 
