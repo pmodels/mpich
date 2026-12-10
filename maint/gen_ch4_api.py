@@ -44,7 +44,7 @@ def main():
     load_eager_api("src/mpid/ch4/shm/posix/eager/eager_api.txt")
     dump_posix_eager_h("src/mpid/ch4/shm/posix/eager/include/posix_eager.h")
     dump_posix_eager_impl_c("src/mpid/ch4/shm/posix/eager/src/posix_eager_impl.c")
-    for name in ["stub", "iqueue"]:
+    for name in ["stub", "iqueue", "flexlane"]:
         dump_eager_func_table_c("src/mpid/ch4/shm/posix/eager/%s/func_table.c" % name)
         dump_eager_noinline_h("src/mpid/ch4/shm/posix/eager/%s/%s_noinline.h" % (name, name))
     dump_eager_stub_noinline_c("src/mpid/ch4/shm/posix/eager/stub/stub_noinline.c")

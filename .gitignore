@@ -559,6 +559,8 @@ Makefile.am-stamp
 /src/mpid/ch4/shm/posix/eager/include/posix_eager.h
 /src/mpid/ch4/shm/posix/eager/iqueue/func_table.c
 /src/mpid/ch4/shm/posix/eager/iqueue/iqueue_noinline.h
+/src/mpid/ch4/shm/posix/eager/flexlane/func_table.c
+/src/mpid/ch4/shm/posix/eager/flexlane/flexlane_noinline.h
 /src/mpid/ch4/shm/posix/eager/src/posix_eager_impl.c
 /src/mpid/ch4/shm/posix/eager/stub/func_table.c
 /src/mpid/ch4/shm/posix/eager/stub/stub_inline.h
