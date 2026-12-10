@@ -14,6 +14,11 @@ MPL_STATIC_INLINE_PREFIX size_t MPIDI_POSIX_eager_payload_limit(void)
     return MPIR_CVAR_CH4_SHM_POSIX_IQUEUE_CELL_SIZE - sizeof(MPIDI_POSIX_eager_iqueue_cell_t);
 }
 
+MPL_STATIC_INLINE_PREFIX size_t MPIDI_POSIX_eager_eager_limit(void)
+{
+    return MPIDI_POSIX_eager_payload_limit();
+}
+
 MPL_STATIC_INLINE_PREFIX size_t MPIDI_POSIX_eager_buf_limit(void)
 {
     return MPIR_CVAR_CH4_SHM_POSIX_IQUEUE_CELL_SIZE;

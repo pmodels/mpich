@@ -133,7 +133,7 @@ MPL_STATIC_INLINE_PREFIX bool MPIDI_SHM_am_check_eager(MPI_Aint am_hdr_sz, MPI_A
                                                        MPI_Datatype datatype, MPIR_Request * sreq)
 {
     /* TODO: add checking for IPC transmission */
-    return (am_hdr_sz + data_sz) <= MPIDI_POSIX_am_eager_limit();
+    return (am_hdr_sz + data_sz) <= MPIDI_POSIX_am_eager_send_limit();
 }
 
 MPL_STATIC_INLINE_PREFIX bool MPIDI_SHM_am_can_do_tag(MPIR_Request * rreq)

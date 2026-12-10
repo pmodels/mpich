@@ -13,4 +13,5 @@ void recv_commit(MPIDI_POSIX_eager_recv_transaction_t * transaction);
 void recv_posted_hook(int grank);
 void recv_completed_hook(int grank);
 size_t payload_limit(void);
+size_t eager_limit(void);
 size_t buf_limit(void);
