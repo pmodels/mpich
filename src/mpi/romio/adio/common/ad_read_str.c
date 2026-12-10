@@ -20,6 +20,12 @@
                                                    "**iorsrc", 0);      \
                 return;                                                 \
             }                                                           \
+            MPI_Get_count_c(&status1, MPI_BYTE, &nread);                \
+            if (nread < readbuf_len) {                                  \
+                ADIO_Offset end = readbuf_off + nread;                  \
+                if (eof_off < 0 || end < eof_off)                       \
+                    eof_off = end;                                      \
+            }                                                           \
         }                                                               \
         while (req_len > readbuf_off + readbuf_len - req_off) {         \
             ADIOI_Assert((readbuf_off + readbuf_len - req_off) == (MPI_Aint) (readbuf_off + readbuf_len - req_off)); \
@@ -43,9 +49,19 @@
                                                    "**iorsrc", 0);      \
                 return;                                                 \
             }                                                           \
+            MPI_Get_count_c(&status1, MPI_BYTE, &nread);                \
+            if (nread < readbuf_len - partial_read) {                   \
+                ADIO_Offset end = readbuf_off + partial_read + nread;   \
+                if (eof_off < 0 || end < eof_off)                       \
+                    eof_off = end;                                      \
+            }                                                           \
         }                                                               \
         ADIOI_Assert(req_len == (size_t)req_len);                       \
         memcpy((char *)buf + userbuf_off, readbuf+req_off-readbuf_off, req_len); \
+        if (eof_off < 0)                                                \
+            bufsize_read += req_len;                                    \
+        else                                                            \
+            bufsize_read += MPL_MAX(0, MPL_MIN(req_len, eof_off - req_off));\
     }
 
 
@@ -70,6 +86,8 @@ void ADIOI_GEN_ReadStrided(ADIO_File fd, void *buf, MPI_Aint count,
     int buf_count, buftype_is_contig, filetype_is_contig;
     ADIO_Offset userbuf_off, req_len, sum;
     ADIO_Offset off, req_off, disp, end_offset = 0, readbuf_off, start_off;
+    ADIO_Offset eof_off = -1, bufsize_read = 0;
+    MPI_Count nread;
     char *readbuf, *tmp_buf, *value;
     int info_flag;
     MPI_Aint max_bufsize, readbuf_len;
@@ -140,6 +158,9 @@ void ADIOI_GEN_ReadStrided(ADIO_File fd, void *buf, MPI_Aint count,
                         ADIO_EXPLICIT_OFFSET, readbuf_off, &status1, error_code);
         if (*error_code != MPI_SUCCESS)
             return;
+        MPI_Get_count_c(&status1, MPI_BYTE, &nread);
+        if (nread < readbuf_len)
+            eof_off = readbuf_off + nread;
 
         for (j = 0; j < count; j++) {
             for (i = 0; i < flat_buf->count; i++) {
@@ -240,9 +261,7 @@ void ADIOI_GEN_ReadStrided(ADIO_File fd, void *buf, MPI_Aint count,
                 }
             }
             fd->fp_sys_posn = -1;       /* set it to null. */
-#ifdef HAVE_STATUS_SET_BYTES
-            MPIR_Status_set_bytes(status, datatype, bufsize);
-#endif
+            /* ADIO_ReadContig already set the actual number of bytes read. */
             return;
         }
 
@@ -395,9 +414,6 @@ void ADIOI_GEN_ReadStrided(ADIO_File fd, void *buf, MPI_Aint count,
     fd->fp_sys_posn = -1;       /* set it to null. */
 
 #ifdef HAVE_STATUS_SET_BYTES
-    MPIR_Status_set_bytes(status, datatype, bufsize);
-/* This is a temporary way of filling in status. The right way is to
-   keep track of how much data was actually read and placed in buf
-   by ADIOI_BUFFERED_READ. */
+    MPIR_Status_set_bytes(status, datatype, bufsize_read);
 #endif
 }
