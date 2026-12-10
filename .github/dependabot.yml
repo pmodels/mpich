@@ -1,5 +1,5 @@
-# Keep the pinned dependencies (GitHub actions, mpi4py CI requirements) up
-# to date
+# Keep the pinned dependencies (GitHub actions, mpi4py CI requirements,
+# ClusterFuzzLite base image) up to date
 version: 2
 updates:
   - package-ecosystem: "github-actions"
@@ -24,3 +24,9 @@ updates:
         patterns:
           - "*"
 
+  - package-ecosystem: "docker"
+    directory: "/.clusterfuzzlite"
+    schedule:
+      interval: "monthly"
+    commit-message:
+      prefix: "test/fuzz"
