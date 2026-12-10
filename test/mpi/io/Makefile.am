@@ -14,6 +14,7 @@ noinst_PROGRAMS = \
     rdwrord       \
     rdwrzero      \
     rd_end	  \
+    rd_end_noncontig \
     getextent     \
     setinfo       \
     setviewcur    \
