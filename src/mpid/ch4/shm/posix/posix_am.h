@@ -11,9 +11,17 @@
 #include "posix_eager.h"
 #include "mpidu_genq.h"
 
+/* largest message sent in one piece (SHORT); larger ones are pipelined */
 MPL_STATIC_INLINE_PREFIX MPI_Aint MPIDI_POSIX_am_eager_limit(void)
 {
     return MPIDI_POSIX_eager_payload_limit() - MAX_ALIGNMENT;
+}
+
+/* largest message sent eagerly (no rendezvous); above MPIDI_POSIX_am_eager_limit it is
+ * pipelined */
+MPL_STATIC_INLINE_PREFIX MPI_Aint MPIDI_POSIX_am_eager_send_limit(void)
+{
+    return MPIDI_POSIX_eager_eager_limit() - MAX_ALIGNMENT;
 }
 
 MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_do_am_send_hdr(int grank,
