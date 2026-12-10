@@ -1,4 +1,5 @@
-# Keep the pinned GitHub actions in .github/workflows up to date
+# Keep the pinned dependencies (GitHub actions, mpi4py CI requirements) up
+# to date
 version: 2
 updates:
   - package-ecosystem: "github-actions"
@@ -11,3 +12,15 @@ updates:
       github-actions:
         patterns:
           - "*"
+
+  - package-ecosystem: "pip"
+    directory: "/.github/mpi4py"
+    schedule:
+      interval: "monthly"
+    commit-message:
+      prefix: "github/ci"
+    groups:
+      mpi4py-requirements:
+        patterns:
+          - "*"
+

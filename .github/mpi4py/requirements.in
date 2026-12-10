@@ -1,0 +1,12 @@
+# Build and test dependencies of mpi4py for .github/workflows/ci-workflow.yml,
+# installed with --require-hashes. Regenerate requirements.txt with:
+#   pip-compile --generate-hashes --allow-unsafe .github/mpi4py/requirements.in
+# build backend (mpi4py pyproject.toml [build-system] and conf/builder.py)
+setuptools >= 77
+build
+cython >= 3.0.1
+# dependency group "test"
+cffi
+dill
+numpy
+pyyaml
