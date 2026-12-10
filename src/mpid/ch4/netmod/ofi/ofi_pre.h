@@ -246,6 +246,7 @@ typedef struct {
 
 typedef struct {
     MPIDI_OFI_RNDV_COMMON_FIELDS;
+    int num_nics;
     MPI_Aint sz_per_nic;
     union {
         struct {
@@ -258,11 +259,14 @@ typedef struct {
                 int copy_infly; /*  need_pack */
             } u;
             uint64_t remote_base;
+            uint64_t rkey0;     /* avoid malloc when num_nics == 1 */
             uint64_t *rkeys;
             MPI_Aint chunks_per_nic;
             MPI_Aint cur_chunk_index;
             int num_infly;
             bool all_issued;
+            int (*cmpl_cb) (void *context);     /* context will be cast to (MPIR_Request *) */
+            void *context;
         } recv;
     } u;
 } MPIDI_OFI_rndvread_t;
@@ -372,6 +376,13 @@ typedef struct {
     uintptr_t base;
 } MPIDI_OFI_win_targetinfo_t;
 
+/* Mirror buffer of a target window, see win_alloc_mirror in ofi_win.c. base is 0 when the
+ * target has no mirror. */
+typedef struct {
+    uint64_t mr_key;
+    uintptr_t base;
+} MPIDI_OFI_win_mirrorinfo_t;
+
 /* Queue for storing pending memory registration handles, to be cleared at epoch synch */
 typedef struct MPIDI_OFI_mr_queue_t {
     void *mr;
@@ -405,6 +416,10 @@ typedef struct {
         MPIDI_OFI_mr_queue_t *head;
         MPIDI_OFI_mr_queue_t *tail;
     } pending_mr_queue;
+    void *mirror_buf;           /* used in gpu fallback paths to avoid repeated host registration */
+    MPL_pointer_attr_t base_attr;
+    MPL_pointer_attr_t mirror_attr;
+    MPIDI_OFI_win_mirrorinfo_t *mirrors;        /* per target, NULL if no process has a mirror */
 
     MPL_gavl_tree_t *dwin_target_mrs;   /* MR key and address pairs registered to remote processes.
                                          * One AVL tree per process. */
