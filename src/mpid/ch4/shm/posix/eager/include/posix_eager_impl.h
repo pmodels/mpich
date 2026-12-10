@@ -50,6 +50,11 @@ MPL_STATIC_INLINE_PREFIX void MPIDI_POSIX_eager_recv_completed_hook(int grank)
     MPIDI_POSIX_eager_func->recv_completed_hook(grank);
 }
 
+MPL_STATIC_INLINE_PREFIX size_t MPIDI_POSIX_eager_eager_limit(void)
+{
+    return MPIDI_POSIX_eager_func->eager_limit();
+}
+
 MPL_STATIC_INLINE_PREFIX size_t MPIDI_POSIX_eager_payload_limit(void)
 {
     return MPIDI_POSIX_eager_func->payload_limit();
