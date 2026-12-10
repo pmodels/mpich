@@ -154,7 +154,7 @@ static int win_allgather(MPIR_Win * win, size_t length, uint32_t disp_unit, void
         MPL_malloc(sizeof(MPIDI_UCX_win_target_sync_t) * comm_ptr->local_size, MPL_MEM_RMA);
     MPIR_Assert(MPIDI_UCX_WIN(win).target_sync);
     for (rank = 0; rank < win->comm_ptr->local_size; rank++)
-        MPIDI_UCX_WIN(win).target_sync[rank].need_sync = MPIDI_UCX_WIN_SYNC_UNSET;
+        MPIDI_UCX_WIN(win).target_sync[rank].sync_state = MPIDI_UCX_WIN_ALL_CLEAR;
 
     if (all_reachable)
         MPIDI_WIN(win, winattr) |= MPIDI_WINATTR_NM_REACHABLE;

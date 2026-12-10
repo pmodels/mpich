@@ -12,10 +12,8 @@ MPL_STATIC_INLINE_PREFIX bool MPIDI_UCX_win_need_flush(MPIR_Win * win)
 {
     int rank;
     bool need_flush = false;
-    /* including cases where FLUSH_LOCAL or FLUSH is set */
     for (rank = 0; rank < win->comm_ptr->local_size; rank++)
-        need_flush |=
-            (MPIDI_UCX_WIN(win).target_sync[rank].need_sync >= MPIDI_UCX_WIN_SYNC_FLUSH_LOCAL);
+        need_flush |= (MPIDI_UCX_WIN(win).target_sync[rank].sync_state != MPIDI_UCX_WIN_ALL_CLEAR);
     return need_flush;
 }
 
@@ -25,7 +23,7 @@ MPL_STATIC_INLINE_PREFIX bool MPIDI_UCX_win_need_flush_local(MPIR_Win * win)
     bool need_flush_local = false;
     for (rank = 0; rank < win->comm_ptr->local_size; rank++)
         need_flush_local |=
-            (MPIDI_UCX_WIN(win).target_sync[rank].need_sync == MPIDI_UCX_WIN_SYNC_FLUSH_LOCAL);
+            (MPIDI_UCX_WIN(win).target_sync[rank].sync_state == MPIDI_UCX_WIN_ALL_PENDING);
     return need_flush_local;
 }
 
@@ -33,7 +31,7 @@ MPL_STATIC_INLINE_PREFIX void MPIDI_UCX_win_unset_sync(MPIR_Win * win)
 {
     int rank;
     for (rank = 0; rank < win->comm_ptr->local_size; rank++)
-        MPIDI_UCX_WIN(win).target_sync[rank].need_sync = MPIDI_UCX_WIN_SYNC_UNSET;
+        MPIDI_UCX_WIN(win).target_sync[rank].sync_state = MPIDI_UCX_WIN_ALL_CLEAR;
 }
 
 MPL_STATIC_INLINE_PREFIX int MPIDI_NM_mpi_win_start(MPIR_Group * group, int assert, MPIR_Win * win)
@@ -182,7 +180,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_rma_win_local_cmpl_hook(MPIR_Win * win)
         ucp_status = MPIDI_UCX_flush(vci);
         MPIDI_UCX_CHK_STATUS(ucp_status);
 
-        /* TODO: should set to FLUSH after replace with real local flush. */
+        /* TODO: should set to LOCAL_CLEAR after replace with real local flush. */
         MPIDI_UCX_win_unset_sync(win);
     }
 
@@ -199,8 +197,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_rma_target_cmpl_hook(int rank, MPIR_Win * 
     MPIR_FUNC_ENTER;
 
     if (MPIDI_UCX_is_reachable_target(rank, win, MPIDI_WIN(win, winattr)) &&
-        /* including cases where FLUSH_LOCAL or FLUSH is set */
-        MPIDI_UCX_WIN(win).target_sync[rank].need_sync >= MPIDI_UCX_WIN_SYNC_FLUSH_LOCAL) {
+        MPIDI_UCX_WIN(win).target_sync[rank].sync_state != MPIDI_UCX_WIN_ALL_CLEAR) {
 
         ucs_status_t ucp_status;
         int vci = MPIDI_WIN(win, am_vci);
@@ -209,7 +206,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_rma_target_cmpl_hook(int rank, MPIR_Win * 
         /* only flush the endpoint */
         ucp_status = ucp_ep_flush(ep);
         MPIDI_UCX_CHK_STATUS(ucp_status);
-        MPIDI_UCX_WIN(win).target_sync[rank].need_sync = MPIDI_UCX_WIN_SYNC_UNSET;
+        MPIDI_UCX_WIN(win).target_sync[rank].sync_state = MPIDI_UCX_WIN_ALL_CLEAR;
     }
 
   fn_exit:
@@ -225,7 +222,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_rma_target_local_cmpl_hook(int rank, MPIR_
     MPIR_FUNC_ENTER;
 
     if (MPIDI_UCX_is_reachable_target(rank, win, MPIDI_WIN(win, winattr)) &&
-        MPIDI_UCX_WIN(win).target_sync[rank].need_sync == MPIDI_UCX_WIN_SYNC_FLUSH_LOCAL) {
+        MPIDI_UCX_WIN(win).target_sync[rank].sync_state == MPIDI_UCX_WIN_ALL_PENDING) {
         ucs_status_t ucp_status;
 
         int vci = MPIDI_WIN(win, am_vci);
@@ -236,8 +233,8 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_rma_target_local_cmpl_hook(int rank, MPIR_
         ucp_status = ucp_ep_flush(ep);
         MPIDI_UCX_CHK_STATUS(ucp_status);
 
-        /* TODO: should set to FLUSH after replace with real local flush. */
-        MPIDI_UCX_WIN(win).target_sync[rank].need_sync = MPIDI_UCX_WIN_SYNC_UNSET;
+        /* TODO: should set to LOCAL_CLEAR after replace with real local flush. */
+        MPIDI_UCX_WIN(win).target_sync[rank].sync_state = MPIDI_UCX_WIN_ALL_CLEAR;
     }
 
   fn_exit:

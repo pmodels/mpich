@@ -92,14 +92,16 @@ typedef struct MPIDI_UCX_win_info {
     uint32_t disp;
 } MPIDI_UCX_win_info_t;
 
+/* Completion state of the RMA ops issued to a target since the last flush,
+ * ordered by how much is outstanding */
 typedef enum {
-    MPIDI_UCX_WIN_SYNC_UNSET = 0,
-    MPIDI_UCX_WIN_SYNC_FLUSH_LOCAL = 1, /* need both local and remote flush */
-    MPIDI_UCX_WIN_SYNC_FLUSH = 2        /* need only remote flush */
-} MPIDI_UCX_win_sync_flag_t;
+    MPIDI_UCX_WIN_ALL_CLEAR = 0,        /* nothing outstanding */
+    MPIDI_UCX_WIN_LOCAL_CLEAR = 1,      /* locally complete, remote completion pending */
+    MPIDI_UCX_WIN_ALL_PENDING = 2       /* local and remote completion pending */
+} MPIDI_UCX_win_sync_state_t;
 
 typedef struct MPIDI_UCX_win_target_sync {
-    MPIDI_UCX_win_sync_flag_t need_sync;        /* flag for op completion */
+    MPIDI_UCX_win_sync_state_t sync_state;
 } MPIDI_UCX_win_target_sync_t;
 
 typedef struct {
