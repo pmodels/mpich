@@ -19,12 +19,20 @@ MPL_STATIC_INLINE_PREFIX MPI_Aint MPIDI_POSIX_am_eager_limit(void)
 MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_do_am_send_hdr(int grank,
                                                         MPIDI_POSIX_am_header_t * msg_hdr,
                                                         const void *am_hdr, bool issue_deferred,
-                                                        int src_vci, int dst_vci);
+                                                        int src_vci, int dst_vci, int eager_flags);
 MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_do_am_isend(int rank, MPIDI_POSIX_am_header_t * msg_hdr,
                                                      const void *am_hdr, MPI_Aint am_hdr_sz,
                                                      const void *data, MPI_Aint count,
                                                      MPI_Datatype datatype, MPIR_Request * sreq,
-                                                     bool issue_deferred, int src_vci, int dst_vci);
+                                                     bool issue_deferred, int src_vci, int dst_vci,
+                                                     int eager_flags);
+
+/* map the ch4 am_flags (MPIDI_AM_FLAG_xxx) to eager transport flags */
+MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_am_eager_flags(int am_flags)
+{
+    return (am_flags & MPIDI_AM_FLAG_EXPECT_REPLY) ? MPIDI_POSIX_EAGER_FLAG_EXPECT_REPLY :
+        MPIDI_POSIX_EAGER_FLAG_NONE;
+}
 
 /* Enqueue a request header onto the postponed message queue. This is a helper function and most
  * likely shouldn't be used outside of this file. */
@@ -32,7 +40,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_am_enqueue_request(const void *am_hdr, 
                                                             const int grank,
                                                             MPIDI_POSIX_am_header_t * msg_hdr_p,
                                                             MPIR_Request * sreq, int src_vci,
-                                                            int dst_vci)
+                                                            int dst_vci, int eager_flags)
 {
     MPIDI_POSIX_am_request_header_t *curr_sreq_hdr = MPIDI_POSIX_AMREQUEST(sreq, req_hdr);
     int mpi_errno = MPI_SUCCESS;
@@ -63,6 +71,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_am_enqueue_request(const void *am_hdr, 
     curr_sreq_hdr->request = sreq;
     curr_sreq_hdr->src_vci = src_vci;
     curr_sreq_hdr->dst_vci = dst_vci;
+    curr_sreq_hdr->eager_flags = eager_flags;
 
     DL_APPEND(MPIDI_POSIX_global.per_vci[src_vci].postponed_queue, curr_sreq_hdr);
 
@@ -73,15 +82,12 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_am_enqueue_request(const void *am_hdr, 
     goto fn_exit;
 }
 
-MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_am_isend(int rank,
-                                                  MPIR_Comm * comm,
-                                                  int handler_id,
-                                                  const void *am_hdr,
-                                                  MPI_Aint am_hdr_sz,
-                                                  const void *data,
-                                                  MPI_Aint count,
-                                                  MPI_Datatype datatype,
-                                                  int src_vci, int dst_vci, MPIR_Request * sreq)
+MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_am_isend_impl(int rank, MPIR_Comm * comm, int handler_id,
+                                                       const void *am_hdr, MPI_Aint am_hdr_sz,
+                                                       const void *data, MPI_Aint count,
+                                                       MPI_Datatype datatype, int src_vci,
+                                                       int dst_vci, MPIR_Request * sreq,
+                                                       int eager_flags)
 {
     int mpi_errno = MPI_SUCCESS;
     MPIDI_POSIX_am_header_t msg_hdr;
@@ -95,10 +101,32 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_am_isend(int rank,
     MPIR_Assert(src_vci < MPIDI_POSIX_global.num_vcis);
     MPIR_Assert(dst_vci < MPIDI_POSIX_global.num_vcis);
     mpi_errno = MPIDI_POSIX_do_am_isend(grank, &msg_hdr, am_hdr, am_hdr_sz, data, count,
-                                        datatype, sreq, false, src_vci, dst_vci);
+                                        datatype, sreq, false, src_vci, dst_vci, eager_flags);
 
     MPIR_FUNC_EXIT;
     return mpi_errno;
+}
+
+MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_am_isend(int rank, MPIR_Comm * comm, int handler_id,
+                                                  const void *am_hdr, MPI_Aint am_hdr_sz,
+                                                  const void *data, MPI_Aint count,
+                                                  MPI_Datatype datatype,
+                                                  int src_vci, int dst_vci, MPIR_Request * sreq)
+{
+    return MPIDI_POSIX_am_isend_impl(rank, comm, handler_id, am_hdr, am_hdr_sz, data, count,
+                                     datatype, src_vci, dst_vci, sreq, MPIDI_POSIX_EAGER_FLAG_NONE);
+}
+
+MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_am_isend_with_flags(int rank, MPIR_Comm * comm,
+                                                             int handler_id, const void *am_hdr,
+                                                             MPI_Aint am_hdr_sz, const void *data,
+                                                             MPI_Aint count, MPI_Datatype datatype,
+                                                             int src_vci, int dst_vci,
+                                                             MPIR_Request * sreq, int am_flags)
+{
+    return MPIDI_POSIX_am_isend_impl(rank, comm, handler_id, am_hdr, am_hdr_sz, data, count,
+                                     datatype, src_vci, dst_vci, sreq,
+                                     MPIDI_POSIX_am_eager_flags(am_flags));
 }
 
 MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_am_isend_reply(MPIR_Comm * comm, int src_rank,
@@ -115,8 +143,9 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_am_isend_reply(MPIR_Comm * comm, int sr
 
     MPIR_FUNC_ENTER;
 
-    mpi_errno = MPIDI_POSIX_am_isend(src_rank, comm, handler_id, am_hdr, am_hdr_sz,
-                                     data, count, datatype, src_vci, dst_vci, sreq);
+    mpi_errno = MPIDI_POSIX_am_isend_impl(src_rank, comm, handler_id, am_hdr, am_hdr_sz,
+                                          data, count, datatype, src_vci, dst_vci, sreq,
+                                          MPIDI_POSIX_EAGER_FLAG_REPLY);
 
     MPIR_FUNC_EXIT;
 
@@ -143,7 +172,8 @@ MPL_STATIC_INLINE_PREFIX MPI_Aint MPIDI_POSIX_am_eager_buf_limit(void)
 MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_am_enqueue_req_hdr(const void *am_hdr, MPI_Aint am_hdr_sz,
                                                             const int grank,
                                                             MPIDI_POSIX_am_header_t * msg_hdr,
-                                                            int src_vci, int dst_vci)
+                                                            int src_vci, int dst_vci,
+                                                            int eager_flags)
 {
     MPIDI_POSIX_am_request_header_t *curr_sreq_hdr = NULL;
     int mpi_errno = MPI_SUCCESS;
@@ -159,6 +189,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_am_enqueue_req_hdr(const void *am_hdr, 
     curr_sreq_hdr->dst_grank = grank;
     curr_sreq_hdr->src_vci = src_vci;
     curr_sreq_hdr->dst_vci = dst_vci;
+    curr_sreq_hdr->eager_flags = eager_flags;
 
     /* Header hasn't been sent so we should copy it from stack */
     curr_sreq_hdr->msg_hdr = &curr_sreq_hdr->msg_hdr_buf;
@@ -174,9 +205,10 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_am_enqueue_req_hdr(const void *am_hdr, 
     goto fn_exit;
 }
 
-MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_am_send_hdr(int rank, MPIR_Comm * comm, int handler_id,
-                                                     const void *am_hdr, MPI_Aint am_hdr_sz,
-                                                     int src_vci, int dst_vci)
+MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_am_send_hdr_impl(int rank, MPIR_Comm * comm,
+                                                          int handler_id, const void *am_hdr,
+                                                          MPI_Aint am_hdr_sz, int src_vci,
+                                                          int dst_vci, int eager_flags)
 {
     int mpi_errno = MPI_SUCCESS;
     MPIDI_POSIX_am_header_t msg_hdr;
@@ -190,16 +222,34 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_am_send_hdr(int rank, MPIR_Comm * comm,
 
     MPIR_Assert(src_vci < MPIDI_POSIX_global.num_vcis);
     MPIR_Assert(dst_vci < MPIDI_POSIX_global.num_vcis);
-    mpi_errno = MPIDI_POSIX_do_am_send_hdr(grank, &msg_hdr, am_hdr, false, src_vci, dst_vci);
+    mpi_errno = MPIDI_POSIX_do_am_send_hdr(grank, &msg_hdr, am_hdr, false, src_vci, dst_vci,
+                                           eager_flags);
 
     MPIR_FUNC_EXIT;
     return mpi_errno;
 }
 
+MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_am_send_hdr(int rank, MPIR_Comm * comm, int handler_id,
+                                                     const void *am_hdr, MPI_Aint am_hdr_sz,
+                                                     int src_vci, int dst_vci)
+{
+    return MPIDI_POSIX_am_send_hdr_impl(rank, comm, handler_id, am_hdr, am_hdr_sz, src_vci,
+                                        dst_vci, MPIDI_POSIX_EAGER_FLAG_NONE);
+}
+
+MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_am_send_hdr_with_flags(int rank, MPIR_Comm * comm,
+                                                                int handler_id, const void *am_hdr,
+                                                                MPI_Aint am_hdr_sz, int src_vci,
+                                                                int dst_vci, int am_flags)
+{
+    return MPIDI_POSIX_am_send_hdr_impl(rank, comm, handler_id, am_hdr, am_hdr_sz, src_vci,
+                                        dst_vci, MPIDI_POSIX_am_eager_flags(am_flags));
+}
+
 MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_do_am_send_hdr(int grank,
                                                         MPIDI_POSIX_am_header_t * msg_hdr,
                                                         const void *am_hdr, bool issue_deferred,
-                                                        int src_vci, int dst_vci)
+                                                        int src_vci, int dst_vci, int eager_flags)
 {
     int mpi_errno = MPI_SUCCESS;
     int rc = MPIDI_POSIX_OK;
@@ -213,7 +263,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_do_am_send_hdr(int grank,
     MPIR_Assert(msg_hdr);
 
     rc = MPIDI_POSIX_eager_send(grank, msg_hdr, am_hdr, msg_hdr->am_hdr_sz, NULL, 0,
-                                MPI_DATATYPE_NULL, 0, src_vci, dst_vci, NULL);
+                                MPI_DATATYPE_NULL, 0, src_vci, dst_vci, NULL, eager_flags);
 
     if (rc == MPIDI_POSIX_NOK) {
         if (!issue_deferred) {
@@ -236,7 +286,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_do_am_send_hdr(int grank,
     return mpi_errno;
   fn_deferred:
     mpi_errno = MPIDI_POSIX_am_enqueue_req_hdr(am_hdr, msg_hdr->am_hdr_sz, grank, msg_hdr,
-                                               src_vci, dst_vci);
+                                               src_vci, dst_vci, eager_flags);
     goto fn_exit;
 }
 
@@ -249,8 +299,8 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_am_send_hdr_reply(MPIR_Comm * comm, int
 
     MPIR_FUNC_ENTER;
 
-    mpi_errno = MPIDI_POSIX_am_send_hdr(src_rank, comm, handler_id, am_hdr, am_hdr_sz,
-                                        src_vci, dst_vci);
+    mpi_errno = MPIDI_POSIX_am_send_hdr_impl(src_rank, comm, handler_id, am_hdr, am_hdr_sz,
+                                             src_vci, dst_vci, MPIDI_POSIX_EAGER_FLAG_REPLY);
 
     MPIR_FUNC_EXIT;
 
@@ -265,7 +315,8 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_do_am_isend(int grank,
                                                      const void *data,
                                                      MPI_Aint count,
                                                      MPI_Datatype datatype, MPIR_Request * sreq,
-                                                     bool issue_deferred, int src_vci, int dst_vci)
+                                                     bool issue_deferred, int src_vci, int dst_vci,
+                                                     int eager_flags)
 {
     int mpi_errno = MPI_SUCCESS;
 
@@ -303,12 +354,13 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_do_am_isend(int grank,
     offset = MPIDIG_am_send_async_get_offset(sreq);
 
     int rc;
+    /* eager_flags describe the message, so they go with its first segment only */
     if (offset) {
         rc = MPIDI_POSIX_eager_send(grank, NULL, NULL, 0, data, count, datatype, offset,
-                                    src_vci, dst_vci, &sent_size);
+                                    src_vci, dst_vci, &sent_size, MPIDI_POSIX_EAGER_FLAG_NONE);
     } else {
         rc = MPIDI_POSIX_eager_send(grank, msg_hdr, am_hdr, am_hdr_sz, data, count, datatype,
-                                    offset, src_vci, dst_vci, &sent_size);
+                                    offset, src_vci, dst_vci, &sent_size, eager_flags);
     }
 
     if (rc == MPIDI_POSIX_NOK) {
@@ -356,7 +408,8 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_do_am_isend(int grank,
                     (MPL_DBG_FDEST, "deferred posix_am_isend req handle=0x%x", sreq->handle));
 
     mpi_errno =
-        MPIDI_POSIX_am_enqueue_request(am_hdr, am_hdr_sz, grank, msg_hdr_p, sreq, src_vci, dst_vci);
+        MPIDI_POSIX_am_enqueue_request(am_hdr, am_hdr_sz, grank, msg_hdr_p, sreq, src_vci, dst_vci,
+                                       eager_flags);
     MPIDI_POSIX_AMREQUEST_HDR(sreq, buf) = data;
     MPIDI_POSIX_AMREQUEST_HDR(sreq, datatype) = datatype;
     MPIDI_POSIX_AMREQUEST_HDR(sreq, count) = count;

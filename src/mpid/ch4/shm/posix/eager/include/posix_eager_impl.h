@@ -13,10 +13,11 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_eager_send(int grank, MPIDI_POSIX_am_he
                                                     const void *am_hdr, MPI_Aint am_hdr_sz,
                                                     const void *buf, MPI_Aint count,
                                                     MPI_Datatype datatype, MPI_Aint offset,
-                                                    int src_vci, int dst_vci, MPI_Aint * bytes_sent)
+                                                    int src_vci, int dst_vci, MPI_Aint * bytes_sent,
+                                                    int flags)
 {
     return MPIDI_POSIX_eager_func->send(grank, msg_hdr, am_hdr, am_hdr_sz, buf, count, datatype,
-                                        offset, src_vci, dst_vci, bytes_sent);
+                                        offset, src_vci, dst_vci, bytes_sent, flags);
 }
 
 MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_eager_recv_begin(int vci,
