@@ -67,7 +67,8 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_mpi_isend(const void *buf, MPI_Aint cou
             int grank = MPIDIU_get_grank(rank, comm);
             MPI_Aint bytes_sent;
             int rc = MPIDI_POSIX_eager_send(grank, &msg_hdr, &am_hdr, sizeof(am_hdr),
-                                            buf, count, datatype, 0, vci_src, vci_dst, &bytes_sent);
+                                            buf, count, datatype, 0, vci_src, vci_dst, &bytes_sent,
+                                            MPIDI_POSIX_EAGER_FLAG_NONE);
             if (rc == MPIDI_POSIX_OK) {
                 done = true;
                 *request = MPIR_Request_create_complete(MPIR_REQUEST_KIND__SEND);

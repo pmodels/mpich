@@ -41,6 +41,26 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_SHM_am_isend(int rank, MPIR_Comm * comm, int 
     return ret;
 }
 
+MPL_STATIC_INLINE_PREFIX int MPIDI_SHM_am_send_hdr_with_flags(int rank, MPIR_Comm * comm,
+                                                              int handler_id, const void *am_hdr,
+                                                              MPI_Aint am_hdr_sz, int src_vci,
+                                                              int dst_vci, int am_flags)
+{
+    return MPIDI_POSIX_am_send_hdr_with_flags(rank, comm, handler_id, am_hdr, am_hdr_sz,
+                                              src_vci, dst_vci, am_flags);
+}
+
+MPL_STATIC_INLINE_PREFIX int MPIDI_SHM_am_isend_with_flags(int rank, MPIR_Comm * comm,
+                                                           int handler_id, const void *am_hdr,
+                                                           MPI_Aint am_hdr_sz, const void *data,
+                                                           MPI_Aint count, MPI_Datatype datatype,
+                                                           int src_vci, int dst_vci,
+                                                           MPIR_Request * sreq, int am_flags)
+{
+    return MPIDI_POSIX_am_isend_with_flags(rank, comm, handler_id, am_hdr, am_hdr_sz, data,
+                                           count, datatype, src_vci, dst_vci, sreq, am_flags);
+}
+
 MPL_STATIC_INLINE_PREFIX int MPIDI_SHM_am_send_hdr_reply(MPIR_Comm * comm,
                                                          int src_rank, int handler_id,
                                                          const void *am_hdr, MPI_Aint am_hdr_sz,
