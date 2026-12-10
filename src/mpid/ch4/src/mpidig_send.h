@@ -95,8 +95,12 @@ MPL_STATIC_INLINE_PREFIX int MPIDIG_isend_impl(const void *buf, MPI_Aint count,
     MPI_Aint am_hdr_sz = (MPI_Aint) sizeof(am_hdr);
     if (MPIDIG_check_eager(is_local, am_hdr_sz, data_sz, buf, count, datatype, sreq)) {
         /* EAGER send */
-        CH4_CALL(am_isend(rank, comm, MPIDIG_SEND, &am_hdr, am_hdr_sz, buf, count, datatype,
-                          src_vci, dst_vci, sreq), is_local, mpi_errno);
+        /* a synchronous send gets an MPIDIG_SSEND_ACK reply */
+        int am_flags = (am_hdr.flags & MPIDIG_AM_SEND_FLAGS_SYNC) ?
+            MPIDI_AM_FLAG_EXPECT_REPLY : MPIDI_AM_FLAG_NONE;
+        CH4_CALL(am_isend_with_flags(rank, comm, MPIDIG_SEND, &am_hdr, am_hdr_sz, buf, count,
+                                     datatype, src_vci, dst_vci, sreq, am_flags),
+                 is_local, mpi_errno);
     } else {
         /* RNDV send */
 #ifndef MPIDI_CH4_DIRECT_NETMOD
@@ -109,8 +113,9 @@ MPL_STATIC_INLINE_PREFIX int MPIDIG_isend_impl(const void *buf, MPI_Aint count,
         MPIR_Datatype_add_ref_if_not_builtin(datatype);
         MPIDIG_AM_SEND_SET_RNDV(am_hdr.flags, MPIDIG_RNDV_GENERIC);
 
-        CH4_CALL(am_send_hdr(rank, comm, MPIDIG_SEND, &am_hdr, am_hdr_sz, src_vci, dst_vci),
-                 is_local, mpi_errno);
+        /* RTS: the target answers with MPIDIG_SEND_CTS */
+        CH4_CALL(am_send_hdr_with_flags(rank, comm, MPIDIG_SEND, &am_hdr, am_hdr_sz, src_vci,
+                                        dst_vci, MPIDI_AM_FLAG_EXPECT_REPLY), is_local, mpi_errno);
     }
     MPIR_ERR_CHECK(mpi_errno);
 
