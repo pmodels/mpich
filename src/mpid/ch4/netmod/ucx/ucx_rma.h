@@ -47,12 +47,12 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_UCX_contig_put(const void *origin_addr,
         ucs_status_t status;
         status = ucp_put_nbi(ep, origin_addr, size, base + offset, win_info->rkey);
         if (status == UCS_INPROGRESS)
-            MPIDI_UCX_WIN(win).target_sync[target_rank].need_sync = MPIDI_UCX_WIN_SYNC_FLUSH_LOCAL;
+            MPIDI_UCX_WIN(win).target_sync[target_rank].sync_state = MPIDI_UCX_WIN_ALL_PENDING;
         else if (status == UCS_OK)
             /* UCX 1.4 spec: completed immediately if returns UCS_OK.
              * FIXME: is it local completion or remote ? Now we assume local,
              * so we need flush to ensure remote completion.*/
-            MPIDI_UCX_WIN(win).target_sync[target_rank].need_sync = MPIDI_UCX_WIN_SYNC_FLUSH;
+            MPIDI_UCX_WIN(win).target_sync[target_rank].sync_state = MPIDI_UCX_WIN_LOCAL_CLEAR;
         else
             MPIDI_UCX_CHK_STATUS(status);
         goto fn_exit;
@@ -64,7 +64,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_UCX_contig_put(const void *origin_addr,
         /* UCX 1.4 spec: completed immediately if returns UCS_OK.
          * FIXME: is it local completion or remote ? Now we assume local,
          * so we need flush to ensure remote completion.*/
-        MPIDI_UCX_WIN(win).target_sync[target_rank].need_sync = MPIDI_UCX_WIN_SYNC_FLUSH;
+        MPIDI_UCX_WIN(win).target_sync[target_rank].sync_state = MPIDI_UCX_WIN_LOCAL_CLEAR;
     } else {
         MPIDI_UCX_CHK_REQUEST(ucp_request);
 
@@ -76,7 +76,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_UCX_contig_put(const void *origin_addr,
         ucp_request->req = req;
         *reqptr = req;
 
-        MPIDI_UCX_WIN(win).target_sync[target_rank].need_sync = MPIDI_UCX_WIN_SYNC_FLUSH_LOCAL;
+        MPIDI_UCX_WIN(win).target_sync[target_rank].sync_state = MPIDI_UCX_WIN_ALL_PENDING;
     }
 
   fn_exit:
@@ -118,7 +118,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_UCX_noncontig_put(const void *origin_addr,
     MPIDI_UCX_CHK_STATUS(status);
 
     /* Only need remote flush */
-    MPIDI_UCX_WIN(win).target_sync[target_rank].need_sync = MPIDI_UCX_WIN_SYNC_FLUSH;
+    MPIDI_UCX_WIN(win).target_sync[target_rank].sync_state = MPIDI_UCX_WIN_LOCAL_CLEAR;
 
   fn_exit:
     MPL_free(buffer);
@@ -152,7 +152,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_UCX_contig_get(void *origin_addr,
 
         /* UCX 1.4 spec: ucp_get_nbi always returns immediately and does not
          * guarantee completion */
-        MPIDI_UCX_WIN(win).target_sync[target_rank].need_sync = MPIDI_UCX_WIN_SYNC_FLUSH_LOCAL;
+        MPIDI_UCX_WIN(win).target_sync[target_rank].sync_state = MPIDI_UCX_WIN_ALL_PENDING;
         goto fn_exit;
     }
     /* Get with request */
@@ -169,7 +169,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_UCX_contig_get(void *origin_addr,
         ucp_request->req = req;
         *reqptr = req;
 
-        MPIDI_UCX_WIN(win).target_sync[target_rank].need_sync = MPIDI_UCX_WIN_SYNC_FLUSH_LOCAL;
+        MPIDI_UCX_WIN(win).target_sync[target_rank].sync_state = MPIDI_UCX_WIN_ALL_PENDING;
     }
     /* otherwise completed immediately */
 
