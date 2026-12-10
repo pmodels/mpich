@@ -26,8 +26,9 @@ static int validate_set(MPIR_Csel_node_s * node, int tree_idx, unsigned set_mask
  * splits only on conditions that are the same on every rank */
 static int validate_local_set(MPIR_Csel_node_s * node, int tree_idx, unsigned local_bits);
 static bool is_local_node(MPIR_Csel_node_s * node);
-/* a restriction set's mask and variants have only restrictions that its collective defines, and
- * a _coll and a _local restriction exclude each other */
+/* a restriction set's or parameter tree's mask and variants have only restrictions that its
+ * collective defines, and a _coll and a _local restriction exclude each other. A parameter tree has
+ * no _local restriction, which would give the ranks different parameters. */
 static int validate_set_name(int tree_idx, int coll_type);
 
 /* Check a loaded tuning file, walking the restriction sets and the subtrees they call. */
@@ -59,6 +60,14 @@ int MPII_Csel_validate(void)
                                                         coll_type, seen);
                 MPIR_ERR_CHECK(mpi_errno);
             }
+        }
+    }
+
+    /* Also the names of the parameter trees that no leaf uses. */
+    for (int i = 0; i < n; i++) {
+        if (MPII_Csel_tree_algo_id(i) >= 0) {
+            mpi_errno = validate_set_name(i, -1);
+            MPIR_ERR_CHECK(mpi_errno);
         }
     }
 
@@ -111,7 +120,7 @@ static int validate_set_name(int tree_idx, int coll_type)
         SET_ERROR(tree_idx, "has a mask bit that is not a restriction");
     }
     for (int k = 0; k < MPIR_CSEL_NUM_RESTRICTIONS; k++) {
-        if ((bits & (1u << k)) && !condition_is_defined(k, coll_type, &cond_name)) {
+        if (coll_type >= 0 && (bits & (1u << k)) && !condition_is_defined(k, coll_type, &cond_name)) {
             /* unused when MPIR_ERR_SETANDJUMP3 drops its message arguments */
             MPL_UNUSED const char *name = MPII_Csel_tree_name(tree_idx);
             MPIR_ERR_SETANDJUMP3(mpi_errno, MPI_ERR_OTHER, "**colljsoncond",
@@ -124,6 +133,10 @@ static int validate_set_name(int tree_idx, int coll_type)
     }
     if (mask & variant_mask) {
         SET_ERROR(tree_idx, "has a restriction both in its mask and as its variant");
+    }
+    if (MPII_Csel_tree_algo_id(tree_idx) >= 0 && (bits & MPIR_CSEL_LOCAL_RESTRICTIONS)) {
+        SET_ERROR(tree_idx, "is a parameter tree with a _local restriction, which can differ "
+                  "between ranks");
     }
 
   fn_fail:
