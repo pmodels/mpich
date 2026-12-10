@@ -245,8 +245,9 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_IPCI_send_lmt(const void *buf, MPI_Aint count
     am_hdr->flags = MPIDIG_AM_SEND_FLAGS_NONE;
     MPIDIG_AM_SEND_SET_RNDV(am_hdr->flags, MPIDIG_RNDV_IPC);
 
-    CH4_CALL(am_send_hdr(rank, comm, MPIDIG_SEND, hdr, hdr_sz, vci_src, vci_dst),
-             1 /* is_local */ , mpi_errno);
+    /* IPC RTS: the target answers with MPIDI_IPC_ACK (or MPIDIG_SEND_CTS) */
+    CH4_CALL(am_send_hdr_with_flags(rank, comm, MPIDIG_SEND, hdr, hdr_sz, vci_src, vci_dst,
+                                    MPIDI_AM_FLAG_EXPECT_REPLY), 1 /* is_local */ , mpi_errno);
     MPIR_ERR_CHECK(mpi_errno);
     MPIR_REQUEST_SET_INFO(sreq, "MPIDI_IPCI_send_lmt: rank=%d, tag=%d, data_sz=%ld\n", rank, tag,
                           data_sz);
@@ -303,8 +304,9 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_IPCI_send_rndv(const void *buf, MPI_Aint coun
     hdr.flags = MPIDIG_AM_SEND_FLAGS_NONE;
     MPIDIG_AM_SEND_SET_RNDV(hdr.flags, MPIDIG_RNDV_GENERIC_IPC);
 
-    CH4_CALL(am_send_hdr(rank, comm, MPIDIG_SEND, &hdr, sizeof(hdr), vci_src, vci_dst),
-             1 /* is_local */ , mpi_errno);
+    /* RTS: the target answers with MPIDIG_SEND_CTS */
+    CH4_CALL(am_send_hdr_with_flags(rank, comm, MPIDIG_SEND, &hdr, sizeof(hdr), vci_src, vci_dst,
+                                    MPIDI_AM_FLAG_EXPECT_REPLY), 1 /* is_local */ , mpi_errno);
     MPIR_ERR_CHECK(mpi_errno);
     MPIR_REQUEST_SET_INFO(sreq, "MPIDI_IPCI_send_rndv: rank=%d, tag=%d, data_sz=%ld\n", rank, tag,
                           data_sz);
