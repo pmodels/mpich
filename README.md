@@ -7,6 +7,9 @@ MPICH is widely adopted by multiple vendor partners including Intel, Hewlett Pac
 This README file should contain enough information to get you started with MPICH. More extensive installation and user guides can be found in the doc/installguide/install.pdf and doc/userguide/user.pdf files respectively in the release tarball, or in doc/developer in the source code.
 
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/10611/badge)](https://www.bestpractices.dev/projects/10611)
+[![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/pmodels/mpich/badge)](https://scorecard.dev/viewer/?uri=github.com/pmodels/mpich)
+[![Release](https://img.shields.io/github/v/release/pmodels/mpich)](https://github.com/pmodels/mpich/releases)
+[![Packaging status](https://repology.org/badge/tiny-repos/mpich.svg)](https://repology.org/project/mpich/versions)
 
 ## Table of Contents
 
