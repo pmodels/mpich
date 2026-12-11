@@ -362,6 +362,8 @@ MPI-IO (MPI_File) APIs are implemented as Romio library. Romio is implemented
 entirely on top of other MPI functions and doesn't use MPICH internals. This
 is similar in a way as how we implement the Fortran bindings.
 
+* [ROMIO collective I/O and aggregation](design/ROMIO_Collective_IO.md)
+
 ## MPI_T
 
 MPI Tools information interface provides orthogonal system for controlling and

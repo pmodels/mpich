@@ -80,6 +80,9 @@
     - [Implementation](RMA_Implementation.md)
     - [Old RMA Design](RMA_Design.md)
 
+- ROMIO
+    - [Collective I/O and Aggregation](ROMIO_Collective_IO.md)
+
 - Sockets
     - [Establishing Socket Connections](Establishing_Socket_Connections.md)
     - [Socket Connection Protocol](Sock_conn_protocol.md)
