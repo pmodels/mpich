@@ -239,11 +239,14 @@ int MPID_Close_port(const char *port_name)
     int mpi_errno;
     MPIR_FUNC_ENTER;
 
-    int tag;
+    /* get_tag_from_port leaves the tag unset for an empty port name */
+    int tag = -1;
     mpi_errno = get_tag_from_port(port_name, &tag);
     MPIR_ERR_CHECK(mpi_errno);
 
-    free_port_name_tag(tag);
+    if (tag >= 0) {
+        free_port_name_tag(tag);
+    }
 
   fn_exit:
     MPIR_FUNC_EXIT;
