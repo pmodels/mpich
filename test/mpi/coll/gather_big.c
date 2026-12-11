@@ -27,6 +27,13 @@ int main(int argc, char *argv[])
     long *recvbuf = NULL;
 
     MTest_Init(&argc, &argv);
+
+    /* the root's receive buffer (size * COUNT longs) does not fit in a 32-bit address space */
+    if (sizeof(void *) < 8) {
+        MTest_Finalize(0);
+        return 0;
+    }
+
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Comm_size(MPI_COMM_WORLD, &size);
 
