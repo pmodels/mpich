@@ -14,9 +14,9 @@
 #include <stdint.h>
 #include <string.h>
 
-int MPIDU_genq_shmem_pool_size(int cell_size, int cells_per_free_queue,
-                               int num_proc, int num_free_queue);
-int MPIDU_genq_shmem_pool_create(void *slab, int slab_size,
+MPI_Aint MPIDU_genq_shmem_pool_size(int cell_size, int cells_per_free_queue,
+                                    int num_proc, int num_free_queue);
+int MPIDU_genq_shmem_pool_create(void *slab, MPI_Aint slab_size,
                                  int cell_size, int cells_per_free_queue,
                                  int num_proc, int rank, int num_free_queue,
                                  int *queue_types, MPIDU_genq_shmem_pool_t * pool);

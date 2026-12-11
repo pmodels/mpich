@@ -225,7 +225,7 @@ static HYD_status check_pmi_cmd(char **buf, int *buflen_out, int *pmi_version, i
     int pmi_errno;
     pmi_errno = PMIU_check_full_cmd(sptr, pmi_storage_len, &full_command, &buflen,
                                     pmi_version, &cmd_id);
-    assert(!pmi_errno);
+    HYDU_ERR_CHKANDJUMP(status, pmi_errno, HYD_INTERNAL_ERROR, "invalid PMI command\n");
 
     if (full_command) {
         /* We have a full command */
@@ -253,6 +253,9 @@ static HYD_status check_pmi_cmd(char **buf, int *buflen_out, int *pmi_version, i
   fn_exit:
     HYDU_FUNC_EXIT();
     return status;
+
+  fn_fail:
+    goto fn_exit;
 }
 
 static HYD_status pmi_cb(int fd, HYD_event_t events, void *userp)
@@ -364,6 +367,15 @@ static HYD_status pmi_cb(int fd, HYD_event_t events, void *userp)
             /* read more to get a full command. */
             goto read_cmd;
 
+        if (!PMIU_wire_get_cmd(buf, buflen, pmi_version)) {
+            /* e.g. the rest of a PMI-1 command whose value contains a newline;
+             * drop it along with anything else buffered */
+            HYDU_error_printf("dropping malformed PMI command: %s\n", buf);
+            sptr = pmi_storage;
+            pmi_storage_len = 0;
+            break;
+        }
+
         /* We were able to read the PMI command correctly. If we were able
          * to identify what PMI FD this is, activate it. If we were not
          * able to identify the PMI FD, we will activate it when we get
@@ -403,6 +415,7 @@ static HYD_status handle_pmi_response(struct pmip_pg *pg, int buflen, int pmi_ve
     buf[buflen] = 0;
 
     char *cmd = PMIU_wire_get_cmd(buf, buflen, pmi_version);
+    HYDU_ASSERT(cmd, status);
     int cmd_id = PMIU_msg_cmd_to_id(cmd);
 
     HYD_status(*handler) (struct pmip_pg * pg, struct PMIU_cmd * pmi) = NULL;

@@ -216,9 +216,9 @@ int MPIDI_POSIX_comm_bootstrap(MPIR_Comm * comm)
         mpi_errno = MPIDI_POSIX_init_vci(0);
         MPIR_ERR_CHECK(mpi_errno);
 
-        int eager_shm_size = MPIDI_POSIX_eager_shm_size(MPIR_Process.local_size);
+        MPI_Aint eager_shm_size = MPIDI_POSIX_eager_shm_size(MPIR_Process.local_size);
         int head_shm_size = calc_head_shm_size(MPIR_Process.local_size);
-        int slab_size = head_shm_size + eager_shm_size;
+        MPI_Aint slab_size = head_shm_size + eager_shm_size;
         MPIDI_POSIX_global.shm_slab_size = slab_size;
 
 #ifdef MPL_HAVE_INITSHM
@@ -227,8 +227,6 @@ int MPIDI_POSIX_comm_bootstrap(MPIR_Comm * comm)
         int node_id = MPIR_Process.node_map[MPIR_Process.rank];
         snprintf(MPIDI_POSIX_global.shm_name, sizeof(MPIDI_POSIX_global.shm_name),
                  "/mpich_shm_%x_%d", world_id, node_id);
-        snprintf(MPIDI_POSIX_global.shm_vci_name, sizeof(MPIDI_POSIX_global.shm_vci_name),
-                 "/mpich_vci_%x_%d", world_id, node_id);
 
         bool is_root;
         slab = MPL_initshm_open(MPIDI_POSIX_global.shm_name, slab_size, &is_root);
@@ -238,7 +236,6 @@ int MPIDI_POSIX_comm_bootstrap(MPIR_Comm * comm)
             memset(slab, 0, sizeof(MPIDI_POSIX_shm_t));
             MPL_atomic_relaxed_store_uint64(&slab->shm_limit_counter, 0);
             MPL_atomic_store_int(&slab->num_shared, 1);
-            MPL_atomic_store_int(&slab->num_shared_vci, 0);
             MPL_atomic_store_int(&slab->shm_ready, MPIDI_POSIX_READY_FLAG);
         } else {
             while (MPL_atomic_load_int(&slab->shm_ready) != MPIDI_POSIX_READY_FLAG) {
@@ -309,13 +306,13 @@ int MPIDI_POSIX_mpi_finalize_hook(void)
         }
         utarray_free(shm_mutex_free_list);
 
+        if (MPIDI_POSIX_global.shm_vci_slab) {
+            mpi_errno = MPIDU_shm_free(MPIDI_POSIX_global.shm_vci_slab);
+            MPIR_ERR_CHECK(mpi_errno);
+            MPIDI_POSIX_global.shm_vci_slab = NULL;
+        }
 #ifdef MPL_HAVE_INITSHM
         MPIDI_POSIX_shm_t *slab = MPIDI_POSIX_global.shm_slab;
-        if (MPIDI_POSIX_global.shm_vci_slab) {
-            int in_use = MPL_atomic_fetch_sub_int(&slab->num_shared_vci, 1) - 1;
-            MPL_initshm_free(MPIDI_POSIX_global.shm_vci_name, MPIDI_POSIX_global.shm_vci_slab,
-                             MPIDI_POSIX_global.shm_vci_slab_size, !in_use);
-        }
         {
             int in_use = MPL_atomic_fetch_sub_int(&slab->num_shared, 1) - 1;
             MPL_initshm_free(MPIDI_POSIX_global.shm_name, MPIDI_POSIX_global.shm_slab,
@@ -325,12 +322,6 @@ int MPIDI_POSIX_mpi_finalize_hook(void)
         mpi_errno = MPIDU_Init_shm_free(MPIDI_POSIX_global.shm_slab);
         MPIR_ERR_CHECK(mpi_errno);
         MPIDI_POSIX_global.shm_slab = NULL;
-
-        if (MPIDI_POSIX_global.shm_vci_slab) {
-            mpi_errno = MPIDU_Init_shm_free(MPIDI_POSIX_global.shm_vci_slab);
-            MPIR_ERR_CHECK(mpi_errno);
-            MPIDI_POSIX_global.shm_vci_slab = NULL;
-        }
 
         if (init_shm_initialized) {
             mpi_errno = MPIDU_Init_shm_finalize();

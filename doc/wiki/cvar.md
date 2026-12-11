@@ -2113,7 +2113,7 @@ Used in functions: `MPIDI_OFI_do_put`, `MPIDI_OFI_do_get`, `MPIDI_UCX_recv`, `do
 
 Sets the minimum send message size, in bytes, for selecting the CMA-based single-copy protocol for intranode communication. It is used only when MPICH is built with the CMA shared-memory submodule and `MPIR_CVAR_CH4_CMA_ENABLE` is enabled; datatypes whose contiguous-block count exceeds the CMA iovec limit are not selected for CMA. When active, this CVAR sets the point-to-point size threshold for eligible CMA-based IPC transfers.
 
-* 8192 - default, select CMA-based single-copy IPC transfers for eligible messages of at least 8192 bytes.
+* 16384 - default, select CMA-based single-copy IPC transfers for eligible messages of at least 16384 bytes.
 * integer - select CMA-based single-copy IPC transfers for eligible messages whose size is greater than or equal to the specified byte threshold.
 
 Used in functions: `MPIDI_CMA_get_ipc_attr`
@@ -2175,7 +2175,7 @@ Used in functions: `MPIDI_IPCI_is_repeat_addr`
 
 Sets the minimum send message size, in bytes, for selecting the XPMEM-based single-copy protocol for intranode communication. It is used only when MPICH is built with the XPMEM shared-memory submodule and `MPIR_CVAR_CH4_XPMEM_ENABLE` is enabled; selection also requires the message size not to exceed `MPIR_CVAR_CH4_IPC_XPMEM_P2P_UPPER_THRESHOLD` when that upper threshold is active, and requires repeated-address detection for the buffer. When active, this CVAR sets the point-to-point size threshold for eligible XPMEM-based IPC transfers.
 
-* 65536 - default, select XPMEM-based single-copy IPC transfers for eligible messages of at least 65536 bytes.
+* 8192 - default, select XPMEM-based single-copy IPC transfers for eligible messages of at least 8192 bytes.
 * integer - select XPMEM-based single-copy IPC transfers for eligible messages whose size is greater than or equal to the specified byte threshold.
 
 Used in functions: `MPIDI_XPMEM_get_ipc_attr`
@@ -3123,14 +3123,14 @@ Used in functions: `win_init`
 
 ### MPIR_CVAR_INTERFACE_HOSTNAME
 
-Specifies the hostname or IP address advertised for this process when the CH3 nemesis TCP netmod or the CH3 sock channel builds its business card, so other processes use that address when connecting to it. In nemesis TCP it is used only when `MPIR_CVAR_NEMESIS_TCP_NETWORK_IFACE` is not set; setting both is an error. If this CVAR is not set, nemesis TCP falls back to the PMI hostname, then a per-rank interface hostname environment variable, and then local processor/interface lookup; the sock channel skips the PMI hostname step. When active, this CVAR sets the advertised host description and socket address used for TCP connections to this process.
+Specifies the hostname or IP address advertised for this process when the CH3 nemesis TCP netmod or the CH3 sock channel builds its business card, so other processes use that address when connecting to it. In nemesis TCP it is used only when `MPIR_CVAR_NEMESIS_TCP_NETWORK_IFACE` is not set; setting both is an error. If this CVAR is not set, nemesis TCP falls back to the PMI hostname, then a per-rank interface hostname environment variable, and then local processor/interface lookup; the sock channel skips the PMI hostname step. When active, this CVAR sets the advertised host description and socket address used for TCP connections to this process. In CH4 OFI with the sockets or tcp provider, it is passed to `fi_getinfo` as the source node with `FI_SOURCE`, so the provider binds to that address instead of its first non-loopback interface (for example, `127.0.0.1` keeps a single-node run on the loopback interface); other providers ignore it.
 
 * NULL - default, do not set an advertised hostname or IP address through this CVAR.
 * string - hostname or IP address to advertise for connections to this process.
 
 Alternate name: MPIR_CVAR_CH3_INTERFACE_HOSTNAME
 
-Used in functions: `GetSockInterfaceAddr`, `MPID_nem_tcp_get_business_card`, `MPIDU_CH3U_GetSockInterfaceAddr`, `MPIDI_CH3I_Sock_get_host_description`
+Used in functions: `GetSockInterfaceAddr`, `MPID_nem_tcp_get_business_card`, `MPIDU_CH3U_GetSockInterfaceAddr`, `MPIDI_CH3I_Sock_get_host_description`, `get_src_node`
 
 ### MPIR_CVAR_NEMESIS_ENABLE_CKPOINT
 
@@ -3550,7 +3550,7 @@ Used in functions: `MPID_nem_lmt_RndvSend`, `pkt_CTS_handler`, `MPIR_Request_is_
 
 Controls whether MPICH initializes GPU support, enables GPU pointer detection and GPU-aware helper paths, reports supported GPU memory kinds, initializes Yaksa with GPU support, enables CH4 IPC GPU setup when the GPU SHM module is built, and requests OFI HMEM capability when OFI HMEM is enabled. During initialization, MPICH may set this CVAR to disabled if no GPU devices are found. Compile-time GPU support and per-thread GPU disable state can also prevent GPU helper paths from being used.
 
-* 0 - Disables MPICH GPU support and treats buffers as host memory for internal GPU queries.
+* 0 - Disables MPICH GPU support and treats buffers as host memory for internal GPU queries. Memory allocated by a GPU runtime, including host memory such as Level Zero host USM (`zeMemAllocHost`, `sycl::malloc_host`), is then unsupported as an MPI buffer: it can fail in the intranode single-copy paths (CMA, XPMEM) and in the netmod.
 * 1 - default, enables MPICH GPU support when GPU support is available and devices are present.
 
 Used in functions: `MPII_init_gpu`, `MPII_finalize_gpu`, `MPIR_get_supported_memory_kinds`, `init_gpu_kinds`, `MPIDI_IPC_comm_bootstrap`, `MPID_Init`, `MPIDI_OFI_init_hints`, `MPIR_Typerep_init`, `MPIR_GPU_query_support_impl`, `MPIDI_GPU_init_local`

@@ -227,9 +227,10 @@ int MPIDI_UCX_get_local_upids(MPIR_Comm * comm, int **local_upid_size, char **lo
 #endif
     MPIR_CHKPMEM_DECL();
     MPIR_CHKPMEM_MALLOC((*local_upid_size), comm->local_size * sizeof(int), MPL_MEM_ADDRESS);
-    MPIR_CHKPMEM_MALLOC((*local_upids), comm->local_size * MPID_MAX_BC_SIZE, MPL_MEM_BUFFER);
+    MPIR_CHKPMEM_MALLOC((*local_upids), (MPI_Aint) comm->local_size * MPID_MAX_BC_SIZE,
+                        MPL_MEM_BUFFER);
 
-    int offset = 0;
+    MPI_Aint offset = 0;
     for (int i = 0; i < comm->local_size; i++) {
         MPIDI_upid_hash *t = MPIDIU_comm_rank_to_av(comm, i)->hash;
         (*local_upid_size)[i] = t->upid_len;

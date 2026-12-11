@@ -74,7 +74,8 @@ int MPIDI_POSIX_nb_release_gather_comm_init(MPIR_Comm * comm_ptr,
          * by a release flag for each rank */
         /* Calculate the amount of memory that would be allocated for flags */
         if (initialize_ibcast_buf) {
-            ibcast_flags_shm_size = MPIDI_POSIX_RELEASE_GATHER_FLAG_SPACE_PER_RANK * num_ranks *
+            ibcast_flags_shm_size = ((MPI_Aint) num_ranks) *
+                MPIDI_POSIX_RELEASE_GATHER_FLAG_SPACE_PER_RANK *
                 MPIR_CVAR_BCAST_INTRANODE_NUM_CELLS;
             /* Reset flags_shm_size so that the data buffers are aligned to the system pages */
             ibcast_flags_num_pages = (int) (ibcast_flags_shm_size / pg_sz);
@@ -83,7 +84,8 @@ int MPIDI_POSIX_nb_release_gather_comm_init(MPIR_Comm * comm_ptr,
             }
             ibcast_flags_shm_size = ibcast_flags_num_pages * pg_sz;
         } else if (initialize_ireduce_buf) {
-            ireduce_flags_shm_size = MPIDI_POSIX_RELEASE_GATHER_FLAG_SPACE_PER_RANK * num_ranks *
+            ireduce_flags_shm_size = ((MPI_Aint) num_ranks) *
+                MPIDI_POSIX_RELEASE_GATHER_FLAG_SPACE_PER_RANK *
                 MPIR_CVAR_REDUCE_INTRANODE_NUM_CELLS;
             /* Reset flags_shm_size so that the data buffers are aligned to the system pages */
             ireduce_flags_num_pages = (int) (ireduce_flags_shm_size / pg_sz);
@@ -100,7 +102,8 @@ int MPIDI_POSIX_nb_release_gather_comm_init(MPIR_Comm * comm_ptr,
             memory_to_be_allocated += MPIR_CVAR_BCAST_INTRANODE_BUFFER_TOTAL_SIZE;
         }
         if (initialize_ireduce_buf) {
-            memory_to_be_allocated += (num_ranks * MPIR_CVAR_REDUCE_INTRANODE_BUFFER_TOTAL_SIZE);
+            memory_to_be_allocated += ((MPI_Aint) num_ranks *
+                                       MPIR_CVAR_REDUCE_INTRANODE_BUFFER_TOTAL_SIZE);
         }
 
         if (rank == 0) {
@@ -111,7 +114,7 @@ int MPIDI_POSIX_nb_release_gather_comm_init(MPIR_Comm * comm_ptr,
 
             /* Check if it is allowed to create more shm on this node */
             if ((tmp_shm_counter + memory_to_be_allocated) >
-                (MPIR_CVAR_COLL_SHM_LIMIT_PER_NODE * 1024)) {
+                ((MPI_Aint) MPIR_CVAR_COLL_SHM_LIMIT_PER_NODE * 1024)) {
                 /* cannot create more shm, fallback to MPIR level algorithms, and broadcast the
                  * decision to other ranks */
                 fallback = 1;
@@ -245,7 +248,8 @@ int MPIDI_POSIX_nb_release_gather_comm_init(MPIR_Comm * comm_ptr,
         }
         /* Allocate the shared memory for ireduce buffer */
         mpi_errno =
-            MPIDU_shm_alloc(comm_ptr, num_ranks * MPIR_CVAR_REDUCE_INTRANODE_BUFFER_TOTAL_SIZE,
+            MPIDU_shm_alloc(comm_ptr,
+                            (MPI_Aint) num_ranks * MPIR_CVAR_REDUCE_INTRANODE_BUFFER_TOTAL_SIZE,
                             (void **) &(NB_RELEASE_GATHER_FIELD(comm_ptr, reduce_buf_addr)));
         MPIR_ERR_CHECK(mpi_errno);
 
@@ -256,7 +260,7 @@ int MPIDI_POSIX_nb_release_gather_comm_init(MPIR_Comm * comm_ptr,
             int child_rank =
                 *(int *) utarray_eltptr(NB_RELEASE_GATHER_FIELD(comm_ptr, reduce_tree).children, i);
             NB_RELEASE_GATHER_FIELD(comm_ptr, child_reduce_buf_addr[i]) =
-                addr + (child_rank * MPIR_CVAR_REDUCE_INTRANODE_BUFFER_TOTAL_SIZE);
+                addr + ((MPI_Aint) child_rank * MPIR_CVAR_REDUCE_INTRANODE_BUFFER_TOTAL_SIZE);
         }
     }
 

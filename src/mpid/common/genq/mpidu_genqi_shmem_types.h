@@ -50,10 +50,10 @@ typedef struct MPIDU_genqi_shmem_pool {
     int cell_size;
     int cell_alloc_size;
     int cells_per_free_queue;
-    int queue_cells_alloc_size;
+    MPI_Aint queue_cells_alloc_size;
     int num_proc;
     int num_free_queue;
-    int slab_size;
+    MPI_Aint slab_size;
     int rank;
 
     void *slab;

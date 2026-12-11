@@ -378,6 +378,13 @@ static int MPIDI_CH3I_Progress_handle_sock_event(MPIDI_CH3I_Sock_event_t * event
 
                 /* --BEGIN ERROR HANDLING-- */
                 if (event->error != MPI_SUCCESS) {
+                    if (conn->state == CONN_STATE_OPEN_LRECV_PKT ||
+                        conn->state == CONN_STATE_OPEN_LRECV_DATA) {
+                        /* accepted, not yet tied to a peer */
+                        mpi_errno = MPIDI_CH3_Sockconn_reject(conn);
+                        MPIR_ERR_CHECK(mpi_errno);
+                        break;
+                    }
                     /* FIXME: the following should be handled by the close
                      * protocol */
                     if (MPIR_ERR_GET_CLASS(event->error) != MPIDI_CH3I_SOCK_ERR_CONN_CLOSED) {
