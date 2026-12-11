@@ -222,7 +222,8 @@ static bool cvar_forces_release_gather(int coll_type)
 void MPIDI_POSIX_release_gather_prepare(MPIR_Csel_coll_sig_s * coll_sig)
 {
     MPIDI_POSIX_release_gather_opcode_t opcode;
-    if (!MPIDI_POSIX_release_gather_eligible(coll_sig, &opcode)) {
+    bool is_comm_const;
+    if (!MPIDI_POSIX_release_gather_eligible(coll_sig, &opcode, &is_comm_const)) {
         return;
     }
 
@@ -523,9 +524,18 @@ int MPIDI_POSIX_mpi_release_gather_comm_init(MPIR_Comm * comm_ptr,
   fn_exit:
     MPIR_FUNC_EXIT;
     if (mpi_errno != MPI_SUCCESS) {
-        MPIDI_POSIX_mpi_release_gather_comm_free(comm_ptr);
-        RELEASE_GATHER_FIELD(comm_ptr, is_initialized) = 0;
-        /* TODO: set a flag so next time we skip the try */
+        /* Clean up. If initialize_flags, free everything since nothing was set before. Otherwise,
+         * only free the buffer that is set in this call (a failed bcast buffer leaves nothing to
+         * free). */
+        if (initialize_flags) {
+            MPIDI_POSIX_mpi_release_gather_comm_free(comm_ptr);
+            RELEASE_GATHER_FIELD(comm_ptr, is_initialized) = 0;
+        } else if (initialize_reduce_buf) {
+            MPL_free(RELEASE_GATHER_FIELD(comm_ptr, child_reduce_buf_addr));
+            MPL_free(RELEASE_GATHER_FIELD(comm_ptr, child_reduce_buf_addr_large));
+            RELEASE_GATHER_FIELD(comm_ptr, child_reduce_buf_addr) = NULL;
+            RELEASE_GATHER_FIELD(comm_ptr, child_reduce_buf_addr_large) = NULL;
+        }
     }
     return mpi_errno;
   fn_fail:

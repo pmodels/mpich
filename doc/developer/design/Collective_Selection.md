@@ -31,7 +31,7 @@ it reaches a container, then calls that container's function.
 | Algorithm ID | `MPII_Csel_container_type_e` | One ID per algorithm in the catalog, with a name table `MPIR_Coll_algo_names`. Generated. |
 | Container | `MPII_Csel_container_s` | The selected algorithm: its `id` and a union of per-algorithm extra parameters (tree kval, chunk size, ...). |
 | Algorithm function | `MPIR_Coll_algo_fn`: `int (*)(coll_sig, cnt)` | Uniform entry point. A generated `<algo>_cnt` wrapper per algorithm unpacks the `coll_sig` and calls the real function (an algorithm with the `inner` key receives the `coll_sig`). All wrappers are in `MPIR_Coll_algo_table[id]`. |
-| Condition | `bool f(coll_sig)`, or `int f(coll_sig)` with a threshold | Named predicates such as `pof2`, `inplace`, `comm_size(thresh)`. Used both as JSON branch keys and as algorithm restrictions. |
+| Condition | `bool f(coll_sig, &is_comm_const)`, or `int f(coll_sig)` with a threshold | Named predicates such as `pof2`, `inplace`, `comm_size(thresh)`. Used both as JSON branch keys and as algorithm restrictions. |
 | Tree node | `MPIR_Csel_node_s` (`src/mpi/coll/include/coll_csel.h`) | A `type` (collective, any, a condition, call, or container), `negate` and `thresh` for conditions, and `success`/`failure` pointers. |
 | General algorithm | `MPIR_Coll_nb` | An algorithm that works for any `coll_type`; selectable like any other. |
 
@@ -54,11 +54,11 @@ It has four kinds of top-level section:
 restrictions:
     0  - inplace:           MPIR_Csel_sendbuf_inplace
     1  - pof2:              MPIR_Csel_comm_size_is_pof2
+    9  - MPIDI_CH4_release_gather: MPIDI_POSIX_check_release_gather #if defined(MPIDI_CH4_SHM_POSIX)
 
 conditions:
     comm_size(thresh):      MPIR_Csel_comm_size
     msg_size(thresh):       MPIR_Csel_msg_size
-    MPIDI_CH4_release_gather: MPIDI_POSIX_check_release_gather #if defined(MPIDI_CH4_SHM_POSIX)
 
 general:
     MPIR_Coll_nb
@@ -79,10 +79,20 @@ bcast-intra:
 
 - **Restrictions and conditions** form one condition table, restrictions
   first. `index - name: func` under `restrictions:` is a predicate,
-  `bool func(coll_sig)`, usable both as an algorithm restriction and in JSON.
+  `bool func(coll_sig, bool *is_comm_const)`, usable both as an algorithm
+  restriction and in JSON.
   The index is its position in the table (gen_coll checks it) and its bit in
   the masks tuning tools use, e.g. in tuning-file subtree names, so existing
-  indices must not change and new restrictions go at the end.
+  indices must not change and new restrictions go at the end. The checker
+  also sets `*is_comm_const`: whether the value is fixed for the
+  communicator, the same on every later call of the collective on it (pof2,
+  hierarchical) or not (inplace, the op, the GPU flags). `release_gather`
+  is fixed where the communicator cannot use it, and for bcast and barrier
+  once its shared memory is set up, after warm-up; a reduction also depends on
+  the datatype and the op. The compiled selection (below) decides the fixed
+  ones once per communicator and checks the others on every call. Whether a
+  value is fixed may depend only on the communicator and the collective, not
+  on the call's arguments.
   `name(thresh): func` under `conditions:` is a query, `int func(coll_sig)`,
   and the condition is true when the value is at most the threshold; it is
   for JSON only. `msg_size` is the message size in bytes, the same on every
@@ -164,7 +174,7 @@ fails, the next sibling is tried. A leaf is an `algorithm=` key.
 | `comm_size(8)` | Canonical threshold form: `comm_size <= 8`. |
 | `comm_size<8`, `<=`, `>`, `>=` | Aliases: `cond<t` is `cond(t-1)`, `cond>t` is `!cond(t)`, `cond>=t` is `!cond(t-1)`. A leading `!` is an error with these; write `!comm_size(8)` or flip the comparison. |
 | `any` | Always true. Every object except an `algorithm=` leaf must have `any` as its last key, so a search never runs past the last case. |
-| `algorithm=MPIR_Barrier_intra_k_dissemination` | Leaf. Its object holds the algorithm's extra parameters, e.g. `{"k": 2}`; see below. |
+| `algorithm=MPIR_Barrier_intra_k_dissemination` | Leaf. Its object holds the algorithm's extra parameters, e.g. `{"k": 2}`, or is `{}` to take them from the algorithm's parameter tree; see below. |
 | `"call=my-bcast"` | A string value in place of an object: continue the search in that named subtree, which must have a free name (see "Names" below). |
 | `"dispatch(200)"` | A string value in place of an object, in a restriction set or a subtree it calls: select the restriction set of the call again, leaving out the restrictions in the mask (nonzero, lowercase hex). See "Restriction sets and the dispatch" below. |
 | `"error"` | A string value in place of an object: end the search without an algorithm, e.g. `"any": "error"` after a list that should cover every case. The collective returns an error. |
@@ -210,10 +220,11 @@ The file is a dictionary of named subtrees:
 | `main` | Not used: `name=main` cannot be defined. |
 | `<coll>-<intra\|inter>-<mask>` | Reserved: a restriction set, e.g. `bcast-intra-0` or `bcast-intra-210`. |
 | `<coll>-<intra\|inter>-<mask>-<xxx>` | Reserved: a variant of that set, tuned under the restriction `xxx_coll`, e.g. `bcast-intra-0-gpu` for `gpu_coll`. |
+| `params-<algorithm>-<mask>[-<xxx>]` | Reserved: a parameter tree of the algorithm, e.g. `params-MPIR_Allreduce_intra_recexch-0`; see "Parameter trees" below. |
 | anything else | A free name: the user's own subtree, reached only by an explicit `call=`. |
 
-A restriction set is reached only through the dispatch: a `call=` that names
-one is an error.
+A restriction set is reached only through the dispatch, and a parameter tree
+only from a leaf of its algorithm: a `call=` that names one is an error.
 
 `<coll>-<intra|inter>` is a collective type name as in `collective=`. The
 mask holds restriction indices, bit k being the restriction with index k in
@@ -241,7 +252,7 @@ select `release_gather` (restriction 9, `MPIDI_CH4_release_gather`),
 hold can fail or hang (e.g. `release_gather` before its shared memory exists).
 The tree can still test any condition, restrictions included.
 
-The dispatch evaluates, in one call to `MPIR_Csel_restriction_mask`, the
+The dispatch evaluates, in one call to `MPIR_Csel_eval_restrictions`, the
 restrictions in the masks of the sets of the call's collective, and continues
 in the set with the most restrictions among those whose masks hold.
 `dispatch(<mask>)` repeats it with the restrictions in the mask left out of what holds, and
@@ -298,8 +309,9 @@ that the set's mask does not have. Each step leaves
 out more, so a chain of them ends.
 
 An algorithm leaf lists every non-constant parameter in its `extra_params`
-as `"name": value`, and nothing else. The value's type follows the type of the
-parameter's CVAR in `cvar_params`:
+as `"name": value`, and nothing else, or is `{}` to take all of them from the
+algorithm's parameter tree (next section). The value's type follows the type
+of the parameter's CVAR in `cvar_params`:
 
 | CVAR type | JSON value | Example |
 |---|---|---|
@@ -330,6 +342,55 @@ only the JSON subset the tree needs:
   malformed threshold, an object that doesn't end with `any`, or a bad
   algorithm parameter stops `MPI_Init` with the line and column of the error.
 
+### Parameter trees
+
+Tuning `k` or `chunk_size` by `comm_size`, `ppn` and `msg_size` inside the
+selection tree means crossing the tree with the parameter choices. Instead, a
+leaf can be `{}` and the choice of the parameters can be a tree of its own:
+
+```json
+{
+    "name=allreduce-intra-4": {
+        "msg_size(2048)":  { "algorithm=MPIR_Allreduce_intra_recursive_doubling": {} },
+        "msg_size(65536)": { "algorithm=MPIR_Allreduce_intra_recexch": {} },
+        "any":             { "algorithm=MPIR_Allreduce_intra_ring": {} }
+    },
+    "name=params-MPIR_Allreduce_intra_recexch-0": {
+        "comm_size(16)": { "k": 2, "single_phase_recv": 0 },
+        "any": {
+            "msg_size(8192)": { "k": 4, "single_phase_recv": 0 },
+            "any":            { "k": 8, "single_phase_recv": 0 }
+        }
+    }
+}
+```
+
+`recexch` takes parameters, so its `{}` leaf continues in its parameter tree;
+the other two take none, and their `{}` is complete.
+
+- **Name.** `params-<algorithm>-<mask>[-<xxx>]`, with the algorithm's function
+  name as in `algorithm=`, and the mask and the variants as in a restriction
+  set's name. A name that starts with `params-` and does not have this form, or
+  names an unknown algorithm, fails to load.
+- **Choice.** An algorithm can have several parameter trees. The one taken is
+  the first, in the order of the restriction sets (most variants, then most
+  restrictions), whose mask and variants are within the dispatch state at the
+  leaf: the restrictions that hold and have not been left out, and the `_coll`
+  restrictions left out on the way. So a leaf of a `-gpu` set takes the `-gpu`
+  parameter tree if there is one. The mask cannot have a `_local` restriction,
+  which would give the ranks different parameters.
+- **Content.** Cases that test only `comm_size`, `num_nodes`, `ppn` and
+  `msg_size`, ending with `any`, with an object of all the algorithm's
+  parameters at each leaf. A single such object is a tree too. `call=`,
+  `dispatch(<mask>)` and `error` are not allowed. Each leaf is loaded as a
+  complete container.
+- **Default.** An algorithm that a restriction set reaches with `{}` needs
+  `params-<algorithm>-0`, which holds for every call. Without it, loading
+  fails.
+- **CVARs.** The parameter CVARs (`cvar_params`) apply only to an algorithm
+  selected by its algorithm CVAR. That path does not use the JSON, and the JSON
+  path does not use these CVARs.
+
 ## Runtime selection
 
 ```
@@ -342,7 +403,7 @@ MPI_Bcast
                no: error if MPIR_CVAR_COLLECTIVE_FALLBACK=error,      |
                    otherwise fall through                             |
         MPIR_Coll_search_and_run                                      |
-          -> MPIR_Csel_search -> container ---------------------------+
+          -> MPIR_Csel_select -> container ---------------------------+
                                                                       v
                                           MPIR_Coll_algo_table[id](coll_sig, cnt)
                                             -> <algo>_cnt wrapper -> algorithm
@@ -368,16 +429,19 @@ MPI_Bcast
    (`MPIR_Coll_init_algo_container`) and runs the algorithm. If it fails, it
    returns an error when `MPIR_CVAR_COLLECTIVE_FALLBACK=error` and falls
    through to the tree otherwise.
-4. **Search.** `MPIR_Csel_search` starts at the dispatch, which continues in
-   the restriction set of the call (see above), and walks its tree. A `collective`
-   node compares `coll_type`. A condition node calls the generated
+4. **Search.** `MPIR_Csel_select` takes the container from the communicator's
+   compiled selection (below), which is built by walking the trees once. The
+   walk starts at the dispatch, which continues in the restriction set of the
+   call (see above), and walks its tree. A `collective` node compares
+   `coll_type`. A condition node calls the generated
    `MPII_Csel_run_condition`, which evaluates the predicate (or `<= thresh`),
    then applies `negate`. `any` always passes. A match moves to `success`, a
    miss to `failure` (the next sibling). A `call` node continues in the named
-   subtree. The search ends at a container, or at an `error` node, which
-   makes the collective return "Collective selection failed to find an
-   algorithm". A search that makes more `call=` jumps than there are
-   subtrees is looping and returns the same error.
+   subtree, and a `{}` leaf of an algorithm that takes parameters in the
+   algorithm's parameter tree. The search ends at a container, or at an
+   `error` node, which makes the collective return "Collective selection
+   failed to find an algorithm". A search that makes more `call=` jumps than
+   there are subtrees is looping and returns the same error.
 5. **Run.** `MPIR_Coll_algo_table[cnt->id](coll_sig, cnt)` calls the `_cnt`
    wrapper. It increments `MPIR_Coll_algo_counters[id]`, creates the schedule
    for a nonblocking algorithm (`MPII_CSEL_CREATE_SCHED` or
@@ -410,8 +474,8 @@ Rules that follow:
   it. The whole call chain uses one tag, drawn once from the user's comm and
   inherited by `fill_sig`, whatever comm an inner call runs on (transport
   algorithms still draw their own).
-- **One global tree.** There is no per-communicator pruning or caching; every
-  call searches from the root.
+- **One global tree, compiled per communicator.** The trees are loaded once
+  and shared; each communicator keeps its own compiled selection, below.
 - **Usage counters.** `MPIR_CVAR_DUMP_COLL_ALGO_COUNTERS=<world rank>` makes
   that rank print a count per algorithm at finalize. Internal `_fallback`
   collectives (used during init and communicator creation) bypass CSEL and are
@@ -425,6 +489,69 @@ Rules that follow:
 [0] ==== END collective algorithm counters ====
 ```
 
+### The compiled selection
+
+Within one communicator most conditions never change: `comm_size`,
+`num_nodes`, `ppn` and the restrictions whose checkers say that the value is
+fixed for the communicator. So the trees are walked once per communicator, on
+first use, into a table that maps `msg_size` to a container, i.e. an algorithm
+with its parameters, ready to run. A call does this:
+
+```
+restriction_mask --(check this call)--> restriction_key --(find)--> msg_size table --(msg_size)--> container
+```
+
+- **`restriction_mask`**: the restrictions to check on every call, one mask per
+  communicator and collective. It is the restrictions that the collective's
+  trees test (those in the names of its sets and of the parameter trees they
+  use, and those tested in the trees the sets reach) whose checkers set
+  `*is_comm_const` to false (`MPIR_Csel_call_dependent_restrictions`).
+- **`restriction_key`**: the restrictions in the mask that are true for this
+  call (`MPIR_Csel_eval_restrictions`). There is one table per key, e.g. one
+  for in-place allreduce calls and one for the others.
+- **The table** (`struct csel_msg_size_table`) has ascending `msg_size`
+  intervals and the container of each. NULL means no algorithm (an `error` leaf,
+  no matching set), which makes the call fail. Adjacent intervals with the same
+  container are merged. With a single interval, `msg_size` is not computed,
+  so a collective that has none never asks for it.
+
+For example, with the two trees in "Parameter trees" above, a commutative
+allreduce on a communicator of 64 processes gets
+
+| `msg_size` up to | container |
+|---|---|
+| 2048 | recursive_doubling |
+| 8192 | recexch, k=4, single_phase_recv=0 |
+| 65536 | recexch, k=8, single_phase_recv=0 |
+| `MPIR_AINT_MAX` | ring |
+
+**Building a table** is the walk of `MPIR_Csel_search` with one change: at a
+`msg_size` condition it follows both sides, the lower one first, so the
+intervals come out in ascending order without gaps. Every other condition is
+evaluated with the `coll_sig` of the call that builds the table.
+
+**When the mask changes.** A restriction that has to be checked on every call
+can become fixed: `MPIDI_CH4_release_gather` of a bcast, once its shared
+memory is set up. The mask is computed again when no table matches a key.
+If it changed, the tables of that communicator and collective are freed, since a
+key only has meaning together with its mask, and they are built again as needed.
+A restriction that is reported as fixed must keep its value until the
+communicator is freed; otherwise a cached table is wrong for later calls.
+
+**Storage.** `comm->coll.csel_cache` has the mask and the tables of each
+collective. It is allocated on first use and freed in
+`MPII_Coll_comm_cleanup`. The containers belong to the loaded trees, and the
+tables only point at them. There is no lock: the collectives on one
+communicator are serialized, and threadcomm collectives do not use the
+selection.
+
+**Containers are input only.** An algorithm reads its container on entry, and
+neither modifies it nor keeps a pointer to it.
+
+**Check.** `MPIR_Csel_search` stays as the reference: with
+`MPIR_CVAR_COLL_SELECTION_CROSS_CHECK=1`, every selection also walks the trees
+and aborts if the two choose different containers.
+
 ## Generated code
 
 `maint/gen_coll.py` reads the catalog and generates:
@@ -434,7 +561,7 @@ Rules that follow:
 | Types | `MPIR_Csel_coll_type_e`, `MPII_Csel_container_type_e`, `MPIR_Csel_node_type_e`, `MPII_Csel_container_s` |
 | Tables | `MPIR_Coll_cvar_table` (constant initializer), `MPII_Coll_type_init` (`MPIR_Coll_type_names`), `MPII_Coll_algo_init` (`MPIR_Coll_algo_table`, `MPIR_Coll_algo_names`), `MPII_Csel_init_condition_names` (`MPIR_Csel_condition_names`, `MPIR_Csel_condition_has_thresh`) |
 | JSON parsing | `MPII_Csel_parse_container_params` |
-| Search | `MPII_Csel_run_condition` |
+| Search | `MPII_Csel_run_condition`, `MPIR_Csel_eval_restrictions`, `MPIR_Csel_call_dependent_restrictions` |
 | CVAR path | `MPIR_Coll_cvar_to_algo_id`, `MPIR_Coll_init_algo_container`, `MPIR_Coll_check_algo_restriction` |
 | Dispatch | the `<algo>_cnt` wrappers, every `MPIR_Xxx_impl`, and `MPIR_Xxx_fill_sig` for the blocking collectives |
 
@@ -622,7 +749,8 @@ the user buffers, since the copies would wrap the outer steps too.
 2. List it under its `<coll>-<intra|inter>` section in `coll_algorithms.txt`
    with its `restrictions`, `extra_params`, and `cvar_params`. Add any new
    predicate at the end of `restrictions:` with the next index (a threshold
-   condition under `conditions:`) and define its checker function.
+   condition under `conditions:`) and define its checker function, which
+   also sets `*is_comm_const`.
 3. Add its value to the collective's algorithm CVAR in
    `src/mpi/coll/cvars.txt`.
 4. Reference it in `coll_selection.json` on branches where its restrictions
@@ -638,8 +766,8 @@ the user buffers, since the copies would wrap the outer steps too.
 | `maint/gen_coll.py` | Code generator |
 | `src/include/mpir_coll.h` | `MPIR_Csel_coll_sig_s`, flags, algorithm function type |
 | `src/mpi/coll/include/coll_csel.h` | `MPIR_Csel_node_s`, condition functions, csel API |
-| `src/mpi/coll/src/csel_load.c` | JSON loading, named subtrees, the dispatch table |
-| `src/mpi/coll/src/csel_search.c` | `MPIR_Csel_search`, on every call |
+| `src/mpi/coll/src/csel_load.c` | JSON loading, named subtrees, the dispatch table, the parameter trees of each algorithm |
+| `src/mpi/coll/src/csel_search.c` | `MPIR_Csel_select` (the compiled selection per communicator), `MPIR_Csel_search` (the reference walk) |
 | `src/mpi/coll/src/csel_validation.c` | checks of a loaded tuning file; they improve the error checking, and a correct file selects the same way without them |
 | `src/mpi/coll/src/coll_impl.c` | Init and finalize, `MPIR_Coll_json`, `MPIR_Coll_search_and_run`, `MPIR_Coll_nb`, counters |
 | `src/mpid/ch4/shm/posix/posix_coll.h`, `posix_coll_release_gather.h` | CH4 POSIX release_gather algorithms and condition |

@@ -20,7 +20,11 @@
 # In addition, "restrictions" and "conditions" list the CSEL conditions and their checkers,
 # in two sections, restrictions first. Together they form one condition table, in file order.
 #   - restrictions: "index - name: func", a condition whose checker returns bool:
-#     bool (*func)(coll_sig). These are the conditions that can be used as algorithm
+#     bool (*func)(coll_sig, bool *is_comm_const). The checker also sets *is_comm_const to
+#     whether the value is fixed for the comm (the same on every later call of the collective on
+#     it); a comm's compiled selection decides those once and checks only the others on every
+#     call. Whether a value is fixed may depend only on the comm and the collective, not on the
+#     call's arguments. These are the conditions that can be used as algorithm
 #     restrictions. The index is the condition's position in the table, starting at 0, and
 #     gen_coll.py checks it. It is also the restriction's bit in the masks of the restriction
 #     set names of a tuning file, e.g. bcast-intra-210. Removing a restriction renumbers the
