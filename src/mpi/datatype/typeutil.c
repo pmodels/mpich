@@ -660,7 +660,13 @@ int MPIR_Abi_set_fortran_info_impl(MPIR_Info * info)
         /* FIXME: sanity check typesize */ \
         MPIR_Internal_types[i].internal_type = MPIR_FIXED0 | (mpir_type) | (typesize << 8) | i; \
     } while (0)
-    SET_TYPE_INFO(MPI_CHARACTER, "mpi_character_size", MPIR_TYPE_FIXED, 1);
+    /* "mpi_character_size" is not a key defined by the MPI standard. Default to 1 if missing. */
+    if (MPIR_Info_lookup(info, "mpi_character_size")) {
+        SET_TYPE_INFO(MPI_CHARACTER, "mpi_character_size", MPIR_TYPE_FIXED, 1);
+    } else {
+        int i = MPI_CHARACTER & 0xff;
+        MPIR_Internal_types[i].internal_type = MPIR_FIXED8 | i;
+    }
     SET_TYPE_INFO(MPI_LOGICAL, "mpi_logical_size", MPIR_TYPE_SIGNED, 1);
     SET_TYPE_INFO(MPI_INTEGER, "mpi_integer_size", MPIR_TYPE_SIGNED, 1);
     SET_TYPE_INFO(MPI_REAL, "mpi_real_size", MPIR_TYPE_FLOAT, 1);
