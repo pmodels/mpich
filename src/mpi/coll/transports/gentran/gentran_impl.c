@@ -24,7 +24,7 @@ cvars:
 #include "mpiimpl.h"
 #include "gentran_impl.h"
 
-MPII_Coll_queue_t MPII_coll_queue = { NULL };
+MPII_Coll_queue_t MPII_coll_queue;
 
 int MPII_Genutil_progress_hook_id = 0;
 
