@@ -648,8 +648,13 @@ int MPIR_Abi_set_fortran_info_impl(MPIR_Info * info)
     int mpi_errno = MPI_SUCCESS;
 
     if (MPIR_ABI_FORTRAN_IS_SET) {
-        MPIR_ERR_SETANDJUMP(mpi_errno, MPI_ERR_ABI, "**abi");
+        /* skip fn_fail, the entries from the earlier call must be kept */
+        MPIR_ERR_SETANDSTMT(mpi_errno, MPI_ERR_ABI, goto fn_exit, "**abi");
     }
+
+    /* save the entries so we can reset them if we fail partway */
+    struct MPIR_Datatype_builtin_entry saved_types[MPIR_DATATYPE_N_BUILTIN];
+    memcpy(saved_types, MPIR_Internal_types, sizeof(saved_types));
 
     const char *str_val;
 #define SET_TYPE_INFO(mpi_type, keyname, mpir_type, multiple) \
@@ -711,5 +716,6 @@ int MPIR_Abi_set_fortran_info_impl(MPIR_Info * info)
   fn_exit:
     return mpi_errno;
   fn_fail:
+    memcpy(MPIR_Internal_types, saved_types, sizeof(saved_types));
     goto fn_exit;
 }
