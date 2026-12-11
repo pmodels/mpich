@@ -603,6 +603,7 @@ do { \
     snprintf(str, sizeof(str), "%d", MPIR_Datatype_get_basic_size(type)); \
     MPIR_Info_push(info_ptr, keyname, str); \
 } while (0)
+    PUSH_TYPE_INFO(MPI_CHARACTER, "mpi_character_size");
     PUSH_TYPE_INFO(MPI_LOGICAL, "mpi_logical_size");
     PUSH_TYPE_INFO(MPI_INTEGER, "mpi_integer_size");
     PUSH_TYPE_INFO(MPI_REAL, "mpi_real_size");
