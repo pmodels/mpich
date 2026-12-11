@@ -87,6 +87,10 @@ struct csel_dispatch_state {
 int MPII_Csel_dispatch(MPIR_Csel_coll_sig_s * coll_sig, unsigned drop_mask,
                        struct csel_dispatch_state *state);
 
+/* The parameter tree of an algorithm that a search reached in state: the most specific one, in the
+ * same order as the restriction sets. The load has checked that there is a default one. */
+int MPII_Csel_find_param_tree(int algo_id, const struct csel_dispatch_state *state);
+
 /* the restrictions that a selection of coll_type can test: in the names of its sets and parameter
  * trees, and in the trees it reaches */
 unsigned MPII_Csel_tested_restrictions(int coll_type);

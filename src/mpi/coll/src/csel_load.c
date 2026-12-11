@@ -110,6 +110,19 @@ int MPII_Csel_dispatch(MPIR_Csel_coll_sig_s * coll_sig, unsigned drop_mask,
     return -1;
 }
 
+int MPII_Csel_find_param_tree(int algo_id, const struct csel_dispatch_state *state)
+{
+    const struct csel_param_trees *p = csel_param_trees[algo_id];
+    MPIR_Assert(p);
+    for (int k = 0; k < p->n; k++) {
+        if (!(p->trees[k].mask & ~state->m) && !(p->trees[k].variant_mask & ~state->v)) {
+            return p->trees[k].tree_idx;
+        }
+    }
+    MPIR_Assert(0 && "no default parameter tree");
+    return -1;
+}
+
 static void free_lookups(void)
 {
     for (int t = 0; t < MPIR_CSEL_NUM_COLL_TYPES; t++) {
