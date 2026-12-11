@@ -47,7 +47,7 @@ struct csel_tree_entry {
 };
 
 struct csel_lookup {
-    /* aggregate mask (via OR) over all trees in the tables */
+    /* aggregate mask (via OR) over all trees in the tables and the parameter trees they use */
     unsigned aggregate_mask;
     /* the restrictions in aggregate_mask and those tested in the trees that the sets reach */
     unsigned tested_mask;
@@ -61,6 +61,15 @@ struct csel_lookup {
 };
 
 static struct csel_lookup *csel_lookups[MPIR_CSEL_NUM_COLL_TYPES];
+
+/* ---- parameter trees per algorithm */
+struct csel_param_trees {
+    unsigned aggregate_mask;
+    int n;
+    struct csel_tree_entry trees[];
+};
+
+static struct csel_param_trees *csel_param_trees[MPIR_CSEL_NUM_ALGORITHMS];
 
 static int build_lookups(void);
 
@@ -107,6 +116,10 @@ static void free_lookups(void)
         MPL_free(csel_lookups[t]);
         csel_lookups[t] = NULL;
     }
+    for (int a = 0; a < MPIR_CSEL_NUM_ALGORITHMS; a++) {
+        MPL_free(csel_param_trees[a]);
+        csel_param_trees[a] = NULL;
+    }
 }
 
 unsigned MPII_Csel_tested_restrictions(int coll_type)
@@ -116,6 +129,7 @@ unsigned MPII_Csel_tested_restrictions(int coll_type)
 }
 
 static int compare_trees(const void *a, const void *b);
+static int build_param_trees(void);
 static void add_tested_restrictions(struct csel_lookup *l, MPIR_Csel_node_s * node, int coll_type,
                                     bool * seen);
 
@@ -128,6 +142,9 @@ static int build_lookups(void)
     int n = utarray_len(csel_subtrees);
     bool *seen = MPL_malloc(MPL_MAX(n, 1) * sizeof(bool), MPL_MEM_COLL);
     MPIR_ERR_CHKANDJUMP(!seen, mpi_errno, MPI_ERR_OTHER, "**nomem");
+
+    mpi_errno = build_param_trees();
+    MPIR_ERR_CHECK(mpi_errno);
 
     for (int t = 0; t < MPIR_CSEL_NUM_COLL_TYPES; t++) {
         unsigned aggregate_mask = 0;
@@ -176,6 +193,7 @@ static int build_lookups(void)
                 add_tested_restrictions(l, MPII_Csel_get_tree_by_idx(i), t, seen);
             }
         }
+        l->tested_mask |= l->aggregate_mask;
     }
 
   fn_fail:
@@ -183,14 +201,55 @@ static int build_lookups(void)
     return mpi_errno;
 }
 
+static int build_param_trees(void)
+{
+    int mpi_errno = MPI_SUCCESS;
+    int num_trees = MPII_Csel_num_trees();
+    int counts[MPIR_CSEL_NUM_ALGORITHMS] = { 0 };
+
+    for (int i = 0; i < num_trees; i++) {
+        if (MPII_Csel_tree_algo_id(i) >= 0) {
+            counts[MPII_Csel_tree_algo_id(i)]++;
+        }
+    }
+    for (int a = 0; a < MPIR_CSEL_NUM_ALGORITHMS; a++) {
+        if (counts[a] == 0) {
+            continue;
+        }
+
+        struct csel_param_trees *p = MPL_calloc(1, sizeof(*p) + counts[a] *
+                                                sizeof(struct csel_tree_entry), MPL_MEM_COLL);
+        MPIR_ERR_CHKANDJUMP(!p, mpi_errno, MPI_ERR_OTHER, "**nomem");
+        csel_param_trees[a] = p;
+        for (int i = 0; i < num_trees; i++) {
+            if (MPII_Csel_tree_algo_id(i) == a) {
+                p->trees[p->n].tree_idx = i;
+                p->trees[p->n].mask = MPII_Csel_tree_mask(i);
+                p->trees[p->n].variant_mask = MPII_Csel_tree_variant_mask(i);
+                p->aggregate_mask |= MPII_Csel_tree_mask(i);
+                p->n++;
+            }
+        }
+        qsort(p->trees, p->n, sizeof(struct csel_tree_entry), compare_trees);
+    }
+
+  fn_fail:
+    return mpi_errno;
+}
+
 /* Recursively add the restrictions tested in node and in the subtrees it calls, on the paths that
- * coll_type can take. seen marks the subtrees visited. */
+ * coll_type can take, and to the aggregate mask those in the names of the parameter trees that the
+ * leaves use. seen marks the subtrees visited. */
 static void add_tested_restrictions(struct csel_lookup *l, MPIR_Csel_node_s * node, int coll_type,
                                     bool * seen)
 {
     while (node) {
         switch (node->type) {
             case CSEL_NODE_TYPE__CONTAINER:
+                if (node->u.container->use_param_tree) {
+                    l->aggregate_mask |= csel_param_trees[node->u.container->id]->aggregate_mask;
+                }
+                return;
             case CSEL_NODE_TYPE__ERROR:
             case CSEL_NODE_TYPE__OPERATOR__DISPATCH:
                 /* a dispatch goes to a set of coll_type, which the caller visits */
@@ -737,7 +796,8 @@ void MPIR_Csel_print_tree(MPIR_Csel_node_s * node, int level)
         printf("    ");
     }
     if (node->type == CSEL_NODE_TYPE__CONTAINER) {
-        printf("Algorithm: %s\n", MPIR_Coll_algo_names[node->u.container->id]);
+        printf("Algorithm: %s%s\n", MPIR_Coll_algo_names[node->u.container->id],
+               node->u.container->use_param_tree ? " (use parameter tree)" : "");
     } else if (node->type == CSEL_NODE_TYPE__OPERATOR__COLLECTIVE) {
         printf("Collective: %s\n", MPIR_Coll_type_names[node->u.collective.coll_type]);
     } else if (node->type == CSEL_NODE_TYPE__OPERATOR__ANY) {

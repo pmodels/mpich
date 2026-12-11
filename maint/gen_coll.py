@@ -449,7 +449,8 @@ def dump_MPII_Csel_parse_container():
 
     Each parameter is a JSON member "name": value, where the value type follows
     the type of the parameter's CVAR: an integer for int, true or false for
-    boolean, and one of the CVAR's names for enum.
+    boolean, and one of the CVAR's names for enum. An empty object, for an
+    algorithm that takes parameters, sets cnt->use_param_tree.
     """
     def dump_get_param(struct_name, a, cvar):
         field = "cnt->u.%s.%s" % (struct_name, a)
@@ -491,6 +492,10 @@ def dump_MPII_Csel_parse_container():
                     continue
                 G.out.append("case %s:" % algo_id(get_algo_funcname(algo)))
                 dump_open('{') # scope num_params in the case
+                dump_open("if (!obj->u.child) {")
+                G.out.append("cnt->use_param_tree = true;")
+                G.out.append("break;")
+                dump_close("}")
                 G.out.append("int num_params = 0;")
                 dump_open("MPII_CSEL_JSON_FOREACH(obj, p) {")
                 ifstr = "if"
@@ -789,6 +794,9 @@ def dump_MPII_Csel_container():
     # MPII_Csel_container_s is typedef'ed in mpir_coll.h
     G.out2.append("struct MPII_Csel_container {")
     G.out2.append("    MPII_Csel_container_type_e id;")
+    G.out2.append("    /* the parameters are not here but in the algorithm's parameter tree; only in a")
+    G.out2.append("     * leaf of a selection tree, never in a container to run */")
+    G.out2.append("    bool use_param_tree;")
     G.out2.append("    union {")
     dump_algo_params()
     G.out2.append("    } u;")

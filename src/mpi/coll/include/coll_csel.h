@@ -87,8 +87,8 @@ struct csel_dispatch_state {
 int MPII_Csel_dispatch(MPIR_Csel_coll_sig_s * coll_sig, unsigned drop_mask,
                        struct csel_dispatch_state *state);
 
-/* the restrictions that a selection of coll_type can test: in the names of its sets and in the
- * trees it reaches */
+/* the restrictions that a selection of coll_type can test: in the names of its sets and parameter
+ * trees, and in the trees it reaches */
 unsigned MPII_Csel_tested_restrictions(int coll_type);
 
 int MPII_Csel_name_to_idx(const char *name);
