@@ -14,7 +14,6 @@ use File::Temp qw( tempdir );
 my $arg = 0;
 my $branch = "";
 my $version = "";
-my $so_version = "";
 my $append_commit_id;
 my $root = cwd();
 my $with_autoconf = "";
@@ -30,7 +29,7 @@ sub usage
 
     print "\t--git-repo           path to root of the git repository (required)\n";
     print "\t--branch             git branch to be packaged (required)\n";
-    print "\t--version            tarball version (required)\n";
+    print "\t--version            version in the tarball names (default: from maint/version.m4)\n";
     print "\t--append-commit-id   append git commit description (optional)\n";
 
     print "\n";
@@ -121,6 +120,14 @@ sub run_cmd
     }
 }
 
+# Like run_cmd, but a failure is not fatal (e.g. the first latex passes)
+sub try_cmd
+{
+    my $cmd = shift;
+
+    system("$cmd >> $root/$logfile 2>&1");
+}
+
 # Remove build leftovers (autoconf backups, autom4te caches, Python byte
 # code) from a package directory in the current directory, then tar it up
 # and copy the tarball to $root. The docs build and each "autogen.sh -do=..." run after
@@ -135,10 +142,96 @@ sub make_tarball
     run_cmd("cp -a $name.tar.gz ${root}/");
 }
 
+# Create the doc directly instead of running full configure
+sub make_doc
+{
+    my ($srcdir, $mpich_version, $has_asciidoctor, $has_latex) = @_;
+
+    if ($has_asciidoctor) {
+        print("===> Creating man pages and HTML documentation... ");
+        # [source dir, file listing the pages, list variable, man dir, html dir]
+        my @doc_sets = (
+            [".", "doc/Makefile.mk", "doc3_src", "man/man3", "www/www3"],
+            ["src/pm/hydra", "Makefile.am", "doc1_src", "man/man1", "www/www1"],
+            ["src/binding/fortran", "Makefile.am", "doc3_src",
+             "src/binding/fortran/man/man3", "www/www3"],
+        );
+        foreach my $s (@doc_sets) {
+            my ($dir, $listfile, $var, $mandir, $htmldir) = @$s;
+            my @src = map { "$srcdir/$dir/$_" } get_doc_src("$srcdir/$dir", $listfile, $var);
+            run_asciidoctor("manpage", $mandir, @src);
+            run_asciidoctor("html5", $htmldir, @src);
+        }
+        run_cmd("$srcdir/maint/alias_mancnst -srcdir=$srcdir");
+        run_cmd("$srcdir/maint/createhtmlindex -wwwroot=. -srcdir=$srcdir");
+        run_cmd("cp -a man www $srcdir");
+        # the Fortran binding installs its own man pages
+        run_cmd("cp -a src/binding/fortran/man $srcdir/src/binding/fortran");
+        print("done\n");
+    }
+
+    if ($has_latex) {
+        print("===> Creating PDF documentation... ");
+        foreach my $doc ("doc/userguide/user", "doc/installguide/install") {
+            my ($dir, $name) = ($doc =~ m{(.*)/(\w+)$});
+            run_cmd("mkdir -p $dir");
+            open(my $in, "<", "$srcdir/$doc.tex.vin") or die "Can't open $srcdir/$doc.tex.vin\n";
+            open(my $out, ">", "$doc.tex") or die "Can't create $doc.tex\n";
+            while (<$in>) {
+                s/%MPICH_VERSION%/$mpich_version/g;
+                print $out $_;
+            }
+            close($in);
+            close($out);
+            my $env = "cd $dir && TEXINPUTS='.:$srcdir/$dir:' BIBINPUTS='.:$srcdir/$dir:'";
+            my $latex = "$env latex -interaction=nonstopmode $name.tex";
+            try_cmd($latex);
+            try_cmd("$env bibtex $name") if -e "$srcdir/$doc.bib";
+            try_cmd($latex);
+            run_cmd($latex);
+            run_cmd("$env dvipdfm $name.dvi");
+            run_cmd("cp -a $doc.pdf $srcdir/$dir");
+        }
+        print("done\n");
+    }
+}
+
+# Return the .adoc files that the "$var =" and "$var +=" lines of a Makefile
+# list, following its includes; paths are relative to $dir
+sub get_doc_src
+{
+    my ($dir, $file, $var) = @_;
+    my @src;
+
+    open(my $in, "<", "$dir/$file") or die "Can't open $dir/$file\n";
+    my $text = do { local $/; <$in> };
+    close($in);
+    $text =~ s/\\\n/ /g;
+    foreach my $line (split /\n/, $text) {
+        if ($line =~ /^include\s+\$\((?:top_)?srcdir\)\/(\S+)/) {
+            push @src, get_doc_src($dir, $1, $var);
+        }
+        elsif ($line =~ /^$var\s*\+?=(.*)/) {
+            push @src, grep { /\.adoc$/ } split(/\s+/, $1);
+        }
+    }
+    return @src;
+}
+
+# Run asciidoctor in batches for efficiency
+sub run_asciidoctor
+{
+    my ($backend, $outdir, @src) = @_;
+
+    run_cmd("mkdir -p $outdir");
+    while (my @batch = splice(@src, 0, 200)) {
+        run_cmd("asciidoctor -b $backend -D $outdir @batch");
+    }
+}
+
 GetOptions(
     "branch=s" => \$branch,
     "version=s" => \$version,
-    "so-version=s" => \$so_version,
     "append-commit-id!" => \$append_commit_id,
     "with-autoconf" => \$with_autoconf,
     "with-automake" => \$with_automake,
@@ -154,7 +247,7 @@ if (scalar(@ARGV) != 0) {
     usage();
 }
 
-if (!$branch || !$version) {
+if (!$branch) {
     usage();
 }
 
@@ -198,14 +291,13 @@ print("\n");
 
 my $current_ver = `git show ${branch}:maint/version.m4 | grep MPICH_VERSION_m4 | \
                    sed -e 's/^.*\\[MPICH_VERSION_m4\\],\\[\\(.*\\)\\].*/\\1/g'`;
-if ("$current_ver" ne "$version\n") {
-    print("\tWARNING: maint/version does not match user version\n\n");
-}
+chomp $current_ver;
+$version = $current_ver if !$version;
 
 my $changes_ver = `git show ${branch}:CHANGES | grep -m 1 "Changes in" | \
                    awk '{print \$3}'`;
-if ("$changes_ver" ne "$version\n") {
-    print("\tWARNING: CHANGES/version does not match user version\n\n");
+if ("$changes_ver" ne "$current_ver\n") {
+    print("\tWARNING: CHANGES/version does not match maint/version.m4\n\n");
 }
 
 if ($append_commit_id) {
@@ -234,7 +326,13 @@ my $date = `date`;
 chomp $date;
 system(qq(perl -p -i -e 's/\\[MPICH_RELEASE_DATE_m4\\],\\[unreleased development copy\\]/[MPICH_RELEASE_DATE_m4],[$date]/g' ./maint/version.m4));
 
-if ($so_version) {
+my $version_m4 = `cat maint/version.m4`;
+if ($version_m4 !~ /^m4_define\(\[libmpi_so_version_m4\],\[0:0:0\]\)/m) {
+    die "\tFATAL: libmpi_so_version_m4 in maint/version.m4 must be 0:0:0\n";
+}
+# Pre-releases keep 0:0:0, so they won't be linked in place of a stable library
+if ($current_ver !~ /(a|b|rc)\d+$/ && $version_m4 =~ /^# Release so version: *([\d:]+)/m) {
+    my $so_version = $1;
     system(qq(perl -p -i -e 's/\\[libmpi_so_version_m4\\],\\[0:0:0\\]/[libmpi_so_version_m4],[$so_version]/g' ./maint/version.m4));
 }
 # the main version.m4 file will be copied to hydra's version.m4, including the
@@ -269,37 +367,9 @@ print("done\n");
 
 # Get docs
 if ($has_asciidoctor || $has_latex) {
-    print("===> Creating secondary codebase for the docs... ");
     run_cmd("mkdir ${expdir}-build");
     chdir("${expdir}-build");
-    run_cmd("${expdir}/configure --with-device=ch4:stubnm --disable-cxx");
-    print("done\n");
-
-    if ($has_asciidoctor) {
-        print("===> Creating man pages and HTML documentation... ");
-        run_cmd("make mandoc && make htmldoc");
-        run_cmd("cp -a man ${expdir}");
-        run_cmd("cp -a www ${expdir}");
-        # the Fortran binding installs its own man pages; they are built only
-        # when the docs build configures the Fortran binding
-        if (-d "src/binding/fortran/man") {
-            run_cmd("cp -a src/binding/fortran/man ${expdir}/src/binding/fortran");
-            print("done\n");
-        }
-        else {
-            print("done\n");
-            print("\tWARNING: Fortran binding not configured. Fortran man pages\n");
-            print("\t         will be skipped in the release package.\n\n");
-        }
-    }
-
-    if ($has_latex) {
-        print("===> Creating PDF documentation... ");
-        run_cmd("make latexdoc");
-        run_cmd("cp -a doc/userguide/user.pdf ${expdir}/doc/userguide");
-        run_cmd("cp -a doc/installguide/install.pdf ${expdir}/doc/installguide");
-        print("done\n");
-    }
+    make_doc($expdir, $current_ver, $has_asciidoctor, $has_latex);
 }
 
 if ($has_latex) {
