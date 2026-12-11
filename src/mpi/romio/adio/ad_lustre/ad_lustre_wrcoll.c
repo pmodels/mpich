@@ -39,6 +39,17 @@ static void ADIOI_LUSTRE_Exch_and_write(ADIO_File fd, const void *buf,
                                         MPI_Count contig_access_count,
                                         int *striping_info,
                                         ADIO_Offset ** buf_idx, int *error_code);
+/* Fill_send_buffer cursor kept across two-phase iterations */
+typedef struct {
+    int initialized;
+    MPI_Count start;            /* first offset_list entry not yet finished */
+    ADIO_Offset user_buf_idx;   /* user-buffer cursor as of entry "start" */
+    MPI_Count flat_buf_idx;
+    int n_buftypes;
+    MPI_Aint flat_buf_sz;
+    MPI_Count *base_to_proc;    /* bytes to each proc in entries before "start" */
+} ADIOI_LUSTRE_fsb_cursor;
+
 static void ADIOI_LUSTRE_Fill_send_buffer(ADIO_File fd, const void *buf,
                                           ADIOI_Flatlist_node * flat_buf,
                                           char **send_buf,
@@ -51,7 +62,9 @@ static void ADIOI_LUSTRE_Fill_send_buffer(ADIO_File fd, const void *buf,
                                           ADIO_Offset * send_buf_idx,
                                           MPI_Count * curr_to_proc,
                                           MPI_Count * done_to_proc, int iter,
-                                          MPI_Aint buftype_extent);
+                                          MPI_Aint buftype_extent,
+                                          ADIO_Offset iter_st_off,
+                                          ADIOI_LUSTRE_fsb_cursor * fsb);
 static void ADIOI_LUSTRE_W_Exchange_data(ADIO_File fd, const void *buf, char *write_buf,
                                          ADIOI_Flatlist_node * flat_buf, ADIO_Offset * offset_list,
                                          ADIO_Offset * len_list, MPI_Count * send_size,
@@ -63,6 +76,8 @@ static void ADIOI_LUSTRE_W_Exchange_data(ADIO_File fd, const void *buf, char *wr
                                          ADIO_Offset * send_buf_idx, MPI_Count * curr_to_proc,
                                          MPI_Count * done_to_proc, int *hole, int iter,
                                          MPI_Aint buftype_extent, ADIO_Offset * buf_idx,
+                                         ADIO_Offset iter_st_off,
+                                         ADIOI_LUSTRE_fsb_cursor * fsb,
                                          ADIO_Offset ** srt_off, MPI_Count ** srt_len,
                                          MPI_Count * srt_num, int deferred_error, int *error_code);
 static void ADIOI_LUSTRE_IterateOneSided(ADIO_File fd, const void *buf, int *striping_info,
@@ -389,6 +404,7 @@ static void ADIOI_LUSTRE_Exch_and_write(ADIO_File fd, const void *buf,
     MPI_Count max_ntimes, req_len, send_len;
     ADIO_Offset st_loc = -1, end_loc = -1, min_st_loc, max_end_loc;
     ADIO_Offset off, req_off, send_off, iter_st_off, *off_list;
+    ADIOI_LUSTRE_fsb_cursor fsb;
     ADIO_Offset max_size, step_size = 0;
     int real_size;
     /* First I/O error seen inside the write loop below.  That loop performs
@@ -501,6 +517,9 @@ static void ADIOI_LUSTRE_Exch_and_write(ADIO_File fd, const void *buf,
     done_to_proc = curr_to_proc + nprocs;
     /* Above three are used in ADIOI_Fill_send_buffer */
 
+    fsb.initialized = 0;
+    fsb.base_to_proc = (MPI_Count *) ADIOI_Calloc(nprocs, sizeof(MPI_Count));
+
     recv_start_pos = done_to_proc + nprocs;
     /* used to store the starting value of recv_curr_offlen_ptr[i] in
      * this iteration */
@@ -611,6 +630,7 @@ static void ADIOI_LUSTRE_Exch_and_write(ADIO_File fd, const void *buf,
                                      striping_info, others_req, send_buf_idx,
                                      curr_to_proc, done_to_proc, &hole, m,
                                      buftype_extent, this_buf_idx,
+                                     iter_st_off, &fsb,
                                      &srt_off, &srt_len, &srt_num, deferred_error, error_code);
         ADIOI_LUSTRE_Defer_error(&deferred_error, error_code);
 
@@ -702,6 +722,7 @@ static void ADIOI_LUSTRE_Exch_and_write(ADIO_File fd, const void *buf,
         ADIOI_Free(write_buf);
     if (write_buf2)
         ADIOI_Free(write_buf2);
+    ADIOI_Free(fsb.base_to_proc);
     ADIOI_Free(recv_curr_offlen_ptr);
     ADIOI_Free(off_list);
 }
@@ -727,6 +748,8 @@ static void ADIOI_LUSTRE_W_Exchange_data(ADIO_File fd, const void *buf,
                                          int *hole, int iter,
                                          MPI_Aint buftype_extent,
                                          ADIO_Offset * buf_idx,
+                                         ADIO_Offset iter_st_off,
+                                         ADIOI_LUSTRE_fsb_cursor * fsb,
                                          ADIO_Offset ** srt_off, MPI_Count ** srt_len,
                                          MPI_Count * srt_num, int deferred_error, int *error_code)
 {
@@ -872,7 +895,7 @@ static void ADIOI_LUSTRE_W_Exchange_data(ADIO_File fd, const void *buf,
                                       sent_to_proc, nprocs, myrank,
                                       contig_access_count, striping_info,
                                       send_buf_idx, curr_to_proc, done_to_proc,
-                                      iter, buftype_extent);
+                                      iter, buftype_extent, iter_st_off, fsb);
         /* the send is done in ADIOI_Fill_send_buffer */
     }
 
@@ -993,13 +1016,15 @@ static void ADIOI_LUSTRE_Fill_send_buffer(ADIO_File fd, const void *buf,
                                           ADIO_Offset * send_buf_idx,
                                           MPI_Count * curr_to_proc,
                                           MPI_Count * done_to_proc, int iter,
-                                          MPI_Aint buftype_extent)
+                                          MPI_Aint buftype_extent,
+                                          ADIO_Offset iter_st_off,
+                                          ADIOI_LUSTRE_fsb_cursor * fsb)
 {
     /* this function is only called if buftype is not contig */
     int p;
     MPI_Count size, flat_buf_idx, buf_incr;
     MPI_Aint flat_buf_sz, size_in_buf;
-    int jj, n_buftypes;
+    int jj, n_buftypes, nprocs_pending;
     ADIO_Offset off, len, rem_len, user_buf_idx;
 
     /* curr_to_proc[p] = amount of data sent to proc. p that has already
@@ -1010,21 +1035,60 @@ static void ADIOI_LUSTRE_Fill_send_buffer(ADIO_File fd, const void *buf,
      * send_buf_idx[p] = current location in send_buf of proc. p
      */
 
+    if (!fsb->initialized) {
+        fsb->initialized = 1;
+        fsb->start = 0;
+        fsb->user_buf_idx = flat_buf->indices[0];
+        fsb->flat_buf_idx = 0;
+        fsb->n_buftypes = 0;
+        fsb->flat_buf_sz = flat_buf->blocklens[0];
+    }
+
     for (int i = 0; i < nprocs; i++) {
-        send_buf_idx[i] = curr_to_proc[i] = 0;
+        send_buf_idx[i] = 0;
+        curr_to_proc[i] = fsb->base_to_proc[i];
         done_to_proc[i] = sent_to_proc[i];
     }
     jj = 0;
 
-    user_buf_idx = flat_buf->indices[0];
-    flat_buf_idx = 0;
-    n_buftypes = 0;
-    flat_buf_sz = flat_buf->blocklens[0];
+    user_buf_idx = fsb->user_buf_idx;
+    flat_buf_idx = fsb->flat_buf_idx;
+    n_buftypes = fsb->n_buftypes;
+    flat_buf_sz = fsb->flat_buf_sz;
+
+    /* All aggregators share one file window per iteration and offset_list
+     * is sorted, so entries ending at or before iter_st_off are fully sent:
+     * retire them once. */
+    while (fsb->start < contig_access_count &&
+           offset_list[fsb->start] + len_list[fsb->start] <= iter_st_off) {
+        off = offset_list[fsb->start];
+        rem_len = (ADIO_Offset) len_list[fsb->start];
+        while (rem_len != 0) {
+            len = rem_len;
+            p = ADIOI_LUSTRE_Calc_aggregator(fd, off, &len, striping_info);
+            fsb->base_to_proc[p] += len;
+            curr_to_proc[p] += len;
+            buf_incr = len;
+            ADIOI_BUF_INCR off += len;
+            rem_len -= len;
+        }
+        fsb->start++;
+    }
+    fsb->user_buf_idx = user_buf_idx;
+    fsb->flat_buf_idx = flat_buf_idx;
+    fsb->n_buftypes = n_buftypes;
+    fsb->flat_buf_sz = flat_buf_sz;
+
+    /* destinations that still expect data in this iteration */
+    nprocs_pending = 0;
+    for (int i = 0; i < nprocs; i++)
+        if (send_size[i] > 0)
+            nprocs_pending++;
 
     /* flat_buf_idx = current index into flattened buftype
      * flat_buf_sz = size of current contiguous component in flattened buf
      */
-    for (MPI_Count i = 0; i < contig_access_count; i++) {
+    for (MPI_Count i = fsb->start; i < contig_access_count; i++) {
         off = offset_list[i];
         rem_len = (ADIO_Offset) len_list[i];
 
@@ -1054,6 +1118,9 @@ static void ADIOI_LUSTRE_Fill_send_buffer(ADIO_File fd, const void *buf,
                         MPI_Issend_c(send_buf[p], send_size[p], MPI_BYTE, p,
                                      ADIOI_COLL_TAG(p, iter), fd->comm, requests + jj);
                         jj++;
+                        /* the rest of offset_list is for later iterations */
+                        if (--nprocs_pending == 0)
+                            goto fsb_done;
                     }
                 } else {
                     curr_to_proc[p] += len;
@@ -1066,6 +1133,7 @@ static void ADIOI_LUSTRE_Fill_send_buffer(ADIO_File fd, const void *buf,
             rem_len -= len;
         }
     }
+  fsb_done:
     for (int i = 0; i < nprocs; i++)
         if (send_size[i])
             sent_to_proc[i] = curr_to_proc[i];
