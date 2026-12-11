@@ -55,6 +55,11 @@ enum {
     MPIDIG_ACC_SRCBUF_PACKED = 1
 };
 
+/* Hints for am_send_hdr_with_flags / am_isend_with_flags (am_flags). A transport may ignore them.
+ * A reply is sent with the existing _reply variants. */
+#define MPIDI_AM_FLAG_NONE          0
+#define MPIDI_AM_FLAG_EXPECT_REPLY  0x1 /* the target will answer with a _reply message */
+
 typedef struct MPIDIG_hdr_t {
     int src_rank;
     int tag;

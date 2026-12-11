@@ -13,10 +13,11 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_eager_send(int grank, MPIDI_POSIX_am_he
                                                     const void *am_hdr, MPI_Aint am_hdr_sz,
                                                     const void *buf, MPI_Aint count,
                                                     MPI_Datatype datatype, MPI_Aint offset,
-                                                    int src_vci, int dst_vci, MPI_Aint * bytes_sent)
+                                                    int src_vci, int dst_vci, MPI_Aint * bytes_sent,
+                                                    int flags)
 {
     return MPIDI_POSIX_eager_func->send(grank, msg_hdr, am_hdr, am_hdr_sz, buf, count, datatype,
-                                        offset, src_vci, dst_vci, bytes_sent);
+                                        offset, src_vci, dst_vci, bytes_sent, flags);
 }
 
 MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_eager_recv_begin(int vci,
@@ -49,6 +50,11 @@ MPL_STATIC_INLINE_PREFIX void MPIDI_POSIX_eager_recv_completed_hook(int grank)
     MPIDI_POSIX_eager_func->recv_completed_hook(grank);
 }
 
+MPL_STATIC_INLINE_PREFIX size_t MPIDI_POSIX_eager_eager_limit(void)
+{
+    return MPIDI_POSIX_eager_func->eager_limit();
+}
+
 MPL_STATIC_INLINE_PREFIX size_t MPIDI_POSIX_eager_payload_limit(void)
 {
     return MPIDI_POSIX_eager_func->payload_limit();
@@ -65,11 +71,14 @@ MPL_STATIC_INLINE_PREFIX size_t MPIDI_POSIX_eager_buf_limit(void)
 
 #define __posix_eager_inline_stub__  0
 #define __posix_eager_inline_iqueue__  1
+#define __posix_eager_inline_flexlane__  2
 
 #if POSIX_EAGER_INLINE==__posix_eager_inline_stub__
 #include "../stub/posix_eager_inline.h"
 #elif POSIX_EAGER_INLINE==__posix_eager_inline_iqueue__
 #include "../iqueue/posix_eager_inline.h"
+#elif POSIX_EAGER_INLINE==__posix_eager_inline_flexlane__
+#include "../flexlane/posix_eager_inline.h"
 #else
 #error "No direct posix eager included"
 #endif

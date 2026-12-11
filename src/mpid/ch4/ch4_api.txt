@@ -49,6 +49,12 @@ Non Native API:
   am_isend : int
       NM*: rank, comm, handler_id, am_hdr, am_hdr_sz, data, count, datatype, src_vci, dst_vci, sreq
      SHM*: rank, comm, handler_id, am_hdr, am_hdr_sz, data, count, datatype, src_vci, dst_vci, sreq
+  am_send_hdr_with_flags : int
+      NM*: rank, comm, handler_id, am_hdr, am_hdr_sz, src_vci, dst_vci, am_flags
+     SHM*: rank, comm, handler_id, am_hdr, am_hdr_sz, src_vci, dst_vci, am_flags
+  am_isend_with_flags : int
+      NM*: rank, comm, handler_id, am_hdr, am_hdr_sz, data, count, datatype, src_vci, dst_vci, sreq, am_flags
+     SHM*: rank, comm, handler_id, am_hdr, am_hdr_sz, data, count, datatype, src_vci, dst_vci, sreq, am_flags
   am_send_hdr_reply : int
       NM*: comm, src_rank, handler_id, am_hdr, am_hdr_sz, src_vci, dst_vci
      SHM*: comm, src_rank, handler_id, am_hdr, am_hdr_sz, src_vci, dst_vci
@@ -299,6 +305,7 @@ PARAM:
     addr: MPIDI_av_entry_t *
     am_hdr: const void *
     am_hdr_sz: MPI_Aint
+    am_flags: int
     am_hdrs: struct iovec *
     appnum: int
     assert: int

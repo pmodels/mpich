@@ -118,7 +118,8 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_progress_send(int vci, int *made_progre
                                                        curr_sreq_hdr->msg_hdr,
                                                        curr_sreq_hdr->am_hdr, true,
                                                        curr_sreq_hdr->src_vci,
-                                                       curr_sreq_hdr->dst_vci);
+                                                       curr_sreq_hdr->dst_vci,
+                                                       curr_sreq_hdr->eager_flags);
 
                 break;
             case MPIDI_POSIX_AM_TYPE__SHORT:
@@ -131,7 +132,8 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_progress_send(int vci, int *made_progre
                                                     curr_sreq_hdr->count,
                                                     curr_sreq_hdr->datatype, curr_sreq_hdr->request,
                                                     true, curr_sreq_hdr->src_vci,
-                                                    curr_sreq_hdr->dst_vci);
+                                                    curr_sreq_hdr->dst_vci,
+                                                    curr_sreq_hdr->eager_flags);
 
                 break;
             default:
