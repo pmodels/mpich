@@ -115,6 +115,22 @@ cvars:
         collective I/O: one MPI_Allreduce(MPI_MAX) if true, two or three
         MPI_Allgather calls if false.
 
+    - name        : MPIR_CVAR_ROMIO_PTHREADIO
+      alt-env     : ROMIO_PTHREADIO
+      category    : ROMIO
+      type        : boolean
+      default     : false
+      class       : none
+      verbosity   : MPI_T_VERBOSITY_USER_BASIC
+      scope       : MPI_T_SCOPE_ALL_EQ
+      description : >-
+        Enables a very simple form of asynchronous I/O in two-phase
+        collective writes: a pthread does the writes of one round while the
+        main thread does the data aggregation of the next - useful for large
+        files where multiple rounds are required (more than cb_buffer_size of
+        data per aggregator). The user must ensure there is hardware resource
+        available for the thread to run.
+
 === END_MPI_T_CVAR_INFO_BLOCK ===
 */
 
@@ -124,6 +140,7 @@ int romio_onesided_no_rmw;
 int romio_onesided_always_rmw;
 int romio_onesided_inform_rmw;
 int romio_tunegather;
+int romio_pthreadio;
 
 #ifndef ROMIO_INSIDE_MPICH
 static int get_env_int(const char *name, int dflt)
@@ -142,6 +159,7 @@ void ad_get_env_vars(void)
     romio_onesided_always_rmw = MPIR_CVAR_ROMIO_ONESIDED_ALWAYS_RMW;
     romio_onesided_inform_rmw = MPIR_CVAR_ROMIO_ONESIDED_INFORM_RMW;
     romio_tunegather = MPIR_CVAR_ROMIO_TUNEGATHER;
+    romio_pthreadio = MPIR_CVAR_ROMIO_PTHREADIO;
 #else
     romio_write_aggmethod = get_env_int("ROMIO_WRITE_AGGMETHOD", 0);
     romio_read_aggmethod = get_env_int("ROMIO_READ_AGGMETHOD", 0);
@@ -149,6 +167,7 @@ void ad_get_env_vars(void)
     romio_onesided_always_rmw = get_env_int("ROMIO_ONESIDED_ALWAYS_RMW", 0);
     romio_onesided_inform_rmw = get_env_int("ROMIO_ONESIDED_INFORM_RMW", 0);
     romio_tunegather = get_env_int("ROMIO_TUNEGATHER", 1);
+    romio_pthreadio = get_env_int("ROMIO_PTHREADIO", 0);
 #endif
     if (romio_onesided_always_rmw)
         romio_onesided_no_rmw = 1;
