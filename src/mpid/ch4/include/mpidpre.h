@@ -243,6 +243,8 @@ typedef struct MPIDIG_req_t {
         struct {
             int target_rank;
             MPI_Datatype target_datatype;
+            void *batch;        /* get batch received into a host staging buffer, see
+                                 * MPIDIG_get_batch; NULL otherwise */
         } origin;
         struct {
             int origin_rank;
@@ -518,6 +520,11 @@ typedef struct MPIDIG_win_t {
     MPIR_cc_t local_cmpl_cnts;  /* increase at OP issuing, decrease at local completion */
     MPIR_cc_t remote_cmpl_cnts; /* increase at OP issuing, decrease at remote completion */
     MPIR_cc_t remote_acc_cmpl_cnts;     /* for acc only, increase at OP issuing, decrease at remote completion */
+    /* AM ops in flight on this window to off-node targets (netmod), all epoch types; used by RMA
+     * traffic control */
+    MPIR_cc_t am_inflight_cnts;
+    /* AM ops to off-node targets completed so far (wraps; differences only) */
+    MPIR_cc_t am_done_total;
 
     MPIDIG_win_sync_t sync;
     MPIDIG_win_info_args_t info_args;

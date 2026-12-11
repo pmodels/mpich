@@ -145,6 +145,7 @@ int MPIDIG_am_init(void)
     MPIDIG_am_reg_cb(MPIDIG_PUT_ACK, NULL, &MPIDIG_put_ack_target_msg_cb);
     MPIDIG_am_reg_cb(MPIDIG_GET_REQ, &MPIDIG_get_origin_cb, &MPIDIG_get_target_msg_cb);
     MPIDIG_am_reg_cb(MPIDIG_GET_ACK, &MPIDIG_get_ack_origin_cb, &MPIDIG_get_ack_target_msg_cb);
+    MPIDIG_am_reg_cb(MPIDIG_GET_BATCH_REQ, &MPIDIG_get_origin_cb, &MPIDIG_get_batch_target_msg_cb);
     MPIDIG_am_reg_cb(MPIDIG_CSWAP_REQ, &MPIDIG_cswap_origin_cb, &MPIDIG_cswap_target_msg_cb);
     MPIDIG_am_reg_cb(MPIDIG_CSWAP_ACK,
                      &MPIDIG_cswap_ack_origin_cb, &MPIDIG_cswap_ack_target_msg_cb);

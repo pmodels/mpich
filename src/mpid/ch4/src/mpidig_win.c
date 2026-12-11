@@ -359,6 +359,8 @@ static int win_init(MPI_Aint length, int disp_unit, MPIR_Win ** win_ptr, MPIR_In
     MPIDIG_WIN(win, mmap_addr) = NULL;
 
     MPIR_cc_set(&MPIDIG_WIN(win, local_cmpl_cnts), 0);
+    MPIR_cc_set(&MPIDIG_WIN(win, am_inflight_cnts), 0);
+    MPIR_cc_set(&MPIDIG_WIN(win, am_done_total), 0);
     MPIR_cc_set(&MPIDIG_WIN(win, remote_cmpl_cnts), 0);
     MPIR_cc_set(&MPIDIG_WIN(win, remote_acc_cmpl_cnts), 0);
 
