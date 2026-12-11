@@ -6,11 +6,14 @@
 #include "mpidimpl.h"
 #include "ucx_impl.h"
 
+/* The dynamic send and receive functions block until their UCX requests complete or time out. On
+ * timeout, a pending request is cancelled and waited for (see cancel_dynamic_request), as the OFI
+ * netmod does. The callbacks only set the done flag; the caller releases the request. */
+
 static void dynamic_send_cb(void *request, ucs_status_t status, void *user_data)
 {
     bool *done = user_data;
     *done = true;
-    ucp_request_release(request);
 }
 
 static void dynamic_recv_cb(void *request, ucs_status_t status,
@@ -18,7 +21,29 @@ static void dynamic_recv_cb(void *request, ucs_status_t status,
 {
     bool *done = user_data;
     *done = true;
-    /* request always released in MPIDI_UCX_dynamic_recv due to its blocking design */
+}
+
+/* Cancel a timed-out request and wait for its callback, so that UCX no longer refers to the
+ * caller's done flag and buffer when the caller returns. */
+static void cancel_dynamic_request(ucp_worker_h worker, ucs_status_ptr_t req, bool * done)
+{
+    ucp_request_cancel(worker, req);
+    while (!*done) {
+        ucp_worker_progress(worker);
+    }
+}
+
+static bool is_timed_out(MPL_time_t * time_start, int timeout)
+{
+    if (timeout <= 0) {
+        return false;
+    }
+
+    MPL_time_t time_now;
+    double time_gap;
+    MPL_wtime(&time_now);
+    MPL_wtime_diff(time_start, &time_now, &time_gap);
+    return time_gap > (double) timeout;
 }
 
 static uint64_t get_dynamic_match_bits(int context_id, int tag)
@@ -37,6 +62,7 @@ int MPIDI_UCX_dynamic_send(MPIR_Lpid remote_lpid, int tag, const void *buf, int 
     MPID_THREAD_ASSERT_IN_CS(VCI, MPIDI_VCI_LOCK(vci));
 #endif
 
+    ucp_worker_h worker = MPIDI_UCX_global.ctx[vci].worker;
     ucp_ep_h ep = MPIDI_UCX_AV_TO_EP(MPIDIU_lpid_to_av_slow(remote_lpid), vci, vci);
 
     bool done = false;
@@ -46,32 +72,26 @@ int MPIDI_UCX_dynamic_send(MPIR_Lpid remote_lpid, int tag, const void *buf, int 
         .user_data = &done,
     };
 
-    ucs_status_ptr_t status;
-    status = ucp_tag_send_nbx(ep, buf, size, ucx_tag, &param);
-
-    if (status == UCS_OK) {
-        done = true;
-    } else if (UCS_PTR_IS_ERR(status)) {
+    ucs_status_ptr_t req = ucp_tag_send_nbx(ep, buf, size, ucx_tag, &param);
+    if (UCS_PTR_IS_ERR(req)) {
         mpi_errno = MPI_ERR_PORT;
+        goto fn_exit;
+    } else if (req == NULL) {
+        /* completed in place */
         goto fn_exit;
     }
 
-    MPL_time_t time_start, time_now;
-    double time_gap;
+    MPL_time_t time_start;
     MPL_wtime(&time_start);
     while (!done) {
-        MPL_wtime(&time_now);
-        MPL_wtime_diff(&time_start, &time_now, &time_gap);
-        if (timeout > 0 && time_gap > (double) timeout) {
+        if (is_timed_out(&time_start, timeout)) {
+            cancel_dynamic_request(worker, req, &done);
             mpi_errno = MPI_ERR_PORT;
-            goto fn_exit;
+            break;
         }
-        ucp_worker_progress(MPIDI_UCX_global.ctx[vci].worker);
+        ucp_worker_progress(worker);
     }
-
-    if (status != UCS_OK) {
-        ucp_request_release(status);
-    }
+    ucp_request_release(req);
 
   fn_exit:
     return mpi_errno;
@@ -88,6 +108,8 @@ int MPIDI_UCX_dynamic_recv(int tag, void *buf, int size, int timeout)
     MPID_THREAD_ASSERT_IN_CS(VCI, MPIDI_VCI_LOCK(vci));
 #endif
 
+    ucp_worker_h worker = MPIDI_UCX_global.ctx[vci].worker;
+
     bool done = false;
     ucp_request_param_t param = {
         .op_attr_mask = UCP_OP_ATTR_FIELD_CALLBACK | UCP_OP_ATTR_FIELD_USER_DATA,
@@ -95,32 +117,26 @@ int MPIDI_UCX_dynamic_recv(int tag, void *buf, int size, int timeout)
         .user_data = &done,
     };
 
-    ucs_status_ptr_t status;
-    status =
-        ucp_tag_recv_nbx(MPIDI_UCX_global.ctx[vci].worker, buf, size, ucx_tag, tag_mask, &param);
-    if (status == UCS_OK) {
-        done = true;
-    } else if (UCS_PTR_IS_ERR(status)) {
+    ucs_status_ptr_t req = ucp_tag_recv_nbx(worker, buf, size, ucx_tag, tag_mask, &param);
+    if (UCS_PTR_IS_ERR(req)) {
         mpi_errno = MPI_ERR_PORT;
+        goto fn_exit;
+    } else if (req == NULL) {
+        /* completed in place */
         goto fn_exit;
     }
 
-    MPL_time_t time_start, time_now;
-    double time_gap;
+    MPL_time_t time_start;
     MPL_wtime(&time_start);
     while (!done) {
-        MPL_wtime(&time_now);
-        MPL_wtime_diff(&time_start, &time_now, &time_gap);
-        if (timeout > 0 && time_gap > (double) timeout) {
+        if (is_timed_out(&time_start, timeout)) {
+            cancel_dynamic_request(worker, req, &done);
             mpi_errno = MPI_ERR_PORT;
-            goto fn_exit;
+            break;
         }
-        ucp_worker_progress(MPIDI_UCX_global.ctx[vci].worker);
+        ucp_worker_progress(worker);
     }
-
-    if (status != UCS_OK) {
-        ucp_request_release(status);
-    }
+    ucp_request_release(req);
 
   fn_exit:
     return mpi_errno;
@@ -139,13 +155,15 @@ int MPIDI_UCX_dynamic_sendrecv(MPIR_Lpid remote_lpid, MPIR_Comm * peer_comm, int
 #endif
 
     uint64_t tag_mask = 0xffffffffffffffff;     /* for recv */
+    ucp_worker_h worker = MPIDI_UCX_global.ctx[vci].worker;
     MPIDI_av_entry_t *av = MPIDIU_lpid_to_av_slow(remote_lpid);
     ucp_ep_h ep = MPIDI_UCX_AV_TO_EP(av, vci, vci);
 
-    ucs_status_ptr_t status = (ucs_status_ptr_t) UCS_OK;
+    ucs_status_ptr_t send_req = NULL;
+    ucs_status_ptr_t recv_req = NULL;
 
     /* send */
-    bool send_done = false;
+    bool send_done = true;
     if (send_size > 0) {
         uint64_t ucx_tag = get_dynamic_match_bits(peer_comm->context_id, tag);
 
@@ -155,20 +173,20 @@ int MPIDI_UCX_dynamic_sendrecv(MPIR_Lpid remote_lpid, MPIR_Comm * peer_comm, int
             .user_data = &send_done,
         };
 
-        status = ucp_tag_send_nbx(ep, send_buf, send_size, ucx_tag, &send_param);
-        if (status == UCS_OK) {
-            send_done = true;
-        } else if (UCS_PTR_IS_ERR(status)) {
+        send_done = false;
+        send_req = ucp_tag_send_nbx(ep, send_buf, send_size, ucx_tag, &send_param);
+        if (UCS_PTR_IS_ERR(send_req)) {
             /* FIXME: better error */
+            send_req = NULL;
             mpi_errno = MPI_ERR_PORT;
             goto fn_exit;
+        } else if (send_req == NULL) {
+            send_done = true;
         }
-    } else {
-        send_done = true;
     }
 
     /* recv */
-    bool recv_done = false;
+    bool recv_done = true;
     if (recv_size > 0) {
         uint64_t ucx_tag = get_dynamic_match_bits(peer_comm->recvcontext_id, tag);
 
@@ -178,42 +196,45 @@ int MPIDI_UCX_dynamic_sendrecv(MPIR_Lpid remote_lpid, MPIR_Comm * peer_comm, int
             .user_data = &recv_done,
         };
 
-        status = ucp_tag_recv_nbx(MPIDI_UCX_global.ctx[vci].worker, recv_buf, recv_size,
-                                  ucx_tag, tag_mask, &recv_param);
-        if (status == UCS_OK) {
-            recv_done = true;
-        } else if (UCS_PTR_IS_ERR(status)) {
+        recv_done = false;
+        recv_req = ucp_tag_recv_nbx(worker, recv_buf, recv_size, ucx_tag, tag_mask, &recv_param);
+        if (UCS_PTR_IS_ERR(recv_req)) {
             /* FIXME: better error */
+            recv_req = NULL;
             mpi_errno = MPI_ERR_PORT;
             goto fn_exit;
+        } else if (recv_req == NULL) {
+            recv_done = true;
         }
-    } else {
-        recv_done = true;
     }
 
     /* wait */
     MPL_time_t time_start;
     MPL_wtime(&time_start);
     while (!send_done || !recv_done) {
-        ucp_worker_progress(MPIDI_UCX_global.ctx[vci].worker);
+        ucp_worker_progress(worker);
 
-        if (timeout > 0) {
-            MPL_time_t time_now;
-            double time_gap;
-            MPL_wtime(&time_now);
-            MPL_wtime_diff(&time_start, &time_now, &time_gap);
-            if (time_gap > (double) timeout) {
-                mpi_errno = MPIX_ERR_TIMEOUT;
-                break;
-            }
+        if (is_timed_out(&time_start, timeout)) {
+            mpi_errno = MPIX_ERR_TIMEOUT;
+            break;
         }
         MPID_THREAD_CS_YIELD(GLOBAL, MPIR_THREAD_GLOBAL_ALLFUNC_MUTEX);
         MPID_THREAD_CS_YIELD(VCI, MPIDI_VCI_LOCK(vci));
     }
 
   fn_exit:
-    if (status != UCS_OK) {
-        ucp_request_release(status);
+    /* also reached when the recv failed to post after the send was posted */
+    if (send_req) {
+        if (!send_done) {
+            cancel_dynamic_request(worker, send_req, &send_done);
+        }
+        ucp_request_release(send_req);
+    }
+    if (recv_req) {
+        if (!recv_done) {
+            cancel_dynamic_request(worker, recv_req, &recv_done);
+        }
+        ucp_request_release(recv_req);
     }
     return mpi_errno;
 }
