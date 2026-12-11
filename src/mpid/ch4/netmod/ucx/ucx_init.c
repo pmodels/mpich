@@ -301,6 +301,48 @@ int MPIDI_UCX_init_local(int *tag_bits)
     goto fn_exit;
 }
 
+static void drain_recv_cb(void *request, ucs_status_t status,
+                          const ucp_tag_recv_info_t * info, void *user_data)
+{
+    bool *done = user_data;
+    *done = true;
+}
+
+/* Receive and discard the dynamic-process messages that no accept matched, e.g. the connect
+ * messages of a client that timed out. Otherwise UCX warns about them when the worker is
+ * destroyed. All of them carry MPIDI_UCX_DYNPROC in the protocol bits, on vci 0. */
+static void drain_dynamic_messages(void)
+{
+    ucp_worker_h worker = MPIDI_UCX_global.ctx[0].worker;
+    uint64_t protocol_mask = MPIDI_UCX_TAG_AM | MPIDI_UCX_DYNPROC;
+
+    ucp_worker_progress(worker);
+    while (true) {
+        ucp_tag_recv_info_t info;
+        ucp_tag_message_h msg = ucp_tag_probe_nb(worker, MPIDI_UCX_DYNPROC, protocol_mask,
+                                                 1 /* remove */ , &info);
+        if (msg == NULL) {
+            break;
+        }
+
+        void *buf = MPL_malloc(info.length > 0 ? info.length : 1, MPL_MEM_OTHER);
+        bool done = false;
+        ucp_request_param_t param = {
+            .op_attr_mask = UCP_OP_ATTR_FIELD_CALLBACK | UCP_OP_ATTR_FIELD_USER_DATA,
+            .cb.recv = drain_recv_cb,
+            .user_data = &done,
+        };
+        ucs_status_ptr_t req = ucp_tag_msg_recv_nbx(worker, buf, info.length, msg, &param);
+        if (UCS_PTR_IS_PTR(req)) {
+            while (!done) {
+                ucp_worker_progress(worker);
+            }
+            ucp_request_release(req);
+        }
+        MPL_free(buf);
+    }
+}
+
 int MPIDI_UCX_mpi_finalize_hook(void)
 {
     int mpi_errno = MPI_SUCCESS;
@@ -316,6 +358,9 @@ int MPIDI_UCX_mpi_finalize_hook(void)
         mpi_errno = MPIR_pmi_barrier();
         MPIR_ERR_CHECK(mpi_errno);
     }
+
+    /* after the barrier, so that no peer in this job is still sending a connect */
+    drain_dynamic_messages();
 
     int p = 0;
     for (int i = 0; i < MPIR_Process.size; i++) {
