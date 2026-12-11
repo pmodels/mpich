@@ -318,6 +318,9 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_rma_win_cmpl_hook(MPIR_Win * win)
 {
     int mpi_errno = MPI_SUCCESS;
     MPIR_FUNC_ENTER;
+    /* pending traffic-control gets go out before the completion wait */
+    mpi_errno = MPIDI_OFI_tc_flush(win, -1);
+    MPIR_ERR_CHECK(mpi_errno);
     if (MPIDI_OFI_ENABLE_RMA) {
         /* network completion */
         int vci = MPIDI_WIN(win, am_vci);
@@ -336,6 +339,9 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_rma_win_local_cmpl_hook(MPIR_Win * win)
 {
     int mpi_errno = MPI_SUCCESS;
     MPIR_FUNC_ENTER;
+    /* pending traffic-control gets go out before the completion wait */
+    mpi_errno = MPIDI_OFI_tc_flush(win, -1);
+    MPIR_ERR_CHECK(mpi_errno);
     if (MPIDI_OFI_ENABLE_RMA) {
         /* network completion */
         int vci = MPIDI_WIN(win, am_vci);
@@ -350,11 +356,13 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_rma_win_local_cmpl_hook(MPIR_Win * win)
     goto fn_exit;
 }
 
-MPL_STATIC_INLINE_PREFIX int MPIDI_NM_rma_target_cmpl_hook(int rank ATTRIBUTE((unused)),
-                                                           MPIR_Win * win)
+MPL_STATIC_INLINE_PREFIX int MPIDI_NM_rma_target_cmpl_hook(int rank, MPIR_Win * win)
 {
     int mpi_errno = MPI_SUCCESS;
     MPIR_FUNC_ENTER;
+    /* pending traffic-control gets go out before the completion wait */
+    mpi_errno = MPIDI_OFI_tc_flush(win, rank);
+    MPIR_ERR_CHECK(mpi_errno);
     if (MPIDI_OFI_ENABLE_RMA) {
         /* network completion */
         int vci = MPIDI_WIN(win, am_vci);
@@ -369,11 +377,13 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_rma_target_cmpl_hook(int rank ATTRIBUTE((u
     goto fn_exit;
 }
 
-MPL_STATIC_INLINE_PREFIX int MPIDI_NM_rma_target_local_cmpl_hook(int rank ATTRIBUTE((unused)),
-                                                                 MPIR_Win * win)
+MPL_STATIC_INLINE_PREFIX int MPIDI_NM_rma_target_local_cmpl_hook(int rank, MPIR_Win * win)
 {
     int mpi_errno = MPI_SUCCESS;
     MPIR_FUNC_ENTER;
+    /* pending traffic-control gets go out before the completion wait */
+    mpi_errno = MPIDI_OFI_tc_flush(win, rank);
+    MPIR_ERR_CHECK(mpi_errno);
     if (MPIDI_OFI_ENABLE_RMA) {
         /* network completion */
         int vci = MPIDI_WIN(win, am_vci);
