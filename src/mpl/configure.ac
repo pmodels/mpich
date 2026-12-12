@@ -1072,8 +1072,10 @@ if test "$with_mpl_atomic_primitives" = "auto" \
 fi
 PAC_POP_FLAG([CFLAGS])
 
+mpl_have_native_atomics=no
 if test "$mpl_atomic_primitives_set" = "true" ; then
-    : # got native atomic support already
+    # got native atomic support already
+    mpl_have_native_atomics=yes
 elif test "$with_mpl_atomic_primitives" = "auto" \
         -o "$with_mpl_atomic_primitives" = "lock" ; then
     AC_DEFINE(USE_LOCK_BASED_PRIMITIVES, 1,
@@ -1093,6 +1095,55 @@ fi
 
 #######################################################################
 ## END OF ATOMIC CODE
+#######################################################################
+
+#######################################################################
+## START OF HELP THREADS CODE
+#######################################################################
+
+AC_ARG_ENABLE([help-threads],
+[AS_HELP_STRING([--enable-help-threads],[build the pool of helper threads that runs jobs such as large
+                memory copies in the background. It needs POSIX threads, native atomics and Linux.
+                (default is to enable it when possible)])],,[enable_help_threads=auto])
+
+if test "$enable_help_threads" != "no" ; then
+    AC_CHECK_HEADERS([linux/futex.h])
+    have_help_threads=no
+    if test "$with_thread_package" = "posix" -a "$mpl_have_native_atomics" = "yes" \
+            -a "$ac_cv_header_linux_futex_h" = "yes" ; then
+        have_help_threads=yes
+    fi
+    if test "$have_help_threads" = "yes" ; then
+        AC_DEFINE([ENABLE_HELP_THREADS],[1],[Define to build the helper thread pool])
+        AC_CACHE_CHECK([whether the compiler supports umwait],[pac_cv_have_waitpkg],[
+            AC_LINK_IFELSE([AC_LANG_SOURCE([[
+                #include <cpuid.h>
+                #include <immintrin.h>
+                int word;
+                __attribute__ ((target("waitpkg"))) static void wait_word(void)
+                {
+                    _umonitor(&word);
+                    _umwait(0, __builtin_ia32_rdtsc() + 1000);
+                }
+                int main(int argc, char **argv)
+                {
+                    unsigned int a, b, c, d;
+                    if (argc > 1 && __get_cpuid_count(7, 0, &a, &b, &c, &d))
+                        wait_word();
+                    return 0;
+                }
+            ]])],[pac_cv_have_waitpkg=yes],[pac_cv_have_waitpkg=no])
+        ])
+        if test "$pac_cv_have_waitpkg" = "yes" ; then
+            AC_DEFINE([HAVE_WAITPKG],[1],[Define if the compiler supports umonitor and umwait])
+        fi
+    elif test "$enable_help_threads" = "yes" ; then
+        AC_MSG_ERROR([--enable-help-threads needs POSIX threads, native atomics and Linux futex])
+    fi
+fi
+
+#######################################################################
+## END OF HELP THREADS CODE
 #######################################################################
 
 #######################################################################
