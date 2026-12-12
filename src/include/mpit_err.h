@@ -91,8 +91,10 @@
         goto fn_fail; \
     }
 
+/* MPI_T_PVAR_ALL_HANDLES may not be a valid pointer, so check it before dereferencing. Functions
+ * that accept it need to skip this check. */
 #define MPIT_ERRTEST_PVAR_HANDLE(handle_) \
-    if (handle_ == MPI_T_PVAR_HANDLE_NULL) { \
+    if ((handle_) == MPI_T_PVAR_HANDLE_NULL || (handle_) == MPI_T_PVAR_ALL_HANDLES) { \
         mpi_errno = MPI_T_ERR_INVALID_HANDLE; \
         goto fn_fail; \
     } else if ((handle_)->kind != MPIR_T_PVAR_HANDLE) { \
