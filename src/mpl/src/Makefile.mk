@@ -9,6 +9,7 @@ lib@MPLLIBNAME@_la_SOURCES += \
 include src/arch/Makefile.mk
 include src/atomic/Makefile.mk
 include src/bt/Makefile.mk
+include src/copyeng/Makefile.mk
 include src/dbg/Makefile.mk
 include src/env/Makefile.mk
 include src/mem/Makefile.mk

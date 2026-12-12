@@ -680,6 +680,49 @@ MPIR_hwtopo_gid_t MPIR_hwtopo_get_dev_parent_by_pci(int domain, int bus, int dev
     return gid;
 }
 
+int MPIR_hwtopo_get_bound_cores(int *cpus, int max_cores)
+{
+    int num_cores = 0;
+
+    if (!bindset_is_valid)
+        return num_cores;
+
+#ifdef HAVE_HWLOC
+    hwloc_cpuset_t cpuset = hwloc_bitmap_alloc();
+    hwloc_obj_t core = NULL;
+    while ((core = hwloc_get_next_obj_by_type(hwloc_topology, HWLOC_OBJ_CORE, core)) != NULL) {
+        hwloc_bitmap_and(cpuset, core->cpuset, bindset);
+        int cpu = hwloc_bitmap_first(cpuset);
+        if (cpu >= 0) {
+            if (num_cores < max_cores) {
+                cpus[num_cores] = cpu;
+            }
+            num_cores++;
+        }
+    }
+    hwloc_bitmap_free(cpuset);
+#endif
+    return num_cores;
+}
+
+int MPIR_hwtopo_get_max_disjoint_procs(void)
+{
+    int num_procs = 0;
+
+    if (!bindset_is_valid)
+        return num_procs;
+
+#ifdef HAVE_HWLOC
+    /* Use the complete cpuset, the topology may leave out the cpus that this process can't use */
+    int num_node_cpus = hwloc_bitmap_weight(hwloc_topology_get_complete_cpuset(hwloc_topology));
+    int num_bound_cpus = hwloc_bitmap_weight(bindset);
+    if (num_node_cpus > 0 && num_bound_cpus > 0) {
+        num_procs = num_node_cpus / num_bound_cpus;
+    }
+#endif
+    return num_procs;
+}
+
 int MPIR_hwtopo_get_num_numa_nodes(void)
 {
     int num_numa_nodes = 0;

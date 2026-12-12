@@ -32,12 +32,14 @@ typedef enum {
     MPIR_NULL_REQUEST = 0,
     MPIR_TYPEREP_REQUEST,
     MPIR_GPU_REQUEST,
+    MPIR_COPY_ENGINE_REQUEST,
 } MPIR_request_type_t;
 
 typedef struct {
     union {
         MPIR_Typerep_req y_req;
         MPL_gpu_request gpu_req;
+        MPL_copyeng_req_t *copyeng_req; /* freed on completion */
     } u;
     MPIR_request_type_t type;
 } MPIR_gpu_req;
@@ -161,6 +163,13 @@ MPL_STATIC_INLINE_PREFIX void MPIR_async_test(MPIR_gpu_req * areq, int *is_done)
                 areq->type = MPIR_NULL_REQUEST;
             }
             break;
+        case MPIR_COPY_ENGINE_REQUEST:
+            *is_done = MPL_copyeng_test(areq->u.copyeng_req);
+            if (*is_done) {
+                MPL_free(areq->u.copyeng_req);
+                areq->type = MPIR_NULL_REQUEST;
+            }
+            break;
         default:
             MPIR_Assert(0);
     }
@@ -170,8 +179,7 @@ MPL_STATIC_INLINE_PREFIX void MPIR_async_test(MPIR_gpu_req * areq, int *is_done)
 int MPIR_Localcopy(const void *sendbuf, MPI_Aint sendcount, MPI_Datatype sendtype,
                    void *recvbuf, MPI_Aint recvcount, MPI_Datatype recvtype);
 int MPIR_Ilocalcopy(const void *sendbuf, MPI_Aint sendcount, MPI_Datatype sendtype,
-                    void *recvbuf, MPI_Aint recvcount, MPI_Datatype recvtype,
-                    MPIR_Typerep_req * typerep_req);
+                    void *recvbuf, MPI_Aint recvcount, MPI_Datatype recvtype, MPIR_gpu_req * req);
 int MPIR_Localcopy_stream(const void *sendbuf, MPI_Aint sendcount, MPI_Datatype sendtype,
                           void *recvbuf, MPI_Aint recvcount, MPI_Datatype recvtype, void *stream);
 int MPIR_Localcopy_gpu(const void *sendbuf, MPI_Aint sendcount, MPI_Datatype sendtype,

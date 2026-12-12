@@ -127,6 +127,7 @@ void MPII_dump_debug_summary(void)
     print_setting("threadcomm", "disabled");
 #endif
 
+    MPIR_Help_threads_dump_summary();
     printf("==== data structure summary ====\n");
     printf("sizeof(MPIR_Comm): %zd\n", sizeof(MPIR_Comm));
     printf("sizeof(MPIR_Request): %zd\n", sizeof(MPIR_Request));

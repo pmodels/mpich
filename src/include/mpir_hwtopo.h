@@ -150,6 +150,19 @@ bool MPIR_hwtopo_is_dev_close_by_pci(int domain, int bus, int dev, int func);
 MPIR_hwtopo_gid_t MPIR_hwtopo_get_dev_parent_by_pci(int domain, int bus, int dev, int func);
 
 /*
+ * Get the physical cores that the process is bound to, or all cores if it is not bound. Stores one
+ * cpu (os index) for each core in cpus, up to max_cores. Returns the number of cores, which may be
+ * larger than max_cores, or 0 if it is unknown.
+ */
+int MPIR_hwtopo_get_bound_cores(int *cpus, int max_cores);
+
+/*
+ * Return how many processes can be bound to as many cpus as this one without sharing any cpu of
+ * the node, or 0 if it is unknown.
+ */
+int MPIR_hwtopo_get_max_disjoint_procs(void);
+
+/*
  * Return the number of numa nodes.
  * This function is used to determine if a node is in SPR SNC4 mode
  */

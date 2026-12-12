@@ -195,10 +195,10 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_do_put(const void *origin_addr,
         /* If MR-preferred is set, switch to nonblocking version which may slightly
          * increase per-op+flush overhead. */
         MPIR_gpu_req yreq;
-        yreq.type = MPIR_TYPEREP_REQUEST;
         mpi_errno = MPIR_Ilocalcopy(origin_addr, origin_count, origin_datatype,
-                                    target_addr, target_count, target_datatype, &yreq.u.y_req);
-        MPIDI_POSIX_rma_outstanding_req_enqueu(yreq, &win->dev.shm.posix);
+                                    target_addr, target_count, target_datatype, &yreq);
+        if (yreq.type != MPIR_NULL_REQUEST)
+            MPIDI_POSIX_rma_outstanding_req_enqueu(yreq, &win->dev.shm.posix);
     } else {
         /* By default issuing blocking copy for lower per-op latency. */
         mpi_errno = MPIR_Localcopy(origin_addr, origin_count, origin_datatype,
@@ -297,11 +297,11 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_do_get(void *origin_addr,
         /* If MR-preferred is set, switch to nonblocking version which may slightly
          * increase per-op+flush overhead. */
         MPIR_gpu_req yreq;
-        yreq.type = MPIR_TYPEREP_REQUEST;
         mpi_errno = MPIR_Ilocalcopy(target_addr, target_count,
                                     target_datatype, origin_addr, origin_count, origin_datatype,
-                                    &yreq.u.y_req);
-        MPIDI_POSIX_rma_outstanding_req_enqueu(yreq, &win->dev.shm.posix);
+                                    &yreq);
+        if (yreq.type != MPIR_NULL_REQUEST)
+            MPIDI_POSIX_rma_outstanding_req_enqueu(yreq, &win->dev.shm.posix);
     } else {
         /* By default issuing blocking copy for lower per-op latency. */
         mpi_errno = MPIR_Localcopy(target_addr, target_count, target_datatype,
@@ -536,9 +536,11 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_mpi_rput(const void *origin_addr,
 
     int vci = MPIDI_WIN(win, am_vci);
     MPID_THREAD_CS_ENTER(VCI, MPIDI_VCI_LOCK(vci));
+    /* The request is returned complete, so the copy has to be done. Don't queue it until the
+     * next flush. */
     mpi_errno = MPIDI_POSIX_do_put(origin_addr, origin_count, origin_datatype,
                                    target_rank, target_disp, target_count, target_datatype, win,
-                                   winattr);
+                                   winattr & ~((unsigned) MPIDI_WINATTR_MR_PREFERRED));
     if (mpi_errno == MPI_SUCCESS) {
         *request = MPIR_Request_create_complete(MPIR_REQUEST_KIND__RMA);
     }
@@ -804,9 +806,11 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_mpi_rget(void *origin_addr,
 
     int vci = MPIDI_WIN(win, am_vci);
     MPID_THREAD_CS_ENTER(VCI, MPIDI_VCI_LOCK(vci));
+    /* The request is returned complete, so the copy has to be done. Don't queue it until the
+     * next flush. */
     mpi_errno = MPIDI_POSIX_do_get(origin_addr, origin_count, origin_datatype,
                                    target_rank, target_disp, target_count, target_datatype, win,
-                                   winattr);
+                                   winattr & ~((unsigned) MPIDI_WINATTR_MR_PREFERRED));
     if (mpi_errno == MPI_SUCCESS) {
         *request = MPIR_Request_create_complete(MPIR_REQUEST_KIND__RMA);
     }
