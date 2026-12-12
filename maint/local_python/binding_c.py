@@ -2641,7 +2641,12 @@ def dump_validation(func, t):
     elif RE.match(r'mpit_(enum|cvar|pvar)_handle', kind, re.I):
         T = RE.m.group(1).upper()
         G.err_codes['MPI_T_ERR_INVALID_HANDLE'] = 1
-        G.out.append("MPIT_ERRTEST_%s_HANDLE(%s);" % (T, name))
+        if RE.match(r'mpi_t_pvar_(start|stop|reset)$', func_name, re.IGNORECASE):
+            dump_if_open("%s != MPI_T_PVAR_ALL_HANDLES" % name)
+            G.out.append("MPIT_ERRTEST_%s_HANDLE(%s);" % (T, name))
+            dump_if_close()
+        else:
+            G.out.append("MPIT_ERRTEST_%s_HANDLE(%s);" % (T, name))
     elif kind == "mpit_enum_item":
         # note: name is "enum_, index_"
         G.err_codes['MPI_T_ERR_INVALID_ITEM'] = 1
