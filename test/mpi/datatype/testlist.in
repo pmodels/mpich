@@ -18,6 +18,7 @@ typecommit 1
 @fortran_tests@typename 1
 @lbub_tests@typename_oldapi 1 strict=FALSE
 typefree 1
+type_size_undefined 1
 zeroparms 1
 concurrent_irecv 3
 getpartelm 2

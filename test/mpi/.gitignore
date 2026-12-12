@@ -397,6 +397,7 @@
 /datatype/typecommit
 /datatype/typefree
 /datatype/type_large
+/datatype/type_size_undefined
 /datatype/typelb
 /datatype/typename
 /datatype/typename_oldapi
