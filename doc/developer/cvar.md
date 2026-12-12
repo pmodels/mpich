@@ -8,7 +8,7 @@
 - [Process Management](#process-management) (7)
 - [ROMIO (MPI-IO)](#romio-mpi-io) (7)
 - [Debugging and Development](#debugging-and-development) (15)
-- [Other](#other) (26)
+- [Other](#other) (33)
 
 ## Collective Algorithms
 
@@ -3689,6 +3689,33 @@ Controls whether `MPI_Comm_split` uses the qsort-based sorting path when orderin
 
 Used in functions: `MPIU_Sort_inttable`, `MPIR_Comm_split_impl`
 
+### MPIR_CVAR_COPY_ENGINE
+
+Selects the engine for asynchronous copies between host buffers. It is used for contiguous copies of at least `MPIR_CVAR_COPY_ENGINE_MIN_SIZE` bytes in the receive of an intranode message with XPMEM, and in `MPI_Put` and `MPI_Get` on shared memory windows, unless the window has the info hint `perf_preference=lat`. When active, the copy runs in the background and finishes without the calling thread.
+
+* auto - default, use the helper threads if there are any.
+* none - the calling thread does the copies.
+* threads - the helper threads do the copies, see `MPIR_CVAR_HELP_THREADS`.
+
+Used in functions: `MPIR_Help_threads_init`
+
+### MPIR_CVAR_COPY_ENGINE_MAX_HELPERS
+
+Sets the largest number of helper threads that work on the same copy in the copy engine. It is used when `MPIR_CVAR_COPY_ENGINE` selects the helper threads. A few helpers per process may be enough to saturate the memory bandwidth when all processes on a node copy at the same time.
+
+* 0 - default, all helper threads can work on the same copy.
+* positive integer - the largest number of helper threads for each copy.
+
+Used in functions: `init_copy_engine`
+
+### MPIR_CVAR_COPY_ENGINE_MIN_SIZE
+
+Sets the size in bytes of the smallest copy that uses the copy engine. It is used when `MPIR_CVAR_COPY_ENGINE` is active. Smaller copies are done by the calling thread, because waking the helper threads takes up to a few hundred microseconds.
+
+* integer - default is 4194304, represents the smallest copy in bytes. Values below 1 are the same as 1.
+
+Used in functions: `init_copy_engine`
+
 ### MPIR_CVAR_COREDUMP_ON_ABORT
 
 Controls whether MPICH calls libc `abort()` from the device abort path. It is used after abort diagnostics are emitted and debugger abort state is set, before the normal process-manager abort or direct exit handling. It does not rely on any other CVAR or mode being active. When active, this CVAR enables aborting through libc so the process can generate a core dump.
@@ -3819,6 +3846,33 @@ Controls whether the GPU backend is requested to use immediate command lists for
 * true - request immediate command lists for GPU copy operations.
 
 Used in functions: `MPII_init_gpu`
+
+### MPIR_CVAR_HELP_THREADS
+
+Sets the number of helper threads in each process. Helper threads run internal work, such as large memory copies, in the background. They are created in `MPI_Init` and sleep when there is no work. They are bound to cores only if the process is bound to its own cores. It is effective only if MPICH is configured with the helper threads, which is the default on Linux.
+
+* -1 - default, one for each physical core that the process is bound to, except the first core. If the processes on a node share their cores, for example because they are not bound, each process only counts its part of them. There are no helper threads if `MPIR_CVAR_COPY_ENGINE` is `none`.
+* 0 - no helper threads.
+* positive integer - the number of helper threads. If there are more than cores, they share the cores.
+
+Used in functions: `MPIR_Help_threads_init`
+
+### MPIR_CVAR_HELP_THREADS_IDLE
+
+Selects how the helper threads wait for work. It is used when there are helper threads, see `MPIR_CVAR_HELP_THREADS`.
+
+* sleep - default, stay awake for `MPIR_CVAR_HELP_THREADS_LINGER_US`, then sleep in the kernel.
+* umwait - never sleep, but wait with the `umwait` instruction. The helper threads start work faster, but keep their cores busy. Same as `sleep` if the CPU does not support it.
+
+Used in functions: `init_pool`
+
+### MPIR_CVAR_HELP_THREADS_LINGER_US
+
+Sets how long an idle helper thread stays awake before it sleeps, in microseconds. It speeds up work that comes in quick succession, and costs CPU time after each piece of work. It is used when there are helper threads, see `MPIR_CVAR_HELP_THREADS`.
+
+* integer - default is 200, represents the time in microseconds.
+
+Used in functions: `init_pool`
 
 ### MPIR_CVAR_PRINT_ERROR_STACK
 
