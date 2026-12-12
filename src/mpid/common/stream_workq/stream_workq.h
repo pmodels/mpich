@@ -45,5 +45,6 @@ int MPIDU_stream_workq_free_event(MPL_gpu_event_t * event);
 int MPIDU_stream_workq_enqueue(MPIDU_stream_workq_t * workq, MPIDU_stream_workq_op_t * op);
 void MPIDU_stream_workq_progress_ops(int vci);
 void MPIDU_stream_workq_progress_wait_list(int vci);
+bool MPIDU_stream_workq_is_empty(MPIDU_stream_workq_t * workq);
 
 #endif /* MPIDU_STREAM_WORKQ_H_INCLUDED */

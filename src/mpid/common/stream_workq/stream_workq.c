@@ -174,6 +174,12 @@ void MPIDU_stream_workq_progress_ops(int vci)
     }
 }
 
+/* true when every enqueued op has been issued and has completed */
+bool MPIDU_stream_workq_is_empty(MPIDU_stream_workq_t * workq)
+{
+    return workq->op_head == NULL && utarray_len(workq->wait_list) == 0;
+}
+
 void MPIDU_stream_workq_progress_wait_list(int vci)
 {
     void **ptr_array = ut_ptr_array(workq_list);
