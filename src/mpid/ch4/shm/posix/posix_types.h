@@ -116,6 +116,11 @@ MPL_STATIC_INLINE_PREFIX void MPIDI_POSIX_rma_outstanding_req_flushall(MPIDI_POS
                 mpi_errno = MPL_gpu_test(&req->yreq.u.gpu_req, &completed);
                 MPIR_Assert(mpi_errno == MPI_SUCCESS);
             }
+        } else if (req->yreq.type == MPIR_COPY_ENGINE_REQUEST) {
+            int completed = 0;
+            while (!completed) {
+                MPIR_async_test(&req->yreq, &completed);
+            }
         } else {
             MPIR_Assert(req->yreq.type == MPIR_NULL_REQUEST);
         }

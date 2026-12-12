@@ -16,5 +16,6 @@ mpi_core_sources +=   \
     src/util/mpir_hwtopo.c     \
     src/util/mpir_nettopo.c    \
     src/util/mpir_async_things.c \
+    src/util/mpir_help_threads.c \
     src/util/mpir_range_cache.c \
     src/util/mpir_progress_hook.c

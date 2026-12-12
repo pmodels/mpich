@@ -482,6 +482,40 @@ int MPIR_Localcopy(const void *sendbuf, MPI_Aint sendcount, MPI_Datatype sendtyp
     goto fn_exit;
 }
 
+/* Starts the copy in the copy engine if it can do it. Otherwise sets req to MPIR_NULL_REQUEST. */
+static void try_copy_engine(const void *sendbuf, MPI_Aint sendcount, MPI_Datatype sendtype,
+                            void *recvbuf, MPI_Aint recvcount, MPI_Datatype recvtype,
+                            MPIR_gpu_req * req)
+{
+    req->type = MPIR_NULL_REQUEST;
+
+    MPI_Aint sendsize, recvsize;
+    MPIR_Datatype_get_size_macro(sendtype, sendsize);
+    MPIR_Datatype_get_size_macro(recvtype, recvsize);
+    MPI_Aint copy_sz = MPL_MIN(sendsize * sendcount, recvsize * recvcount);
+    if (!MPIR_Copy_engine_is_eligible(copy_sz)) {
+        return;
+    }
+
+    int sendtype_iscontig, recvtype_iscontig;
+    MPIR_Datatype_is_contig(sendtype, &sendtype_iscontig);
+    MPIR_Datatype_is_contig(recvtype, &recvtype_iscontig);
+    if (!sendtype_iscontig || !recvtype_iscontig) {
+        return;
+    }
+
+    MPI_Aint true_extent, sendtype_true_lb, recvtype_true_lb;
+    MPIR_Type_get_true_extent_impl(sendtype, &sendtype_true_lb, &true_extent);
+    MPIR_Type_get_true_extent_impl(recvtype, &recvtype_true_lb, &true_extent);
+    const void *send_ptr = MPIR_get_contig_ptr(sendbuf, sendtype_true_lb);
+    void *recv_ptr = MPIR_get_contig_ptr(recvbuf, recvtype_true_lb);
+    if (!MPIR_GPU_query_pointer_is_host(send_ptr) || !MPIR_GPU_query_pointer_is_host(recv_ptr)) {
+        return;
+    }
+
+    MPIR_Copy_engine_icopy(recv_ptr, send_ptr, copy_sz, req);
+}
+
 int MPIR_Ilocalcopy(const void *sendbuf, MPI_Aint sendcount, MPI_Datatype sendtype,
                     void *recvbuf, MPI_Aint recvcount, MPI_Datatype recvtype, MPIR_gpu_req * req)
 {
@@ -492,7 +526,11 @@ int MPIR_Ilocalcopy(const void *sendbuf, MPI_Aint sendcount, MPI_Datatype sendty
     MPIR_DATATYPE_ASSERT_BUILTIN(sendtype);
     MPIR_DATATYPE_ASSERT_BUILTIN(recvtype);
 
-    req->type = MPIR_NULL_REQUEST;
+    try_copy_engine(sendbuf, sendcount, sendtype, recvbuf, recvcount, recvtype, req);
+    if (req->type != MPIR_NULL_REQUEST) {
+        goto fn_exit;
+    }
+
     mpi_errno = do_localcopy(sendbuf, sendcount, sendtype, 0, recvbuf, recvcount, recvtype,
                              0, LOCALCOPY_NONBLOCKING, &req->u.y_req);
     MPIR_ERR_CHECK(mpi_errno);
