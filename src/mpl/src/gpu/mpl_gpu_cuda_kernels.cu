@@ -32,7 +32,18 @@ void MPL_gpu_enqueue_trigger(volatile int *var, cudaStream_t stream)
 extern "C"
 void MPL_gpu_enqueue_wait(volatile int *var, cudaStream_t stream)
 {
+    static bool use_stream_memop = true;
     cudaError_t cerr;
+
+    if (use_stream_memop) {
+        /* wait with a stream memory op; a spinning kernel can deadlock with host CUDA calls */
+        CUresult ret = cuStreamWaitValue32((CUstream) stream, (CUdeviceptr) var, 0,
+                                           CU_STREAM_WAIT_VALUE_EQ);
+        if (ret == CUDA_SUCCESS) {
+            return;
+        }
+        use_stream_memop = false;
+    }
 
     void *args[] = {&var};
     cerr = cudaLaunchKernel((const void *) MPL_gpu_kernel_wait, dim3(1,1,1), dim3(1,1,1),
