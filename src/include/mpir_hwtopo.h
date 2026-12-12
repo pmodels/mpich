@@ -150,6 +150,12 @@ bool MPIR_hwtopo_is_dev_close_by_pci(int domain, int bus, int dev, int func);
 MPIR_hwtopo_gid_t MPIR_hwtopo_get_dev_parent_by_pci(int domain, int bus, int dev, int func);
 
 /*
+ * Return the number of physical cores of the node, or 0 if it is unknown. It does not depend on the
+ * cores that this process is bound to.
+ */
+int MPIR_hwtopo_get_num_cores(void);
+
+/*
  * Return the number of numa nodes.
  * This function is used to determine if a node is in SPR SNC4 mode
  */
