@@ -8,6 +8,15 @@
 /* Allow per-thread level disabling GPU path */
 MPL_TLS bool MPIR_disable_gpu_tls = false;
 
+/* CUDA calls are not allowed in a host function. Don't use it on MPIR_gpu_free_host. */
+#define CALL_IN_HOSTFN(call) \
+    do { \
+        MPIR_disable_gpu_tls = true; \
+        int mpi_errno = call; \
+        MPIR_disable_gpu_tls = false; \
+        MPIR_Assertp(mpi_errno == MPI_SUCCESS); \
+    } while (0)
+
 /* send enqueue */
 struct send_data {
     const void *buf;
@@ -25,33 +34,22 @@ struct send_data {
 
 static void send_enqueue_cb(void *data)
 {
-    int mpi_errno;
     MPIR_Request *request_ptr = NULL;
-
-    /* the buffers are host memory; avoid GPU functions, which are not allowed
-     * in a GPU stream host callback */
-    MPIR_disable_gpu_tls = true;
 
     struct send_data *p = data;
     if (p->host_buf) {
         MPIR_Assertp(p->actual_pack_bytes == p->data_sz);
 
-        mpi_errno =
-            MPID_Send(p->host_buf, p->data_sz, MPIR_BYTE_INTERNAL, p->dest, p->tag, p->comm_ptr, 0,
-                      &request_ptr);
+        CALL_IN_HOSTFN(MPID_Send(p->host_buf, p->data_sz, MPIR_BYTE_INTERNAL, p->dest,
+                                 p->tag, p->comm_ptr, 0, &request_ptr));
     } else {
-        mpi_errno = MPID_Send(p->buf, p->count, p->datatype, p->dest, p->tag, p->comm_ptr,
-                              0, &request_ptr);
+        CALL_IN_HOSTFN(MPID_Send(p->buf, p->count, p->datatype, p->dest, p->tag,
+                                 p->comm_ptr, 0, &request_ptr));
     }
-    MPIR_Assertp(mpi_errno == MPI_SUCCESS);
     MPIR_Assertp(request_ptr != NULL);
 
-    mpi_errno = MPIR_Wait(request_ptr, MPI_STATUS_IGNORE);
+    CALL_IN_HOSTFN(MPIR_Wait(request_ptr, MPI_STATUS_IGNORE));
     MPIR_Request_free(request_ptr);
-    MPIR_Assertp(mpi_errno == MPI_SUCCESS);
-
-    /* before freeing host_buf, which MPIR_gpu_free_host would otherwise free as malloc memory */
-    MPIR_disable_gpu_tls = false;
 
     if (p->host_buf) {
         MPIR_gpu_free_host(p->host_buf);
@@ -121,36 +119,26 @@ struct recv_data {
 
 static void recv_enqueue_cb(void *data)
 {
-    int mpi_errno;
     MPIR_Request *request_ptr = NULL;
-
-    /* the buffers are host memory; avoid GPU functions, which are not allowed
-     * in a GPU stream host callback */
-    MPIR_disable_gpu_tls = true;
 
     struct recv_data *p = data;
     if (p->host_buf) {
-        mpi_errno =
-            MPID_Recv(p->host_buf, p->data_sz, MPIR_BYTE_INTERNAL, p->source, p->tag, p->comm_ptr,
-                      0, p->status, &request_ptr);
+        CALL_IN_HOSTFN(MPID_Recv(p->host_buf, p->data_sz, MPIR_BYTE_INTERNAL, p->source,
+                                 p->tag, p->comm_ptr, 0, p->status, &request_ptr));
     } else {
-        mpi_errno = MPID_Recv(p->buf, p->count, p->datatype, p->source, p->tag, p->comm_ptr,
-                              0, p->status, &request_ptr);
+        CALL_IN_HOSTFN(MPID_Recv(p->buf, p->count, p->datatype, p->source, p->tag,
+                                 p->comm_ptr, 0, p->status, &request_ptr));
     }
-    MPIR_Assertp(mpi_errno == MPI_SUCCESS);
     MPIR_Assertp(request_ptr != NULL);
 
-    mpi_errno = MPIR_Wait(request_ptr, p->status);
+    CALL_IN_HOSTFN(MPIR_Wait(request_ptr, p->status));
     MPIR_Request_free(request_ptr);
-    MPIR_Assertp(mpi_errno == MPI_SUCCESS);
 
     if (!p->host_buf) {
         /* we are done */
         MPIR_Comm_release(p->comm_ptr);
         MPL_free(p);
     }
-
-    MPIR_disable_gpu_tls = false;
 }
 
 static void recv_stream_cleanup_cb(void *data)
@@ -214,30 +202,21 @@ int MPIR_Recv_enqueue_impl(void *buf, MPI_Aint count, MPI_Datatype datatype,
 /* ---- isend enqueue ---- */
 static void isend_enqueue_cb(void *data)
 {
-    int mpi_errno;
     MPIR_Request *request_ptr = NULL;
-
-    /* the buffers are host memory; avoid GPU functions, which are not allowed
-     * in a GPU stream host callback */
-    MPIR_disable_gpu_tls = true;
 
     struct send_data *p = data;
     if (p->host_buf) {
         MPIR_Assertp(p->actual_pack_bytes == p->data_sz);
 
-        mpi_errno =
-            MPID_Send(p->host_buf, p->data_sz, MPIR_BYTE_INTERNAL, p->dest, p->tag, p->comm_ptr, 0,
-                      &request_ptr);
+        CALL_IN_HOSTFN(MPID_Send(p->host_buf, p->data_sz, MPIR_BYTE_INTERNAL, p->dest,
+                                 p->tag, p->comm_ptr, 0, &request_ptr));
     } else {
-        mpi_errno = MPID_Send(p->buf, p->count, p->datatype, p->dest, p->tag, p->comm_ptr,
-                              0, &request_ptr);
+        CALL_IN_HOSTFN(MPID_Send(p->buf, p->count, p->datatype, p->dest, p->tag,
+                                 p->comm_ptr, 0, &request_ptr));
     }
-    MPIR_Assertp(mpi_errno == MPI_SUCCESS);
     MPIR_Assertp(request_ptr != NULL);
 
     p->req->u.enqueue.real_request = request_ptr;
-
-    MPIR_disable_gpu_tls = false;
 }
 
 int MPIR_Isend_enqueue_impl(const void *buf, MPI_Aint count, MPI_Datatype datatype,
@@ -292,28 +271,19 @@ int MPIR_Isend_enqueue_impl(const void *buf, MPI_Aint count, MPI_Datatype dataty
 /* ---- irecv enqueue ---- */
 static void irecv_enqueue_cb(void *data)
 {
-    int mpi_errno;
     MPIR_Request *request_ptr = NULL;
-
-    /* the buffers are host memory; avoid GPU functions, which are not allowed
-     * in a GPU stream host callback */
-    MPIR_disable_gpu_tls = true;
 
     struct recv_data *p = data;
     if (p->host_buf) {
-        mpi_errno =
-            MPID_Recv(p->host_buf, p->data_sz, MPIR_BYTE_INTERNAL, p->source, p->tag, p->comm_ptr,
-                      0, p->status, &request_ptr);
+        CALL_IN_HOSTFN(MPID_Recv(p->host_buf, p->data_sz, MPIR_BYTE_INTERNAL, p->source,
+                                 p->tag, p->comm_ptr, 0, p->status, &request_ptr));
     } else {
-        mpi_errno = MPID_Recv(p->buf, p->count, p->datatype, p->source, p->tag, p->comm_ptr,
-                              0, p->status, &request_ptr);
+        CALL_IN_HOSTFN(MPID_Recv(p->buf, p->count, p->datatype, p->source, p->tag,
+                                 p->comm_ptr, 0, p->status, &request_ptr));
     }
-    MPIR_Assertp(mpi_errno == MPI_SUCCESS);
     MPIR_Assertp(request_ptr != NULL);
 
     p->req->u.enqueue.real_request = request_ptr;
-
-    MPIR_disable_gpu_tls = false;
 }
 
 int MPIR_Irecv_enqueue_impl(void *buf, MPI_Aint count, MPI_Datatype datatype,
@@ -367,7 +337,6 @@ int MPIR_Irecv_enqueue_impl(void *buf, MPI_Aint count, MPI_Datatype datatype,
 /* ---- wait enqueue ---- */
 static void wait_enqueue_cb(void *data)
 {
-    int mpi_errno;
     MPIR_Request *enqueue_req = data;
     MPIR_Request *real_req = enqueue_req->u.enqueue.real_request;
     MPIR_Assert(real_req);
@@ -375,11 +344,8 @@ static void wait_enqueue_cb(void *data)
     if (enqueue_req->u.enqueue.is_send) {
         struct send_data *p = enqueue_req->u.enqueue.data;
 
-        MPIR_disable_gpu_tls = true;
-        mpi_errno = MPIR_Wait(real_req, MPI_STATUS_IGNORE);
-        MPIR_disable_gpu_tls = false;
+        CALL_IN_HOSTFN(MPIR_Wait(real_req, MPI_STATUS_IGNORE));
         MPIR_Request_free(real_req);
-        MPIR_Assertp(mpi_errno == MPI_SUCCESS);
 
         if (p->host_buf) {
             MPIR_gpu_free_host(p->host_buf);
@@ -389,11 +355,8 @@ static void wait_enqueue_cb(void *data)
     } else {
         struct recv_data *p = enqueue_req->u.enqueue.data;
 
-        MPIR_disable_gpu_tls = true;
-        mpi_errno = MPIR_Wait(real_req, p->status);
-        MPIR_disable_gpu_tls = false;
+        CALL_IN_HOSTFN(MPIR_Wait(real_req, p->status));
         MPIR_Request_free(real_req);
-        MPIR_Assertp(mpi_errno == MPI_SUCCESS);
 
         if (!p->host_buf) {
             MPIR_Comm_release(p->comm_ptr);
@@ -454,9 +417,7 @@ static void waitall_enqueue_cb(void *data)
         reqs[i] = enqueue_req->u.enqueue.real_request;
     }
 
-    MPIR_disable_gpu_tls = true;
-    MPIR_Waitall(p->count, reqs, p->array_of_statuses);
-    MPIR_disable_gpu_tls = false;
+    CALL_IN_HOSTFN(MPIR_Waitall(p->count, reqs, p->array_of_statuses));
 
     for (int i = 0; i < p->count; i++) {
         MPIR_Request *enqueue_req;
@@ -587,8 +548,7 @@ int MPIR_Waitall_enqueue_impl(int count, MPI_Request * array_of_requests,
     do { \
         if (tmpbuf) { \
             MPI_Aint actual_unpack_bytes; \
-            mpi_errno = MPIR_Typerep_unpack(tmpbuf, data_sz, hostbuf, count, datatype, 0, &actual_unpack_bytes, MPIR_TYPEREP_FLAG_NONE); \
-            MPIR_Assertp(mpi_errno == MPI_SUCCESS); \
+            CALL_IN_HOSTFN(MPIR_Typerep_unpack(tmpbuf, data_sz, hostbuf, count, datatype, 0, &actual_unpack_bytes, MPIR_TYPEREP_FLAG_NONE)); \
             MPIR_Assertp(actual_unpack_bytes == data_sz); \
         } \
     } while (0)
@@ -597,8 +557,7 @@ int MPIR_Waitall_enqueue_impl(int count, MPI_Request * array_of_requests,
     do { \
         if (tmpbuf) { \
             MPI_Aint actual_pack_bytes; \
-            mpi_errno = MPIR_Typerep_pack(hostbuf, count, datatype, 0, tmpbuf, data_sz, &actual_pack_bytes, MPIR_TYPEREP_FLAG_NONE); \
-            MPIR_Assertp(mpi_errno == MPI_SUCCESS); \
+            CALL_IN_HOSTFN(MPIR_Typerep_pack(hostbuf, count, datatype, 0, tmpbuf, data_sz, &actual_pack_bytes, MPIR_TYPEREP_FLAG_NONE)); \
             MPIR_Assertp(actual_pack_bytes == data_sz); \
         } \
     } while (0)
@@ -621,11 +580,6 @@ struct allreduce_data {
 
 static void allreduce_enqueue_cb(void *data)
 {
-    int mpi_errno;
-
-    /* avoid GPU functions */
-    MPIR_disable_gpu_tls = true;
-
     struct allreduce_data *p = data;
 
     const void *sendbuf = p->sendbuf;
@@ -646,8 +600,8 @@ static void allreduce_enqueue_cb(void *data)
         }
     }
 
-    mpi_errno = MPIR_Allreduce_impl(sendbuf, recvbuf, p->count, p->datatype, p->op, p->comm_ptr);
-    MPIR_Assertp(mpi_errno == MPI_SUCCESS);
+    CALL_IN_HOSTFN(MPIR_Allreduce_impl(sendbuf, recvbuf, p->count, p->datatype, p->op,
+                                       p->comm_ptr));
 
     if (p->host_recvbuf) {
         HOST_SWAPBACK_IN_CB(p->host_recvbuf, p->count, p->datatype, p->tmp_buf, p->data_sz);
@@ -659,8 +613,6 @@ static void allreduce_enqueue_cb(void *data)
         MPL_free(p->tmp_buf);
         MPL_free(p);
     }
-
-    MPIR_disable_gpu_tls = false;
 }
 
 static void allred_stream_cleanup_cb(void *data)
