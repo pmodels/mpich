@@ -1147,6 +1147,35 @@ fi
 #######################################################################
 
 #######################################################################
+## START OF COPY ENGINE CODE
+#######################################################################
+
+AC_ARG_WITH([copy-engine],
+[AS_HELP_STRING([--with-copy-engine=threads],[build the engine for asynchronous memory copies.
+                threads runs the copies on the helper threads, see --enable-help-threads.
+                dsa (Intel Data Streaming Accelerator) is not implemented yet.
+                (default is threads when the helper threads are enabled)])],,[with_copy_engine=auto])
+
+case "$with_copy_engine" in
+    no|none)
+        ;;
+    auto|yes|threads)
+        if test "$have_help_threads" = "yes" ; then
+            AC_DEFINE([ENABLE_COPYENG_THREADS],[1],[Define to build the threads backend of the copy engine])
+        elif test "$with_copy_engine" != "auto" ; then
+            AC_MSG_ERROR([--with-copy-engine=$with_copy_engine needs --enable-help-threads])
+        fi
+        ;;
+    *)
+        AC_MSG_ERROR([--with-copy-engine=$with_copy_engine is not supported])
+        ;;
+esac
+
+#######################################################################
+## END OF COPY ENGINE CODE
+#######################################################################
+
+#######################################################################
 ## START OF DBG CODE
 #######################################################################
 
