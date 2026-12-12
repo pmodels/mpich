@@ -40,6 +40,20 @@
         } \
     } while (0)
 
+/* When MPICH's GPU support is off, globally (MPIR_CVAR_ENABLE_GPU=0) or for this thread
+ * (MPIR_disable_gpu_tls, e.g. in a GPU stream host callback), every buffer is host memory.
+ * Tell UCX so, so that it does not query the buffer with the GPU runtime. Builds without GPU
+ * support leave the detection to UCX. */
+MPL_STATIC_INLINE_PREFIX void MPIDI_UCX_set_memory_type(ucp_request_param_t * param)
+{
+#ifdef MPL_HAVE_GPU
+    if (!MPIR_ENABLE_GPU) {
+        param->op_attr_mask |= UCP_OP_ATTR_FIELD_MEMORY_TYPE;
+        param->memory_type = UCS_MEMORY_TYPE_HOST;
+    }
+#endif
+}
+
 MPL_STATIC_INLINE_PREFIX uint64_t MPIDI_UCX_init_tag(int contextid, int source, uint64_t tag)
 {
     uint64_t ucp_tag = 0;
