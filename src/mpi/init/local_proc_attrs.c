@@ -67,10 +67,6 @@ int MPII_init_local_proc_attrs(int *p_thread_required)
     MPIR_Process.attr_dup = 0;
     MPIR_Process.attr_free = 0;
 
-    /* This allows the device to select an alternative function for
-     * dimsCreate */
-    MPIR_Process.dimsCreate = 0;
-
     /* Init communicator hints */
     MPIR_Comm_hint_init();
 
