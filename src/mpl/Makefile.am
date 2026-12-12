@@ -12,11 +12,13 @@ lib@MPLLIBNAME@_la_LDFLAGS = ${lib@MPLLIBNAME@_so_versionflags}
 noinst_HEADERS =
 include src/Makefile.mk
 
-MPL_TESTS = strsep
+MPL_TESTS = strsep help_threads
 TESTS = $(MPL_TESTS)
 check_PROGRAMS = $(MPL_TESTS)
 strsep_SOURCES = test/strsep.c
 strsep_LDADD = lib@MPLLIBNAME@.la
+help_threads_SOURCES = test/help_threads.c
+help_threads_LDADD = lib@MPLLIBNAME@.la
 
 mpl_headers =               \
     include/mpl.h           \
