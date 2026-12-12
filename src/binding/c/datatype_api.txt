@@ -252,10 +252,24 @@ MPI_Type_size:
     .desc: Return the number of bytes occupied by entries in the datatype
     .skip: global_cs
     .poly_impl: use_aint
+{ -- early_return --
+    /* unsupported builtin datatypes are replaced with MPI_DATATYPE_NULL */
+    if (datatype == MPI_DATATYPE_NULL) {
+        *size = MPI_UNDEFINED;
+        goto fn_exit;
+    }
+}
 
 MPI_Type_size_x:
     .desc: Return the number of bytes occupied by entries in the datatype
     .skip: global_cs
+{ -- early_return --
+    /* unsupported builtin datatypes are replaced with MPI_DATATYPE_NULL */
+    if (datatype == MPI_DATATYPE_NULL) {
+        *size = MPI_UNDEFINED;
+        goto fn_exit;
+    }
+}
 
 MPI_Type_set_name:
     .desc: set datatype name
