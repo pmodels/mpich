@@ -27,7 +27,7 @@ static bool check_type_is_available(MPI_Datatype datatype)
 {
     int size;
     int err = MPI_Type_size(datatype, &size);
-    if (err || size == 0) {
+    if (err || size == 0 || size == MPI_UNDEFINED) {
         return false;
     } else {
         return true;
