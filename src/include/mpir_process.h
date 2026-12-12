@@ -57,10 +57,6 @@ typedef struct MPIR_Process_t {
     /* for MPI_Buffer_attach */
     struct MPII_BsendBuffer *bsendbuffer;
 
-    /* The topology routines dimsCreate is independent of any communicator.
-     * If this pointer is null, the default routine is used */
-    int (*dimsCreate) (int, int, int *);
-
     /* The topology aware routines:
      * coords - array which stores network coordinate values.
      * coords_dims - stores requested number of dimensions in the specified network.*/
