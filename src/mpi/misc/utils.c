@@ -483,8 +483,7 @@ int MPIR_Localcopy(const void *sendbuf, MPI_Aint sendcount, MPI_Datatype sendtyp
 }
 
 int MPIR_Ilocalcopy(const void *sendbuf, MPI_Aint sendcount, MPI_Datatype sendtype,
-                    void *recvbuf, MPI_Aint recvcount, MPI_Datatype recvtype,
-                    MPIR_Typerep_req * typerep_req)
+                    void *recvbuf, MPI_Aint recvcount, MPI_Datatype recvtype, MPIR_gpu_req * req)
 {
     int mpi_errno = MPI_SUCCESS;
 
@@ -493,9 +492,14 @@ int MPIR_Ilocalcopy(const void *sendbuf, MPI_Aint sendcount, MPI_Datatype sendty
     MPIR_DATATYPE_ASSERT_BUILTIN(sendtype);
     MPIR_DATATYPE_ASSERT_BUILTIN(recvtype);
 
+    req->type = MPIR_NULL_REQUEST;
     mpi_errno = do_localcopy(sendbuf, sendcount, sendtype, 0, recvbuf, recvcount, recvtype,
-                             0, LOCALCOPY_NONBLOCKING, typerep_req);
+                             0, LOCALCOPY_NONBLOCKING, &req->u.y_req);
     MPIR_ERR_CHECK(mpi_errno);
+
+    if (req->u.y_req.req != MPIR_TYPEREP_REQ_NULL) {
+        req->type = MPIR_TYPEREP_REQUEST;
+    }
 
   fn_exit:
     MPIR_FUNC_EXIT;
