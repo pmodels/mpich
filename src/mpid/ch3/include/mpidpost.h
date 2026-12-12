@@ -175,6 +175,7 @@ static inline int MPID_Progress_test(MPID_Progress_state * state) /* state is un
 }
 #define MPID_Progress_poke()		     MPIDI_CH3_Progress_poke()
 #define MPID_Stream_progress(stream)         MPIDI_CH3_Progress_poke()
+#define MPID_Stream_is_idle(stream)          1
 
 /* Dynamic process support */
 int MPIDI_GPID_GetAllInComm( MPIR_Comm *comm_ptr, int local_size,

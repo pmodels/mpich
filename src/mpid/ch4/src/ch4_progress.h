@@ -296,6 +296,15 @@ MPL_STATIC_INLINE_PREFIX int MPID_Progress_poke(void)
     return ret;
 }
 
+/* true when the stream has no pending enqueued operations */
+MPL_STATIC_INLINE_PREFIX bool MPID_Stream_is_idle(MPIR_Stream * stream_ptr)
+{
+    if (stream_ptr == NULL || stream_ptr->type != MPIR_STREAM_GPU || !stream_ptr->dev.workq) {
+        return true;
+    }
+    return MPIDU_stream_workq_is_empty(stream_ptr->dev.workq);
+}
+
 MPL_STATIC_INLINE_PREFIX int MPID_Stream_progress(MPIR_Stream * stream_ptr)
 {
     int mpi_errno = MPI_SUCCESS;

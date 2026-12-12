@@ -66,7 +66,7 @@ cvars:
 enum {
     MPIR_ASYNC_STATE_UNSET,
     MPIR_ASYNC_STATE_RUNNING,
-    MPIR_ASYNC_STATE_DONE,
+    MPIR_ASYNC_STATE_DRAIN,     /* stop requested, exit once the stream is idle */
 };
 
 struct async_thread {
@@ -87,7 +87,11 @@ static void progress_fn(void *data)
 
     MPID_THREAD_CS_ENTER(GLOBAL, MPIR_THREAD_GLOBAL_ALLFUNC_MUTEX);
 
-    while (MPL_atomic_load_int(&p->state) == MPIR_ASYNC_STATE_RUNNING) {
+    /* After a stop request, keep progressing until the operations enqueued on the stream
+     * (MPIX_Send_enqueue etc.) have been issued and completed. Otherwise the GPU stream would
+     * wait forever on their completion events. */
+    while (MPL_atomic_load_int(&p->state) == MPIR_ASYNC_STATE_RUNNING ||
+           !MPID_Stream_is_idle(p->stream_ptr)) {
         MPID_Stream_progress(p->stream_ptr);
         MPID_THREAD_CS_YIELD(GLOBAL, MPIR_THREAD_GLOBAL_ALLFUNC_MUTEX);
     }
@@ -305,7 +309,7 @@ int MPIR_Stop_progress_thread_impl(MPIR_Stream * stream_ptr)
         goto fn_exit;
     }
 
-    MPL_atomic_store_int(&p->state, MPIR_ASYNC_STATE_DONE);
+    MPL_atomic_store_int(&p->state, MPIR_ASYNC_STATE_DRAIN);
     MPID_Thread_join(p->thread_id);
     MPL_atomic_store_int(&p->state, MPIR_ASYNC_STATE_UNSET);
 
