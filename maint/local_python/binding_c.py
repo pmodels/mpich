@@ -2940,7 +2940,13 @@ def dump_validate_userbuffer_coll(func, kind, buf, ct, dt, disp):
         G.out.append("}")
 
 def dump_validate_datatype(func, dt):
-    G.out.append("MPIR_ERRTEST_DATATYPE(%s, \"datatype\", mpi_errno);" % dt)
+    if RE.match(r'mpi_type_size', func['name'], re.IGNORECASE):
+        # not an error, returns MPI_UNDEFINED (see early_return in datatype_api.txt)
+        dump_if_open("!MPIR_DATATYPE_IS_UNSUPPORTED(%s)" % dt)
+        G.out.append("MPIR_ERRTEST_DATATYPE(%s, \"datatype\", mpi_errno);" % dt)
+        dump_if_close()
+    else:
+        G.out.append("MPIR_ERRTEST_DATATYPE(%s, \"datatype\", mpi_errno);" % dt)
     G.out.append("if (!HANDLE_IS_BUILTIN(%s)) {" % dt)
     G.out.append("    MPIR_Datatype *datatype_ptr ATTRIBUTE((unused)) = NULL;")
     G.out.append("    MPIR_Datatype_get_ptr(%s, datatype_ptr);" % dt)
