@@ -505,6 +505,7 @@ init/library_version
 mpi_t/mpi_t_str
 mpi_t/cvarwrite
 mpi_t/getindex
+mpi_t/pvar_all_handles
 
 part/start_pready
 part/pingping
