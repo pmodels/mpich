@@ -638,60 +638,6 @@ int MPIDI_GPU_ipc_handle_unmap_base(MPL_gpu_map_t * map_ptr)
     goto fn_exit;
 }
 
-/* nonblocking IPCI_copy_data via MPIX_Async */
-struct gpu_ipc_async {
-    MPIR_Request *req;
-    /* async handle */
-    MPIR_gpu_req yreq;
-    /* for unmap */
-    void *src_buf;
-    MPIDI_GPU_ipc_handle_t gpu_handle;
-};
-
-static int gpu_ipc_async_poll(MPIX_Async_thing thing)
-{
-    int err;
-    int is_done = 0;
-
-    struct gpu_ipc_async *p = MPIR_Async_thing_get_state(thing);
-    MPIR_async_test(&(p->yreq), &is_done);
-
-    if (is_done) {
-        int vci = MPIDIG_REQUEST(p->req, req->local_vci);
-
-        MPID_THREAD_CS_ENTER(VCI, MPIDI_VCI_LOCK(vci));
-        err = MPIDI_IPC_complete(p->req, MPIDI_IPCI_TYPE__GPU);
-        MPIR_Assertp(err == MPI_SUCCESS);
-        MPID_THREAD_CS_EXIT(VCI, MPIDI_VCI_LOCK(vci));
-
-        MPL_free(p);
-        return MPIX_ASYNC_DONE;
-    }
-
-    return MPIX_ASYNC_NOPROGRESS;
-}
-
-static int gpu_ipc_async_start(MPIR_Request * req, MPIR_gpu_req * req_p,
-                               void *src_buf, MPIDI_GPU_ipc_handle_t gpu_handle)
-{
-    int mpi_errno = MPI_SUCCESS;
-
-    struct gpu_ipc_async *p;
-    p = MPL_malloc(sizeof(*p), MPL_MEM_OTHER);
-    p->req = req;
-    p->src_buf = src_buf;
-    p->gpu_handle = gpu_handle;
-    if (req_p) {
-        p->yreq = *req_p;
-    } else {
-        p->yreq.type = MPIR_NULL_REQUEST;
-    }
-
-    mpi_errno = MPIR_Async_things_add(gpu_ipc_async_poll, p, NULL);
-
-    return mpi_errno;
-}
-
 static int ipc_map_addr(MPIDI_IPC_hdr * ipc_hdr, MPIR_Request * req, MPI_Aint data_sz,
                         int dev_id, void **addr_out, MPL_pointer_attr_t * attr_out)
 {
@@ -804,7 +750,7 @@ int MPIDI_GPU_copy_data_async(MPIDI_IPC_hdr * ipc_hdr, MPIR_Request * req, MPI_A
                                     MPIDIG_REQUEST(req, datatype), 0, &attr, engine, true, &yreq);
     MPIR_ERR_CHECK(mpi_errno);
 
-    mpi_errno = gpu_ipc_async_start(req, &yreq, src_buf, ipc_hdr->ipc_handle.gpu);
+    mpi_errno = MPIDI_IPCI_async_start(req, MPIDI_IPCI_TYPE__GPU, &yreq);
   fn_exit:
     return mpi_errno;
   fn_fail:
@@ -868,7 +814,7 @@ int MPIDI_GPU_write_data_async(MPIDI_IPC_hdr * ipc_hdr, MPIR_Request * sreq)
                                     &yreq);
     MPIR_ERR_CHECK(mpi_errno);
 
-    mpi_errno = gpu_ipc_async_start(sreq, &yreq, dst_buf, ipc_hdr->ipc_handle.gpu);
+    mpi_errno = MPIDI_IPCI_async_start(sreq, MPIDI_IPCI_TYPE__GPU, &yreq);
   fn_exit:
     return mpi_errno;
   fn_fail:
