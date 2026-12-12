@@ -603,6 +603,7 @@ do { \
     snprintf(str, sizeof(str), "%d", MPIR_Datatype_get_basic_size(type)); \
     MPIR_Info_push(info_ptr, keyname, str); \
 } while (0)
+    PUSH_TYPE_INFO(MPI_CHARACTER, "mpi_character_size");
     PUSH_TYPE_INFO(MPI_LOGICAL, "mpi_logical_size");
     PUSH_TYPE_INFO(MPI_INTEGER, "mpi_integer_size");
     PUSH_TYPE_INFO(MPI_REAL, "mpi_real_size");
@@ -647,8 +648,13 @@ int MPIR_Abi_set_fortran_info_impl(MPIR_Info * info)
     int mpi_errno = MPI_SUCCESS;
 
     if (MPIR_ABI_FORTRAN_IS_SET) {
-        MPIR_ERR_SETANDJUMP(mpi_errno, MPI_ERR_ABI, "**abi");
+        /* skip fn_fail, the entries from the earlier call must be kept */
+        MPIR_ERR_SETANDSTMT(mpi_errno, MPI_ERR_ABI, goto fn_exit, "**abi");
     }
+
+    /* save the entries so we can reset them if we fail partway */
+    struct MPIR_Datatype_builtin_entry saved_types[MPIR_DATATYPE_N_BUILTIN];
+    memcpy(saved_types, MPIR_Internal_types, sizeof(saved_types));
 
     const char *str_val;
 #define SET_TYPE_INFO(mpi_type, keyname, mpir_type, multiple) \
@@ -660,7 +666,13 @@ int MPIR_Abi_set_fortran_info_impl(MPIR_Info * info)
         /* FIXME: sanity check typesize */ \
         MPIR_Internal_types[i].internal_type = MPIR_FIXED0 | (mpir_type) | (typesize << 8) | i; \
     } while (0)
-    SET_TYPE_INFO(MPI_CHARACTER, "mpi_character_size", MPIR_TYPE_FIXED, 1);
+    /* "mpi_character_size" is not a key defined by the MPI standard. Default to 1 if missing. */
+    if (MPIR_Info_lookup(info, "mpi_character_size")) {
+        SET_TYPE_INFO(MPI_CHARACTER, "mpi_character_size", MPIR_TYPE_FIXED, 1);
+    } else {
+        int i = MPI_CHARACTER & 0xff;
+        MPIR_Internal_types[i].internal_type = MPIR_FIXED8 | i;
+    }
     SET_TYPE_INFO(MPI_LOGICAL, "mpi_logical_size", MPIR_TYPE_SIGNED, 1);
     SET_TYPE_INFO(MPI_INTEGER, "mpi_integer_size", MPIR_TYPE_SIGNED, 1);
     SET_TYPE_INFO(MPI_REAL, "mpi_real_size", MPIR_TYPE_FLOAT, 1);
@@ -704,5 +716,6 @@ int MPIR_Abi_set_fortran_info_impl(MPIR_Info * info)
   fn_exit:
     return mpi_errno;
   fn_fail:
+    memcpy(MPIR_Internal_types, saved_types, sizeof(saved_types));
     goto fn_exit;
 }
