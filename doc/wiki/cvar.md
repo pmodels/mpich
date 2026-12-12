@@ -3575,12 +3575,12 @@ Used in functions: `MPIDU_Thread_yield`
 
 ### MPIR_CVAR_ERROR_CHECKING
 
-Controls whether MPICH performs runtime error checks, typically to validate inputs to MPI routines. It is used during local process attribute initialization to set `MPIR_Process.do_error_checks`, and it does not rely on any other CVAR being enabled. This CVAR is effective only when MPICH is configured with runtime error-checking control; builds without error checking disable these checks, and builds with non-runtime error checking enable them unconditionally. When active, this CVAR enables runtime MPI error checking.
+Controls whether MPICH performs runtime error checks, typically to validate inputs to MPI routines. It is used to set `MPIR_Process.do_error_checks`, first during MPI_T initialization, so that `MPI_T` functions check their arguments before `MPI_Init`, and again in `MPI_Init` in case a tool has changed the CVAR in between. It does not rely on any other CVAR being enabled. This CVAR is effective only when MPICH is configured with runtime error-checking control; builds without error checking disable these checks, and builds with non-runtime error checking enable them unconditionally. When active, this CVAR enables runtime MPI error checking.
 
 * true - default, enable runtime MPI error checking when MPICH is configured for runtime error-checking control.
 * false - disable runtime MPI error checking when MPICH is configured for runtime error-checking control.
 
-Used in functions: `MPII_init_local_proc_attrs`
+Used in functions: `MPIR_T_env_init`, `MPII_init_local_proc_attrs`
 
 ### MPIR_CVAR_GPU_HANDLE_CACHE_SIZE
 
