@@ -28,6 +28,10 @@ static void send_enqueue_cb(void *data)
     int mpi_errno;
     MPIR_Request *request_ptr = NULL;
 
+    /* the buffers are host memory; avoid GPU functions, which are not allowed
+     * in a GPU stream host callback */
+    MPIR_disable_gpu_tls = true;
+
     struct send_data *p = data;
     if (p->host_buf) {
         MPIR_Assertp(p->actual_pack_bytes == p->data_sz);
@@ -45,6 +49,9 @@ static void send_enqueue_cb(void *data)
     mpi_errno = MPIR_Wait(request_ptr, MPI_STATUS_IGNORE);
     MPIR_Request_free(request_ptr);
     MPIR_Assertp(mpi_errno == MPI_SUCCESS);
+
+    /* before freeing host_buf, which MPIR_gpu_free_host would otherwise free as malloc memory */
+    MPIR_disable_gpu_tls = false;
 
     if (p->host_buf) {
         MPIR_gpu_free_host(p->host_buf);
@@ -117,6 +124,10 @@ static void recv_enqueue_cb(void *data)
     int mpi_errno;
     MPIR_Request *request_ptr = NULL;
 
+    /* the buffers are host memory; avoid GPU functions, which are not allowed
+     * in a GPU stream host callback */
+    MPIR_disable_gpu_tls = true;
+
     struct recv_data *p = data;
     if (p->host_buf) {
         mpi_errno =
@@ -138,6 +149,8 @@ static void recv_enqueue_cb(void *data)
         MPIR_Comm_release(p->comm_ptr);
         MPL_free(p);
     }
+
+    MPIR_disable_gpu_tls = false;
 }
 
 static void recv_stream_cleanup_cb(void *data)
@@ -204,6 +217,10 @@ static void isend_enqueue_cb(void *data)
     int mpi_errno;
     MPIR_Request *request_ptr = NULL;
 
+    /* the buffers are host memory; avoid GPU functions, which are not allowed
+     * in a GPU stream host callback */
+    MPIR_disable_gpu_tls = true;
+
     struct send_data *p = data;
     if (p->host_buf) {
         MPIR_Assertp(p->actual_pack_bytes == p->data_sz);
@@ -219,6 +236,8 @@ static void isend_enqueue_cb(void *data)
     MPIR_Assertp(request_ptr != NULL);
 
     p->req->u.enqueue.real_request = request_ptr;
+
+    MPIR_disable_gpu_tls = false;
 }
 
 int MPIR_Isend_enqueue_impl(const void *buf, MPI_Aint count, MPI_Datatype datatype,
@@ -276,6 +295,10 @@ static void irecv_enqueue_cb(void *data)
     int mpi_errno;
     MPIR_Request *request_ptr = NULL;
 
+    /* the buffers are host memory; avoid GPU functions, which are not allowed
+     * in a GPU stream host callback */
+    MPIR_disable_gpu_tls = true;
+
     struct recv_data *p = data;
     if (p->host_buf) {
         mpi_errno =
@@ -289,6 +312,8 @@ static void irecv_enqueue_cb(void *data)
     MPIR_Assertp(request_ptr != NULL);
 
     p->req->u.enqueue.real_request = request_ptr;
+
+    MPIR_disable_gpu_tls = false;
 }
 
 int MPIR_Irecv_enqueue_impl(void *buf, MPI_Aint count, MPI_Datatype datatype,
