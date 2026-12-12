@@ -294,8 +294,23 @@ int MPIDI_IPC_rndv_cb(MPIR_Request * rreq)
                 mpi_errno = MPIDI_XPMEM_ipc_handle_map(ipc_hdr->ipc_handle.xpmem, &src_buf);
                 MPIR_ERR_CHECK(mpi_errno);
                 /* copy */
-                mpi_errno = MPIDI_IPCI_copy_data(ipc_hdr, rreq, src_buf, src_data_sz);
-                MPIR_ERR_CHECK(mpi_errno);
+                if (ipc_hdr->is_contig && src_data_sz <= data_sz &&
+                    MPIR_Copy_engine_is_eligible(src_data_sz)) {
+                    MPIR_gpu_req areq;
+                    mpi_errno = MPIR_Ilocalcopy(src_buf, src_data_sz, MPIR_BYTE_INTERNAL,
+                                                MPIDIG_REQUEST(rreq, buffer),
+                                                MPIDIG_REQUEST(rreq, count),
+                                                MPIDIG_REQUEST(rreq, datatype), &areq);
+                    MPIR_ERR_CHECK(mpi_errno);
+                    if (areq.type != MPIR_NULL_REQUEST) {
+                        is_async_copy = true;
+                        mpi_errno = MPIDI_IPCI_async_start(rreq, ipc_hdr->ipc_type, &areq);
+                        MPIR_ERR_CHECK(mpi_errno);
+                    }
+                } else {
+                    mpi_errno = MPIDI_IPCI_copy_data(ipc_hdr, rreq, src_buf, src_data_sz);
+                    MPIR_ERR_CHECK(mpi_errno);
+                }
                 /* skip unmap */
             }
             break;
