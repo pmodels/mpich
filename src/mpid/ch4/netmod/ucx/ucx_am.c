@@ -114,6 +114,7 @@ int MPIDI_UCX_do_am_recv(MPIR_Request * rreq)
         .recv_info.length = &received_length,
         .user_data = rreq,
     };
+    MPIDI_UCX_set_memory_type(&param);
     void *data_desc = MPIDI_UCX_AM_RECV_REQUEST(rreq, data_desc);
     /* note: use in_data_sz to match promised data size */
     ucp_request = ucp_am_recv_data_nbx(MPIDI_UCX_global.ctx[vci].worker,

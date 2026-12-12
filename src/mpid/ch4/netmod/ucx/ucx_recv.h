@@ -158,6 +158,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_UCX_recv(void *buf,
         .cb.recv = MPIDI_UCX_recv_cmpl_cb,
         .user_data = req,
     };
+    MPIDI_UCX_set_memory_type(&param);
 
     tag_mask = MPIDI_UCX_tag_mask(tag, rank);
     ucp_tag = MPIDI_UCX_recv_tag(tag, rank, comm->recvcontext_id + context_offset);
@@ -261,6 +262,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_mpi_imrecv(void *buf,
         .cb.recv = MPIDI_UCX_mrecv_cmpl_cb,
         .user_data = message,
     };
+    MPIDI_UCX_set_memory_type(&param);
 
     void *recv_buf;
     size_t recv_count;

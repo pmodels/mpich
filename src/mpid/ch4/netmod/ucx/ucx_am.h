@@ -76,6 +76,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_am_isend(int rank,
         .cb.send = &MPIDI_UCX_am_isend_callback_nbx,
         .user_data = sreq,
     };
+    MPIDI_UCX_set_memory_type(&param);
     /* the send may complete and invoke the callback at any time once it is
      * started, so set the fields the callback needs before the call */
     MPIDI_UCX_AM_SEND_REQUEST(sreq, pack_buffer) = send_buf;
