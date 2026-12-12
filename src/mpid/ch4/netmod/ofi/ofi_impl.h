@@ -352,6 +352,14 @@ int MPIDI_OFI_control_dispatch(void *buf);
  * Add an entry only while holding that vci lock, e.g. from a cq event or from another poll_fn.
  * poll_fn returns MPIX_ASYNC_DONE, after which the entry is freed, or MPIX_ASYNC_NOPROGRESS. */
 int MPIDI_OFI_async_add(int vci, int (*poll_fn) (MPIDI_OFI_async_t * entry), void *state);
+
+/* RMA get traffic control, ofi_rma_tc.c */
+int MPIDI_OFI_tc_get(void *origin_addr, MPI_Aint origin_count, MPI_Datatype origin_datatype,
+                     int target_rank, MPI_Aint target_disp, MPI_Aint target_count,
+                     MPI_Datatype target_datatype, MPIR_Win * win, MPIDI_av_entry_t * av,
+                     MPIDI_winattr_t winattr, MPIR_Request ** request);
+int MPIDI_OFI_tc_flush(MPIR_Win * win, int target);
+int MPIDI_OFI_tc_free(MPIR_Win * win);
 int MPIDI_OFI_async_progress(int vci, int *made_progress);
 #define MPIDI_OFI_async_get_state(entry) ((entry)->state)
 

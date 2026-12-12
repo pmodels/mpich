@@ -2934,6 +2934,177 @@ Controls CH4 RMA per-target object lifetime for synchronization epochs that allo
 
 Used in functions: `MPIDIG_mpi_win_lock`, `MPIDIG_mpi_win_complete`, `MPIDIG_mpi_win_unlock`, `MPIDIG_mpi_win_unlock_all`
 
+### MPIR_CVAR_CH4_RMA_TC
+
+Turns on RMA get traffic control in the CH4 OFI netmod. A small `MPI_Get` or `MPI_Rget` that is contiguous at both ends (at most `MPIR_CVAR_CH4_RMA_TC_BATCH_BYTES`) is held in a per-target queue while the estimated backlog to its target (the time to drain the gets already in flight) exceeds a latency budget (`MPIR_CVAR_CH4_RMA_TC_BUDGET_NS`, or `MPIR_CVAR_CH4_RMA_TC_BUDGET_AM_NS` on the active-message path), or while this origin already has `MPIR_CVAR_CH4_RMA_TC_TARGET_MAX` native gets in flight to it. Held gets are released as the backlog falls: as one active-message get batch (`MPIDIG_GET_BATCH_REQ`) when enough small pieces are queued (always on the active-message path), else as individual gets. Synchronization releases the queues it covers before its completion wait.
+
+* false - default, gets are issued right away.
+* true - traffic control on.
+
+Used in functions: `MPIDI_NM_mpi_get`, `MPIDI_NM_mpi_rget`, `MPIDI_OFI_tc_get`, `MPIDI_OFI_tc_flush`, `MPIDI_OFI_tc_free`
+
+### MPIR_CVAR_CH4_RMA_TC_BATCH_BYTES
+
+Sets the largest reply of one RMA get batch, in bytes. A get larger than this is never held. Used when `MPIR_CVAR_CH4_RMA_TC` is on.
+
+* 0 - default, the largest reply that still goes eager (the active-message eager limit minus a margin).
+* positive integer - the limit in bytes; larger values make big batches reply by rendezvous.
+
+Used in functions: `MPIDI_OFI_tc_get`, `MPIDI_OFI_tc_flush`, `MPIDI_OFI_tc_free`
+
+### MPIR_CVAR_CH4_RMA_TC_BATCH_MAX
+
+Sets the largest number of gets in one RMA get batch. Used when `MPIR_CVAR_CH4_RMA_TC` is on.
+
+* 1024 - default.
+
+Used in functions: `MPIDI_OFI_tc_get`, `MPIDI_OFI_tc_flush`, `MPIDI_OFI_tc_free`
+
+### MPIR_CVAR_CH4_RMA_TC_BUDGET_AM_NS
+
+Sets the latency budget of RMA get traffic control for gets that go through active messages (device windows without HMEM, or OFI RMA off), in ns. Individual active-message gets cost the target CPU without building a visible backlog, so this budget is small. Used when `MPIR_CVAR_CH4_RMA_TC` is on.
+
+* 2000 - default.
+
+Used in functions: `MPIDI_OFI_tc_get`, `MPIDI_OFI_tc_flush`, `MPIDI_OFI_tc_free`
+
+### MPIR_CVAR_CH4_RMA_TC_BUDGET_NS
+
+Sets the latency budget of RMA get traffic control for gets that go native, in ns: a get is held while the estimated backlog to its target is above it. Used when `MPIR_CVAR_CH4_RMA_TC` is on.
+
+* 20000 - default.
+
+Used in functions: `MPIDI_OFI_tc_get`, `MPIDI_OFI_tc_flush`, `MPIDI_OFI_tc_free`
+
+### MPIR_CVAR_CH4_RMA_TC_COLD_BUDGET
+
+Sets how many gets per target RMA get traffic control lets go straight out before it has a latency estimate, and at the start of each burst after a whole-window synchronization (all origins may start at once). Used when `MPIR_CVAR_CH4_RMA_TC` is on.
+
+* 1 - default.
+
+Used in functions: `MPIDI_OFI_tc_get`, `MPIDI_OFI_tc_flush`, `MPIDI_OFI_tc_free`
+
+### MPIR_CVAR_CH4_RMA_TC_COST_NAT_BW
+
+Cost model of RMA get traffic control: native get bandwidth in bytes per microsecond, used to weight in-flight gets by size.
+
+* 23000 - default (Aurora).
+
+Used in functions: `MPIDI_OFI_tc_get`, `MPIDI_OFI_tc_flush`, `MPIDI_OFI_tc_free`
+
+### MPIR_CVAR_CH4_RMA_TC_COST_NAT_NS
+
+Cost model of RMA get traffic control: per-get cost of a native get in ns (uncontended issue gap).
+
+* 310 - default (Aurora).
+
+Used in functions: `MPIDI_OFI_tc_get`, `MPIDI_OFI_tc_flush`, `MPIDI_OFI_tc_free`
+
+### MPIR_CVAR_CH4_RMA_TC_DEV_GATHER
+
+Selects how the target of an RMA get batch (`MPIDIG_GET_BATCH_REQ`, used by RMA traffic control) gathers the requested pieces when its window is in device memory. Host-memory windows are always gathered with memcpy.
+
+* 2 - default, per-piece copies for batches of up to 32 pieces, the hindexed pack above.
+* 1 - one small copy per piece into a host reply buffer (measured ~3 us per piece on Aurora).
+* 0 - pack all pieces with one hindexed datatype through the GPU-aware typerep (a new type per batch; measured ~130 us per batch on Aurora).
+
+Used in functions: `MPIDIG_get_batch_target_msg_cb`
+
+### MPIR_CVAR_CH4_RMA_TC_EST_CAP
+
+Backlog estimator of RMA get traffic control: the completion counter (an MMIO read) is read on a back-off schedule. While the in-flight backlog stays steady the interval doubles, up to this many times the measured latency; when the backlog grows, gets are queued, or the backlog nears the budget, it is read about every backlog/4 (at least 1-5 us apart).
+
+* 64 - default.
+
+Used in functions: `MPIDI_OFI_tc_get`, `MPIDI_OFI_tc_flush`, `MPIDI_OFI_tc_free`
+
+### MPIR_CVAR_CH4_RMA_TC_EST_SMOOTH
+
+Backlog estimator of RMA get traffic control: each drain-rate measurement moves the smoothed rate by 1/SMOOTH of the difference.
+
+* 4 - default.
+
+Used in functions: `MPIDI_OFI_tc_get`, `MPIDI_OFI_tc_flush`, `MPIDI_OFI_tc_free`
+
+### MPIR_CVAR_CH4_RMA_TC_EST_WINDOW_NS
+
+Backlog estimator of RMA get traffic control: shortest busy time, in ns, over which a drain rate is measured.
+
+* 5000 - default.
+
+Used in functions: `MPIDI_OFI_tc_get`, `MPIDI_OFI_tc_flush`, `MPIDI_OFI_tc_free`
+
+### MPIR_CVAR_CH4_RMA_TC_NIC_READS
+
+Sets how many outstanding native reads a target NIC is assumed to take, for the default of `MPIR_CVAR_CH4_RMA_TC_TARGET_MAX`. On Aurora (CXI) a target fails with a CQ I/O error between about 840 and 2500 outstanding reads, while their latency is still low.
+
+* 768 - default.
+
+Used in functions: `MPIDI_OFI_tc_get`, `MPIDI_OFI_tc_flush`, `MPIDI_OFI_tc_free`
+
+### MPIR_CVAR_CH4_RMA_TC_N_AM
+
+Sets how many queued native gets are sent as one active-message get batch instead of individual native gets. The active-message batch needs the target to make MPI progress. Used when `MPIR_CVAR_CH4_RMA_TC` is on.
+
+* -1 - default, from the queued gets' mean size with a cost model fitted on Aurora (about 13 at 8 B, 32 at 512 B, never above ~700 B).
+* 0 - queued native gets always go as individual gets.
+* positive integer - the threshold.
+
+Used in functions: `MPIDI_OFI_tc_get`, `MPIDI_OFI_tc_flush`, `MPIDI_OFI_tc_free`
+
+### MPIR_CVAR_CH4_RMA_TC_OBSERVE
+
+For testing: runs the backlog estimators of RMA get traffic control on every get but never holds one. Statistics with `MPIR_CVAR_CH4_RMA_TC_STATS`, samples with `MPIR_CVAR_CH4_RMA_TC_TRACE`.
+
+* false - default.
+* true - observe only.
+
+Used in functions: `MPIDI_NM_mpi_get`, `MPIDI_NM_mpi_rget`, `MPIDI_OFI_tc_get`, `MPIDI_OFI_tc_flush`, `MPIDI_OFI_tc_free`
+
+### MPIR_CVAR_CH4_RMA_TC_PROBE_INTERVAL
+
+For testing RMA get traffic control: every k-th get (if its target has no probe outstanding and it is not an Rget) carries its own completion, and its latency is measured per target. Completions are seen only when progress polls the CQ, so probe latencies are late by the polling interval.
+
+* 0 - default, off.
+* positive integer - probe every k-th get.
+
+Used in functions: `MPIDI_OFI_tc_get`, `MPIDI_OFI_tc_flush`, `MPIDI_OFI_tc_free`
+
+### MPIR_CVAR_CH4_RMA_TC_STATS
+
+For testing: prints one line of RMA get traffic control statistics per window at window free (gets, straight, held, cold sends, active-message batches and pieces, individual gets, mean held time, longest queue, synchronization waits, counter reads, a histogram of batch sizes).
+
+* false - default.
+* true - print the statistics.
+
+Used in functions: `MPIDI_OFI_tc_get`, `MPIDI_OFI_tc_flush`, `MPIDI_OFI_tc_free`
+
+### MPIR_CVAR_CH4_RMA_TC_TARGET_MAX
+
+Sets the most native gets this origin keeps in flight to one target under RMA get traffic control (an active-message batch counts as one). A target NIC can fail on the count of outstanding reads while their latency is still low, which the latency budget does not see.
+
+* 0 - default, max(4, `MPIR_CVAR_CH4_RMA_TC_NIC_READS` / number of off-node ranks in the window), so that all origins together stay under the NIC's limit.
+* positive integer - a fixed limit.
+
+Used in functions: `MPIDI_OFI_tc_get`, `MPIDI_OFI_tc_flush`, `MPIDI_OFI_tc_free`
+
+### MPIR_CVAR_CH4_RMA_TC_TRACE
+
+For testing RMA get traffic control: when positive, one rank (`MPIR_CVAR_CH4_RMA_TC_TRACE_RANK`) records an estimator sample every k-th get and poll and writes them at window free to `tc_est.<rank>.<serial>.txt` in the current directory (at most 400000 samples).
+
+* 0 - default, off.
+* positive integer - record every k-th sample.
+
+Used in functions: `MPIDI_OFI_tc_get`, `MPIDI_OFI_tc_flush`, `MPIDI_OFI_tc_free`
+
+### MPIR_CVAR_CH4_RMA_TC_TRACE_RANK
+
+For testing RMA get traffic control: the rank (in the window's communicator) that records the trace of `MPIR_CVAR_CH4_RMA_TC_TRACE`.
+
+* -1 - default, the last rank.
+
+Used in functions: `MPIDI_OFI_tc_get`, `MPIDI_OFI_tc_flush`, `MPIDI_OFI_tc_free`
+
 ### MPIR_CVAR_CH4_ROOTS_ONLY_PMI
 
 Enables optimized CH4 PMI business-card exchange for node-root processes only. In the reviewed CH4 OFI path, it is used while computing address-vector table indexes for root endpoint addresses: when enabled, node-root ranks are indexed first and non-node-root ranks are offset around them. No alternate CVAR name or dependency on another CVAR is visible in `src/mpid/ch4/src/ch4_init.c` or `src/mpid/ch4/netmod/ofi/ofi_vci.c`; the OFI use is relevant when address-vector table indexing for root endpoint addresses is active.

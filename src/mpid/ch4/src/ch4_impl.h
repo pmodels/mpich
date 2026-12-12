@@ -667,6 +667,8 @@ MPL_STATIC_INLINE_PREFIX void MPIDIG_win_cmpl_cnts_incr(MPIR_Win * win, int targ
             *local_cmpl_cnts_ptr = &MPIDIG_WIN(win, local_cmpl_cnts);
             break;
     }
+    if (!MPIDI_rank_is_local(target_rank, win->comm_ptr))
+        MPIR_cc_inc(&MPIDIG_WIN(win, am_inflight_cnts));
 }
 
 /* Increase counter for active message acc ops. */
@@ -724,6 +726,10 @@ MPL_STATIC_INLINE_PREFIX void MPIDIG_win_remote_cmpl_cnt_decr(MPIR_Win * win, in
         default:
             MPIR_cc_dec(&MPIDIG_WIN(win, remote_cmpl_cnts));
             break;
+    }
+    if (!MPIDI_rank_is_local(target_rank, win->comm_ptr)) {
+        MPIR_cc_dec(&MPIDIG_WIN(win, am_inflight_cnts));
+        MPIR_cc_inc(&MPIDIG_WIN(win, am_done_total));
     }
 }
 
