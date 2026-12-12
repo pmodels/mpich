@@ -375,7 +375,9 @@ static void wait_enqueue_cb(void *data)
     if (enqueue_req->u.enqueue.is_send) {
         struct send_data *p = enqueue_req->u.enqueue.data;
 
+        MPIR_disable_gpu_tls = true;
         mpi_errno = MPIR_Wait(real_req, MPI_STATUS_IGNORE);
+        MPIR_disable_gpu_tls = false;
         MPIR_Request_free(real_req);
         MPIR_Assertp(mpi_errno == MPI_SUCCESS);
 
@@ -387,7 +389,9 @@ static void wait_enqueue_cb(void *data)
     } else {
         struct recv_data *p = enqueue_req->u.enqueue.data;
 
+        MPIR_disable_gpu_tls = true;
         mpi_errno = MPIR_Wait(real_req, p->status);
+        MPIR_disable_gpu_tls = false;
         MPIR_Request_free(real_req);
         MPIR_Assertp(mpi_errno == MPI_SUCCESS);
 
@@ -450,7 +454,9 @@ static void waitall_enqueue_cb(void *data)
         reqs[i] = enqueue_req->u.enqueue.real_request;
     }
 
+    MPIR_disable_gpu_tls = true;
     MPIR_Waitall(p->count, reqs, p->array_of_statuses);
+    MPIR_disable_gpu_tls = false;
 
     for (int i = 0; i < p->count; i++) {
         MPIR_Request *enqueue_req;
