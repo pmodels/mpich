@@ -61,12 +61,8 @@ void x86_detect_cpu_features(void)
 
 void MPL_check_arch_features(void)
 {
-#if defined(MPL_FORCE_AVX512F)
-    mpl_arch_features |= MPL_ARCH_FLAG__AVX512F;
-#elif defined(MPL_FORCE_AVX)
-    mpl_arch_features |= MPL_ARCH_FLAG__AVX;
-#else
-
+    /* Detect at run time, then add what the build forces. --enable-fast=avx (MPL_FORCE_AVX)
+     * builds with -mavx2, so AVX2 is available too. */
     mpl_arch_features = 0;
 #ifdef MPL_HAVE_BUILTIN_CPU_SUPPORTS
     __builtin_cpu_init();
@@ -75,6 +71,9 @@ void MPL_check_arch_features(void)
         mpl_arch_features |= MPL_ARCH_FLAG__AVX512F;
     }
 #endif
+    if (__builtin_cpu_supports("avx2")) {
+        mpl_arch_features |= MPL_ARCH_FLAG__AVX2;
+    }
     if (__builtin_cpu_supports("avx")) {
         mpl_arch_features |= MPL_ARCH_FLAG__AVX;
     }
@@ -82,5 +81,9 @@ void MPL_check_arch_features(void)
     x86_detect_cpu_features();
 #endif
 
+#if defined(MPL_FORCE_AVX512F)
+    mpl_arch_features |= MPL_ARCH_FLAG__AVX512F;
+#elif defined(MPL_FORCE_AVX)
+    mpl_arch_features |= MPL_ARCH_FLAG__AVX | MPL_ARCH_FLAG__AVX2;
 #endif
 }
