@@ -37,6 +37,7 @@ mpl_headers =               \
     include/mpl_sockaddr.h  \
     include/mpl_iov.h       \
     include/mpl_bt.h        \
+    include/mpl_help_threads.h \
     include/mpl_shm.h       \
     include/mpl_misc.h
 
