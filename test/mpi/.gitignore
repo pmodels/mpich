@@ -521,6 +521,7 @@
 /errors/io/file_errhdl
 /errors/io/fileerrret
 /errors/io/openerr
+/errors/mpi_t/pvar_null_handle
 /errors/pt2pt/errinstatta
 /errors/pt2pt/errinstatts
 /errors/pt2pt/errinstatwa
