@@ -314,6 +314,7 @@ static HYD_status pmi_cb(int fd, HYD_event_t events, void *userp)
             HYDU_ERR_POP(status, "unable to deregister fd\n");
             PMIP_pmi_cancel_pending_reqs(p);
             close(fd);
+            p->pmi_fd = HYD_FD_CLOSED;
 
             if (HYD_pmcd_pmip.user_global.auto_cleanup) {
                 /* if exit_status has been set, the kill signals bcast'ed already */

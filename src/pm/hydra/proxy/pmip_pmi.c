@@ -737,6 +737,8 @@ HYD_status fn_finalize(struct pmip_downstream *p, struct PMIU_cmd *pmi)
         status = HYDT_dmx_deregister_fd(p->pmi_fd);
         HYDU_ERR_POP(status, "unable to deregister fd\n");
         close(p->pmi_fd);
+        p->pmi_fd = HYD_FD_CLOSED;
+        p->pmi_fd_active = 0;
     }
 
     /* mark singleton's stdio sockets as closed */
