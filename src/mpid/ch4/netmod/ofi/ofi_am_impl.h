@@ -407,8 +407,9 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_am_isend_pipeline(int rank, MPIR_Comm * c
     mpi_errno = MPIR_Typerep_pack(buf, count, datatype, offset,
                                   send_req->am_data, seg_sz, &packed_size, MPIR_TYPEREP_FLAG_NONE);
     MPIR_ERR_CHECK(mpi_errno);
-    /* the pack never splits a basic element, so it may pack less than seg_sz */
-    MPIR_Assert(packed_size > 0 && packed_size <= seg_sz);
+    /* the pack never splits a basic element, so it may pack less than seg_sz. seg_sz is 0 if a
+     * zero-size message is sent as pipeline because it has to be deferred. */
+    MPIR_Assert((packed_size > 0 || seg_sz == 0) && packed_size <= seg_sz);
     msg_hdr->payload_sz = packed_size;
     MPI_Aint total_msg_sz = sizeof(*msg_hdr) + am_hdr_sz + packed_size;
 
