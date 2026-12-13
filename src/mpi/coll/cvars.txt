@@ -241,7 +241,9 @@ cvars:
       verbosity   : MPI_T_VERBOSITY_USER_BASIC
       scope       : MPI_T_SCOPE_ALL_EQ
       description : >-
-        If set to true, MPI_Bcast will pre-post all the receives.
+        If set to true, the pipelined_tree bcast keeps a window of receives
+        posted, up to MPIR_CVAR_BCAST_RECV_PRE_POST_WINDOW. Otherwise, only
+        the first three receives are pre-posted.
 
     - name        : MPIR_CVAR_BCAST_RECV_PRE_POST_WINDOW
       category    : COLLECTIVE
