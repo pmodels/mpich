@@ -7,6 +7,10 @@
 #include "ofi_impl.h"
 #include "ofi_noinline.h"
 
+/* Each chunk is staged in a pack buffer. Round it down so that a chunk never ends in the middle of
+ * a basic element. */
+#define PACK_CHUNK_SIZE MPL_ROUND_DOWN_ALIGN(MPIR_CVAR_CH4_PACK_BUFFER_SIZE, 64)
+
 static MPIDI_OFI_pack_chunk *create_chunk(void *pack_buffer, MPI_Aint unpack_size,
                                           MPI_Aint unpack_offset, MPIDI_OFI_win_request_t * winreq)
 {
@@ -193,9 +197,7 @@ static int issue_packed_put(MPIR_Win * win, MPIDI_OFI_win_request_t * req)
                                &req->noncontig.put.target.iov_offset,
                                req->noncontig.put.target.iov);
 
-        msg_len =
-            MPL_MIN(MPIDI_OFI_DEFAULT_SHORT_SEND_SIZE,
-                    req->noncontig.put.target.iov[target_cur].iov_len);
+        msg_len = MPL_MIN(PACK_CHUNK_SIZE, req->noncontig.put.target.iov[target_cur].iov_len);
         /* load the pack buffer */
         MPIR_Typerep_pack(req->noncontig.put.origin.addr, req->noncontig.put.origin.count,
                           req->noncontig.put.origin.datatype,
@@ -288,9 +290,7 @@ static int issue_packed_get(MPIR_Win * win, MPIDI_OFI_win_request_t * req)
                                &req->noncontig.get.target.iov_offset,
                                req->noncontig.get.target.iov);
 
-        msg_len =
-            MPL_MIN(MPIDI_OFI_DEFAULT_SHORT_SEND_SIZE,
-                    req->noncontig.get.target.iov[target_cur].iov_len);
+        msg_len = MPL_MIN(PACK_CHUNK_SIZE, req->noncontig.get.target.iov[target_cur].iov_len);
 
         MPIDI_OFI_pack_chunk *chunk =
             create_chunk(pack_buffer, msg_len, req->noncontig.get.origin.pack_offset, req);
