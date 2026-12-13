@@ -64,9 +64,6 @@ Non Native API:
   am_eager_limit : MPI_Aint
       NM*: void
      SHM*: void
-  am_eager_buf_limit : MPI_Aint
-      NM*: void
-     SHM*: void
   am_check_eager: bool
       NM*: am_hdr_sz, data_sz, data, count, datatype, sreq
      SHM*: am_hdr_sz, data_sz, data, count, datatype, sreq

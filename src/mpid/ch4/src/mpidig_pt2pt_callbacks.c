@@ -272,21 +272,29 @@ static int create_unexp_rreq(int rank, int tag, int context_id,
     goto fn_exit;
 }
 
+/* The pool is an optimization. Malloc if the data doesn't fit in a cell or the pool runs out. */
 static int allocate_unexp_req_pack_buf(MPIR_Request * rreq, MPI_Aint data_sz)
 {
     int mpi_errno = MPI_SUCCESS;
     MPIR_FUNC_ENTER;
     int vci = MPIDI_Request_get_vci(rreq);
     if (data_sz > 0) {
-        void *pack_buf;
-        MPIR_Assert(data_sz <= MPIR_CVAR_CH4_PACK_BUFFER_SIZE);
-        mpi_errno = MPIDU_genq_private_pool_alloc_cell(MPIDI_global.per_vci[vci].pack_buf_pool,
-                                                       &pack_buf);
-        MPIR_Assert(pack_buf);
+        void *pack_buf = NULL;
+        if (data_sz <= MPIR_CVAR_CH4_PACK_BUFFER_SIZE) {
+            MPIDU_genq_private_pool_alloc_cell(MPIDI_global.per_vci[vci].pack_buf_pool, &pack_buf);
+        }
+        if (!pack_buf) {
+            pack_buf = MPL_malloc(data_sz, MPL_MEM_BUFFER);
+            MPIR_ERR_CHKANDJUMP(!pack_buf, mpi_errno, MPI_ERR_OTHER, "**nomem");
+            MPIDIG_REQUEST(rreq, req->status) |= MPIDIG_REQ_UNEXP_MALLOC;
+        }
         MPIDIG_REQUEST(rreq, buffer) = pack_buf;
     }
+  fn_exit:
     MPIR_FUNC_EXIT;
     return mpi_errno;
+  fn_fail:
+    goto fn_exit;
 }
 
 static void set_rreq_data_copy_cb(MPIR_Request * rreq, int attr)
@@ -386,7 +394,8 @@ int MPIDIG_send_target_msg_cb(void *am_hdr, void *data, MPI_Aint in_data_sz,
         set_rreq_common(rreq, hdr);
 
         if (msg_mode == MSG_MODE_EAGER) {
-            allocate_unexp_req_pack_buf(rreq, hdr->data_sz);
+            mpi_errno = allocate_unexp_req_pack_buf(rreq, hdr->data_sz);
+            MPIR_ERR_CHECK(mpi_errno);
             /* marking the request busy to prevent recv swapout the request
              * before transport finishes. */
             MPIDIG_REQUEST(rreq, req->status) |= MPIDIG_REQ_BUSY;

@@ -113,9 +113,11 @@ cvars:
       verbosity   : MPI_T_VERBOSITY_USER_BASIC
       scope       : MPI_T_SCOPE_LOCAL
       description : >-
-        Specifies the number of buffers for packing/unpacking active messages in
-        each block of the pool. The size here should be greater or equal to the
-        max of the eager buffer limit of SHM and NETMOD.
+        Specifies the size (in bytes) of each buffer in the pool for packing/unpacking
+        active messages. It does not limit the eager thresholds. However, if an eager
+        threshold, e.g. MPIR_CVAR_CH4_SHM_POSIX_IQUEUE_CELL_SIZE, is set larger than this
+        size, larger unexpected messages are received into malloc'ed buffers, which may
+        result in bad performance. Increase this size accordingly to avoid it.
 
     - name        : MPIR_CVAR_CH4_NUM_PACK_BUFFERS_PER_CHUNK
       category    : CH4
@@ -436,8 +438,6 @@ int MPID_Init(int requested, int *provided)
     /* setup receive queue statistics */
     mpi_errno = MPIDIG_recvq_init();
     MPIR_ERR_CHECK(mpi_errno);
-
-    MPIDIG_am_check_init();
 
     MPIR_Process.attrs.appnum = MPIR_Process.appnum;
     MPIR_Process.attrs.io = MPI_ANY_SOURCE;

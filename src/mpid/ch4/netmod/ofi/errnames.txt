@@ -21,3 +21,5 @@
 **ofid_issue_trigger %s %s:OFI triggered ops issue failed (default nic=%s: %s)
 **ofid_poll:OFI poll failed
 **ofid_poll %s %s:OFI poll failed (default nic=%s: %s)
+**ofi_pack_buffer_size:MPIR_CVAR_CH4_PACK_BUFFER_SIZE is too small
+**ofi_pack_buffer_size %d %d:MPIR_CVAR_CH4_PACK_BUFFER_SIZE (%d) is too small, it must be at least %d

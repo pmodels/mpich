@@ -82,6 +82,7 @@ typedef enum {
  *     MATCHED        - unexpected message matched with recv, potentially with a pre-allocated match_req.
  *     RTS            - unexpected message is RNDV or TRANSPORT_RNDV
  *     IN_PROGRESS    - request (from irecv) is matched, thus can't be cancelled.
+ *     UNEXP_MALLOC   - unexpected eager message buffer is malloc'ed rather than from pack_buf_pool.
  */
 #define MPIDIG_REQ_BUSY           (0x1)
 #define MPIDIG_REQ_PEER_SSEND     (0x1 << 1)
@@ -93,6 +94,7 @@ typedef enum {
 #define MPIDIG_REQ_MATCHED        (0x1 << 6)
 #define MPIDIG_REQ_RTS            (0x1 << 7)
 #define MPIDIG_REQ_IN_PROGRESS    (0x1 << 8)
+#define MPIDIG_REQ_UNEXP_MALLOC   (0x1 << 9)
 
 #define MPIDI_MAX_KVS_VALUE_LEN  4096
 

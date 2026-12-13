@@ -471,6 +471,17 @@ cvars:
       description : >-
         If true, enable OFI triggered ops for MPI collectives.
 
+    - name        : MPIR_CVAR_CH4_OFI_MAX_DEFERRED_AM_PER_POLL
+      category    : CH4_OFI
+      type        : int
+      default     : 8
+      class       : none
+      verbosity   : MPI_T_VERBOSITY_USER_BASIC
+      scope       : MPI_T_SCOPE_LOCAL
+      description : >-
+        Specifies the max number of deferred active message sends or pipeline segments
+        to issue in each progress poll. At least one is tried.
+
     - name        : MPIR_CVAR_CH4_OFI_PIPELINE_CHUNK_SZ
       category    : CH4_OFI
       type        : int
@@ -811,8 +822,12 @@ int MPIDI_OFI_init_fabric(MPIR_Comm * comm)
         /* index datatypes for RMA atomics. */
         MPIDI_OFI_index_datatypes(MPIDI_OFI_global.ctx[0].tx);
 
-        /* make sure ch4 pack buffer pool has sufficient cell size */
-        MPIR_Assert(MPIDI_OFI_DEFAULT_SHORT_SEND_SIZE <= MPIR_CVAR_CH4_PACK_BUFFER_SIZE);
+        /* A pack buffer must hold the am headers and some data. It also must not be smaller than
+         * what we can send in place from the request header cell. */
+        MPIR_ERR_CHKANDJUMP2(MPIR_CVAR_CH4_PACK_BUFFER_SIZE < MPIDI_OFI_AM_HDR_POOL_CELL_SIZE,
+                             mpi_errno, MPI_ERR_OTHER, "**ofi_pack_buffer_size",
+                             "**ofi_pack_buffer_size %d %d", MPIR_CVAR_CH4_PACK_BUFFER_SIZE,
+                             MPIDI_OFI_AM_HDR_POOL_CELL_SIZE);
 
         MPIDI_OFI_init_per_vci(0);
     }
