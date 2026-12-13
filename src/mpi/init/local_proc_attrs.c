@@ -41,16 +41,9 @@ int MPII_init_local_proc_attrs(int *p_thread_required)
 #endif
 #endif /* MPICH_IS_THREADED */
 
-#ifdef HAVE_ERROR_CHECKING
-    /* Because the PARAM system has not been initialized, temporarily
-     * unconditionally enable error checks.  Once the PARAM system is
-     * initialized, this may be reset */
-    MPIR_Process.do_error_checks = 1;
-#if (HAVE_ERROR_CHECKING == MPID_ERROR_LEVEL_RUNTIME)
+#if defined(HAVE_ERROR_CHECKING) && HAVE_ERROR_CHECKING == MPID_ERROR_LEVEL_RUNTIME
+    /* Already set in MPIR_T_env_init. Set it again in case a tool has changed the cvar since. */
     MPIR_Process.do_error_checks = MPIR_CVAR_ERROR_CHECKING;
-#endif
-#else
-    MPIR_Process.do_error_checks = 0;
 #endif
 
     /* Initialize necessary subsystems and setup the predefined attribute
@@ -66,10 +59,6 @@ int MPII_init_local_proc_attrs(int *p_thread_required)
      * when the first corresponding keyval is created */
     MPIR_Process.attr_dup = 0;
     MPIR_Process.attr_free = 0;
-
-    /* This allows the device to select an alternative function for
-     * dimsCreate */
-    MPIR_Process.dimsCreate = 0;
 
     /* Init communicator hints */
     MPIR_Comm_hint_init();
