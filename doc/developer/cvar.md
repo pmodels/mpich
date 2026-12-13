@@ -660,10 +660,18 @@ Used in functions: `MPIDI_NM_mpi_bcast`
 
 ### MPIR_CVAR_BCAST_RECV_PRE_POST
 
-Controls receive pre-posting for the pipelined-tree Bcast algorithm. It is used only when the pipelined-tree Bcast path runs with nonblocking sends enabled, such as by forcing `MPIR_CVAR_BCAST_INTRA_ALGORITHM` to `pipelined_tree` or by internal collective/tuning selection. When active, it sets whether receives for all pipeline chunks are posted up front or whether only the initial receives are pre-posted for larger chunk counts.
+Controls receive pre-posting for the pipelined-tree Bcast algorithm. It is used only when the pipelined-tree Bcast path runs with nonblocking sends enabled, such as by forcing `MPIR_CVAR_BCAST_INTRA_ALGORITHM` to `pipelined_tree` or by internal collective/tuning selection. When active, it sets whether a window of receives is kept posted throughout the pipeline or whether only the initial receives are pre-posted for larger chunk counts. The window size is set by `MPIR_CVAR_BCAST_RECV_PRE_POST_WINDOW`.
 
 * false - default, pre-posts only the initial receives when there are more than three pipeline chunks.
-* true - pre-posts receives for all pipeline chunks.
+* true - keeps up to `MPIR_CVAR_BCAST_RECV_PRE_POST_WINDOW` receives posted.
+
+Used in functions: `MPIR_Bcast_intra_pipelined_tree`
+
+### MPIR_CVAR_BCAST_RECV_PRE_POST_WINDOW
+
+Sets the maximum number of receives the pipelined-tree Bcast algorithm keeps posted. It is used only when the receives are pre-posted, i.e. with `MPIR_CVAR_BCAST_RECV_PRE_POST` enabled or with no more than three pipeline chunks, and nonblocking sends are enabled. The next receive is posted as each chunk arrives. A large window, or no limit, can exhaust the matching resources of the network, e.g. the list entries of a CXI NIC in hardware matching mode.
+
+* integer - default is 64, represents the maximum number of posted receives. 0 posts the receives for all pipeline chunks up front.
 
 Used in functions: `MPIR_Bcast_intra_pipelined_tree`
 
