@@ -437,8 +437,6 @@ int MPID_Init(int requested, int *provided)
     mpi_errno = MPIDIG_recvq_init();
     MPIR_ERR_CHECK(mpi_errno);
 
-    MPIDIG_am_check_init();
-
     MPIR_Process.attrs.appnum = MPIR_Process.appnum;
     MPIR_Process.attrs.io = MPI_ANY_SOURCE;
 

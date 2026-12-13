@@ -180,8 +180,6 @@ int MPIDIG_destroy_per_vci(int vci);
 void MPIDIG_am_comm_abort_init(void);
 int MPIDIG_am_comm_abort(MPIR_Comm * comm, int exit_code);
 
-int MPIDIG_am_check_init(void);
-
 int MPIDIG_init_comm(MPIR_Comm * comm);
 int MPIDIG_destroy_comm(MPIR_Comm * comm);
 void *MPIDIG_mpi_alloc_mem(MPI_Aint size, MPIR_Info * info_ptr);

@@ -24,19 +24,6 @@ static void host_free(void *ptr)
     MPL_free(ptr);
 }
 
-int MPIDIG_am_check_init(void)
-{
-    int mpi_errno = MPI_SUCCESS;
-    size_t buf_size_limit ATTRIBUTE((unused)) = 0;
-#ifdef MPIDI_CH4_DIRECT_NETMOD
-    buf_size_limit = MPIDI_NM_am_eager_buf_limit();
-#else
-    buf_size_limit = MPL_MAX(MPIDI_SHM_am_eager_buf_limit(), MPIDI_NM_am_eager_buf_limit());
-#endif
-    MPIR_Assert(MPIR_CVAR_CH4_PACK_BUFFER_SIZE >= buf_size_limit);
-    return mpi_errno;
-}
-
 int MPIDIG_am_reg_cb_dynamic(MPIDIG_am_origin_cb origin_cb, MPIDIG_am_target_msg_cb target_msg_cb)
 {
     if (dynamic_am_handler_id < MPIDI_AM_HANDLERS_MAX) {
