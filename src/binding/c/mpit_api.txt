@@ -258,7 +258,7 @@ MPI_T_pvar_get_info:
     .skip: validate-ANY
     .error: MPI_T_ERR_INVALID_INDEX
 { -- error_check --
-    MPIT_ERRTEST_CVAR_INDEX(pvar_index);
+    MPIT_ERRTEST_PVAR_INDEX(pvar_index);
 }
 {
     pvar_table_entry_t *entry;
@@ -310,6 +310,8 @@ MPI_T_pvar_handle_alloc:
     .skip: validate-TOOL_MPI_OBJ
     .error: MPI_T_ERR_INVALID_INDEX, MPI_T_ERR_OUT_OF_HANDLES
 { -- error_check -- pvar_index
+    MPIT_ERRTEST_PVAR_INDEX(pvar_index);
+
     pvar_table_entry_t *entry;
     entry = (pvar_table_entry_t *) utarray_eltptr(pvar_table, pvar_index);
     if (!entry->active) {
