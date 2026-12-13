@@ -24,6 +24,7 @@ int MPIR_Bcast_intra_pipelined_tree(void *buffer,
     MPI_Status status;
     MPI_Aint type_size, num_chunks, chunk_size_floor, chunk_size_ceil;
     MPI_Aint true_lb, true_extent, recvd_size, actual_packed_unpacked_bytes, nbytes = 0;
+    MPI_Aint window = 0, recv_offset = 0;
     void *sendbuf = NULL;
     int parent = -1, num_children = 0, lrank = 0, num_req = 0;
     MPIR_Request **reqs = NULL;
@@ -122,16 +123,25 @@ int MPIR_Bcast_intra_pipelined_tree(void *buffer,
             }
 
         } else {
-            /* For small number of chunks, all the receives can be pre-posted */
-            for (i = 0; i < num_chunks; i++) {
+            /* Pre-post a window of receives. The rest are posted as the earlier ones complete, since
+             * posting them all can exhaust the matching resources of the network. */
+            window = num_chunks;
+            if (MPIR_CVAR_BCAST_RECV_PRE_POST_WINDOW > 0) {
+                window = MPL_MIN(num_chunks, MPIR_CVAR_BCAST_RECV_PRE_POST_WINDOW);
+            }
+            for (i = 0; i < window; i++) {
                 MPI_Aint msgsize = (i == 0) ? chunk_size_floor : chunk_size_ceil;
                 if (src != -1) {
                     mpi_errno =
-                        MPIC_Irecv((char *) sendbuf + offset, msgsize, MPIR_BYTE_INTERNAL,
-                                   src, MPIR_BCAST_TAG, comm_ptr, &reqs[num_req++]);
+                        MPIC_Irecv((char *) sendbuf + recv_offset, msgsize, MPIR_BYTE_INTERNAL,
+                                   src, MPIR_BCAST_TAG, comm_ptr, &reqs[i]);
                     MPIR_ERR_CHECK(mpi_errno);
                 }
-                offset += msgsize;
+                recv_offset += msgsize;
+            }
+            /* reqs[i] is the receive of chunk i; the sends follow the receives */
+            if (src != -1) {
+                num_req = num_chunks;
             }
         }
     }
@@ -151,6 +161,13 @@ int MPIR_Bcast_intra_pipelined_tree(void *buffer,
                                          "**collective_size_mismatch",
                                          "**collective_size_mismatch %d %d",
                                          (int) recvd_size, (int) msgsize);
+                }
+                if (i + window < num_chunks) {
+                    mpi_errno = MPIC_Irecv((char *) sendbuf + recv_offset, chunk_size_ceil,
+                                           MPIR_BYTE_INTERNAL, src, MPIR_BCAST_TAG, comm_ptr,
+                                           &reqs[i + window]);
+                    MPIR_ERR_CHECK(mpi_errno);
+                    recv_offset += chunk_size_ceil;
                 }
             }
         } else if (num_chunks > 3 && is_nb && i < 3 && !recv_pre_posted) {

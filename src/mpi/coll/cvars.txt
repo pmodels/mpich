@@ -243,6 +243,18 @@ cvars:
       description : >-
         If set to true, MPI_Bcast will pre-post all the receives.
 
+    - name        : MPIR_CVAR_BCAST_RECV_PRE_POST_WINDOW
+      category    : COLLECTIVE
+      type        : int
+      default     : 64
+      class       : none
+      verbosity   : MPI_T_VERBOSITY_USER_BASIC
+      scope       : MPI_T_SCOPE_ALL_EQ
+      description : >-
+        The maximum number of receives the pipelined_tree bcast keeps posted
+        when the receives are pre-posted. Set to 0 to post the receives of
+        all the chunks up front.
+
     - name        : MPIR_CVAR_BCAST_INTER_ALGORITHM
       category    : COLLECTIVE
       type        : enum
