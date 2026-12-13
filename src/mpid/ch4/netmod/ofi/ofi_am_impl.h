@@ -387,7 +387,11 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_am_isend_pipeline(int rank, MPIR_Comm * c
     MPIR_Assert((uint64_t) comm->rank < (1ULL << MPIDI_OFI_AM_RANK_BITS));
 
     msg_hdr = send_req->msg_hdr;
-    MPI_Aint seg_sz = MPIDI_OFI_DEFAULT_SHORT_SEND_SIZE - sizeof(MPIDI_OFI_am_header_t) - am_hdr_sz;
+    /* A segment has to fit in both the pack buffer and the receive buffer. Keep it aligned so it
+     * does not end in the middle of a basic element. */
+    MPI_Aint seg_sz = MPL_MIN(MPIDI_OFI_DEFAULT_SHORT_SEND_SIZE, MPIR_CVAR_CH4_PACK_BUFFER_SIZE);
+    seg_sz = MPL_ROUND_DOWN_ALIGN(seg_sz, (MPI_Aint) MAX_ALIGNMENT);
+    seg_sz -= sizeof(MPIDI_OFI_am_header_t) + am_hdr_sz;
     seg_sz = MPL_MIN(seg_sz, MPIDIG_am_send_async_get_data_sz_left(sreq));
     MPIR_Assert(seg_sz < (1ULL << MPIDI_OFI_AM_PAYLOAD_SZ_BITS));
 
@@ -487,7 +491,8 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_do_am_isend_eager(int rank, MPIR_Comm * c
 
     /* Eager is only better when the message can be sent right away. If it has to wait, either
      * behind deferred ops to maintain ordering or for a pack buffer, it is no different from
-     * pipeline, which already handles deferral. Send it as pipeline instead. */
+     * pipeline, which already handles deferral. Send it as pipeline instead. Do the same if the
+     * message does not fit in a pack buffer. */
     if (MPIDI_OFI_global.per_vci[vci_src].deferred_am_isend_q) {
         goto fn_pipeline;
     }
@@ -496,6 +501,9 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_do_am_isend_eager(int rank, MPIR_Comm * c
     MPI_Aint padding = MPIDI_OFI_AM_PADDING_SZ(sizeof(MPIDI_OFI_am_header_t) + am_hdr_sz);
     MPI_Aint total_msg_sz = sizeof(MPIDI_OFI_am_header_t) + am_hdr_sz + padding + data_sz;
     if (total_msg_sz > MPIDI_OFI_AM_MAX_MSG_SIZE) {
+        if (total_msg_sz > MPIR_CVAR_CH4_PACK_BUFFER_SIZE) {
+            goto fn_pipeline;
+        }
         MPIDU_genq_private_pool_alloc_cell(MPIDI_global.per_vci[vci_src].pack_buf_pool,
                                            (void **) &pack_buffer);
         if (pack_buffer == NULL) {
