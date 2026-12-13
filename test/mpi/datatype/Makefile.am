@@ -76,6 +76,7 @@ noinst_PROGRAMS =             \
     triangular_pack           \
     typecommit                \
     typefree                  \
+    type_size_undefined       \
     typelb                    \
     unpack                    \
     unusual_noncontigs        \
