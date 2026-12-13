@@ -16,19 +16,27 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_handle_deferred_ops(int vci)
 
     MPIR_FUNC_ENTER;
 
-    if (dreq) {
+    /* issue at least one to ensure progress */
+    for (int i = 0; dreq && i < MPL_MAX(MPIR_CVAR_CH4_OFI_MAX_DEFERRED_AM_PER_POLL, 1); i++) {
         switch (dreq->op) {
             case MPIDI_OFI_DEFERRED_AM_OP__ISEND_PIPELINE:
                 {
+                    MPIR_Request *sreq = dreq->sreq;
+                    MPI_Aint offset = MPIDIG_am_send_async_get_offset(sreq);
                     /* only the first segment carries the am header */
-                    size_t am_hdr_sz = (MPIDIG_am_send_async_get_offset(dreq->sreq) == 0) ?
-                        dreq->am_hdr_sz : 0;
+                    size_t am_hdr_sz = (offset == 0) ? dreq->am_hdr_sz : 0;
                     mpi_errno = MPIDI_OFI_do_am_isend_pipeline(dreq->rank, dreq->comm,
                                                                dreq->handler_id, NULL, am_hdr_sz,
                                                                dreq->buf, dreq->count,
                                                                dreq->datatype, dreq->sreq,
                                                                dreq->data_sz, true, vci,
                                                                dreq->vci_dst);
+                    MPIR_ERR_CHECK(mpi_errno);
+                    /* stop if it is still waiting for a pack buffer */
+                    if (dreq == MPIDI_OFI_global.per_vci[vci].deferred_am_isend_q &&
+                        offset == MPIDIG_am_send_async_get_offset(sreq)) {
+                        goto fn_exit;
+                    }
                 }
                 break;
             case MPIDI_OFI_DEFERRED_AM_OP__ISEND_RDMA_READ:
@@ -42,6 +50,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_handle_deferred_ops(int vci)
                 MPIR_Assert(0);
         }
         MPIR_ERR_CHECK(mpi_errno);
+        dreq = MPIDI_OFI_global.per_vci[vci].deferred_am_isend_q;
     }
 
   fn_exit:
