@@ -261,7 +261,8 @@ int MPID_Isend_enqueue(const void *buf, MPI_Aint count, MPI_Datatype datatype,
     op->data = p;
     op->trigger_event = trigger_event;
     op->done_event = NULL;
-    op->request = &(*req)->u.enqueue.real_request;
+    /* the wait enqueue completes and frees the real request */
+    op->request = NULL;
     op->status = NULL;
 
     MPL_gpu_enqueue_trigger(trigger_event, gpu_stream);
@@ -332,7 +333,8 @@ int MPID_Irecv_enqueue(void *buf, MPI_Aint count, MPI_Datatype datatype,
     op->data = p;
     op->trigger_event = trigger_event;
     op->done_event = NULL;
-    op->request = &(*req)->u.enqueue.real_request;
+    /* the wait enqueue completes and frees the real request */
+    op->request = NULL;
     op->status = NULL;
 
     MPL_gpu_enqueue_trigger(trigger_event, gpu_stream);
@@ -346,6 +348,19 @@ int MPID_Irecv_enqueue(void *buf, MPI_Aint count, MPI_Datatype datatype,
 }
 
 /* ---- wait enqueue ---- */
+struct wait_data {
+    MPIR_Request *enqueue_req;
+    MPIR_Request *real_req;
+};
+
+/* Take the real request for the wait list and free the enqueue request */
+static void wait_enqueue_cb(void *data)
+{
+    struct wait_data *p = data;
+    p->real_req = p->enqueue_req->u.enqueue.real_request;
+    MPIR_Request_free(p->enqueue_req);
+}
+
 int MPID_Wait_enqueue(MPIR_Request * req_ptr, MPI_Status * status)
 {
     int mpi_errno = MPI_SUCCESS;
@@ -369,11 +384,16 @@ int MPID_Wait_enqueue(MPIR_Request * req_ptr, MPI_Status * status)
     MPIDU_stream_workq_alloc_event(&trigger_event);
     MPIDU_stream_workq_alloc_event(&done_event);
 
-    op->cb = NULL;
-    op->data = NULL;
+    struct wait_data *p;
+    p = MPL_malloc(sizeof(struct wait_data), MPL_MEM_OTHER);
+    MPIR_ERR_CHKANDJUMP(!p, mpi_errno, MPI_ERR_OTHER, "**nomem");
+    p->enqueue_req = req_ptr;
+
+    op->cb = wait_enqueue_cb;
+    op->data = p;
     op->trigger_event = trigger_event;
     op->done_event = done_event;
-    op->request = &req_ptr->u.enqueue.real_request;
+    op->request = &p->real_req;
     if (status != MPI_STATUS_IGNORE) {
         op->status = status;
     } else {
@@ -430,11 +450,16 @@ int MPID_Waitall_enqueue(int count, MPI_Request * array_of_requests, MPI_Status 
         op = MPL_malloc(sizeof(MPIDU_stream_workq_op_t), MPL_MEM_OTHER);
         MPIR_ERR_CHKANDJUMP(!op, mpi_errno, MPI_ERR_OTHER, "**nomem");
 
-        op->cb = NULL;
-        op->data = NULL;
+        struct wait_data *p;
+        p = MPL_malloc(sizeof(struct wait_data), MPL_MEM_OTHER);
+        MPIR_ERR_CHKANDJUMP(!p, mpi_errno, MPI_ERR_OTHER, "**nomem");
+        p->enqueue_req = req_ptr;
+
+        op->cb = wait_enqueue_cb;
+        op->data = p;
         op->trigger_event = trigger_event;
         op->done_event = done_event;
-        op->request = &req_ptr->u.enqueue.real_request;
+        op->request = &p->real_req;
         if (array_of_statuses != MPI_STATUSES_IGNORE) {
             op->status = &array_of_statuses[i];
         } else {
