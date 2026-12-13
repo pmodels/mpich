@@ -2321,7 +2321,7 @@ Used in functions: `MPIDI_FD_comm_bootstrap`
 
 ### MPIR_CVAR_CH4_MAX_NUM_PACK_BUFFERS
 
-Sets the maximum number of buffers in the CH4 per-VCI pack-buffer pool used for packing and unpacking active-message data. It is used when the per-VCI pool is created, together with `MPIR_CVAR_CH4_PACK_BUFFER_SIZE` for the size of each buffer and `MPIR_CVAR_CH4_NUM_PACK_BUFFERS_PER_CHUNK` for chunk allocation. When active, this CVAR sets the pool-wide cap for CH4 active-message pack buffers.
+Sets the maximum number of buffers in the CH4 per-VCI pack-buffer pool used for packing and unpacking active-message data. It is used when the per-VCI pool is created, together with `MPIR_CVAR_CH4_PACK_BUFFER_SIZE` for the size of each buffer and `MPIR_CVAR_CH4_NUM_PACK_BUFFERS_PER_CHUNK` for chunk allocation. When the pool runs out, unexpected eager messages are received into malloc'ed buffers, and CH4 OFI active-message sends and packed RMA operations are deferred. Thus, it does not cap the memory used by unexpected messages. When active, this CVAR sets the pool-wide cap for CH4 active-message pack buffers.
 
 * 0 - default, allow an unlimited number of pack buffers in the pool.
 * positive integer - limit the pool to the specified number of pack buffers.
@@ -2677,6 +2677,15 @@ Sets the major component of the required OFI/libfabric version used by CH4 OFI. 
 
 Used in functions: `find_provider`, `MPIDI_OFI_get_required_version`, `MPIDI_OFI_init_hints`, `MPIDI_OFI_init_settings`
 
+### MPIR_CVAR_CH4_OFI_MAX_DEFERRED_AM_PER_POLL
+
+Sets the maximum number of deferred active-message sends or pipeline segments that CH4 OFI issues in each progress poll. A send is deferred if it has to wait for a pack buffer or behind other deferred sends, and all pipeline segments after the first are deferred. Each poll stops early when the queue is empty or when the head of the queue is still waiting for a pack buffer. When active, this CVAR balances the rate of sending long pipeline messages against the time spent in a single progress poll.
+
+* 8 - default, issue up to 8 deferred sends or segments per poll.
+* positive integer - issue up to the specified number per poll. Values less than 1 are treated as 1.
+
+Used in functions: `MPIDI_OFI_handle_deferred_ops`
+
 ### MPIR_CVAR_CH4_OFI_MAX_EAGAIN_RETRY
 
 Sets the retry limit used by CH4 OFI retry wrappers when a libfabric operation returns `FI_EAGAIN`. It is used by the OFI retry macros before retry progress is made and the operation is attempted again; in the reviewed OFI initialization file those retry macros are used for finalize-time flush send and receive operations. When active, this CVAR sets the number of `FI_EAGAIN` retries allowed before CH4 OFI returns `MPIX_ERR_EAGAIN` instead of continuing to retry.
@@ -2862,12 +2871,17 @@ Used in functions: `MPIDI_OFI_init_settings`, `MPIDI_OFI_update_global_settings`
 
 ### MPIR_CVAR_CH4_PACK_BUFFER_SIZE
 
-Sets the byte size of each buffer in the CH4 per-VCI pack-buffer pool used for packing and unpacking active-message data. It is used when the pool is created, when unexpected eager active-message receives allocate a temporary pack buffer, and during initialization checks that the buffer is large enough for active-message eager limits. The pool allocation also uses `MPIR_CVAR_CH4_NUM_PACK_BUFFERS_PER_CHUNK` and `MPIR_CVAR_CH4_MAX_NUM_PACK_BUFFERS`; the required minimum size depends on the active-message eager buffer limit from the netmod, or the maximum of the shm and netmod limits when CH4 is not direct netmod. CH4 OFI also requires this size to cover the OFI default short-send size. When active, this CVAR sets the per-buffer byte capacity available for CH4 active-message pack-buffer pool cells.
+Sets the byte size of each buffer in the CH4 per-VCI pack-buffer pool used for packing and unpacking active-message data. The pool allocation also uses `MPIR_CVAR_CH4_NUM_PACK_BUFFERS_PER_CHUNK` and `MPIR_CVAR_CH4_MAX_NUM_PACK_BUFFERS`. The pool is an optimization and does not limit the eager thresholds:
+
+* An unexpected eager message is received into a pack buffer if it fits and one is available, otherwise into a malloc'ed buffer. If an eager threshold, e.g. `MPIR_CVAR_CH4_SHM_POSIX_IQUEUE_CELL_SIZE`, is set larger than this size, the performance of larger unexpected messages may be bad, because each message pays for a malloc and free, and often for the page faults of a fresh buffer. Increase this size to match the eager threshold to avoid it.
+* CH4 OFI sends an active message that does not fit in a pack buffer as multiple pipeline segments, and limits the chunks of packed RMA operations by this size. A size smaller than the default results in more and smaller network messages.
+
+When active, this CVAR sets the per-buffer byte capacity of CH4 active-message pack-buffer pool cells.
 
 * 16384 - default, use 16384-byte pack-buffer pool cells.
-* positive integer - use the specified byte size for each pack-buffer pool cell; it must be large enough for the active-message eager limits and CH4 OFI short-send requirement.
+* positive integer - use the specified byte size for each pack-buffer pool cell. CH4 OFI requires at least 1024 and returns an error at initialization otherwise.
 
-Used in functions: `MPIDI_init_per_vci`, `allocate_unexp_req_pack_buf`, `MPIDIG_am_check_init`, `MPIDI_OFI_init_local`
+Used in functions: `MPIDI_init_per_vci`, `allocate_unexp_req_pack_buf`, `MPIDI_OFI_init_fabric`, `MPIDI_OFI_do_am_isend_eager`, `MPIDI_OFI_am_isend_pipeline`, `issue_packed_put`, `issue_packed_get`
 
 ### MPIR_CVAR_CH4_PROGRESS_THROTTLE
 
@@ -2972,12 +2986,12 @@ Used in functions: `choose_posix_eager`
 
 ### MPIR_CVAR_CH4_SHM_POSIX_IQUEUE_CELL_SIZE
 
-Sets the size, in bytes, of each cell in each CH4 POSIX iqueue shared-memory cell pool. It is used when calculating the shared-memory slab size, when creating the iqueue transport cell pool, and when determining the eager buffer and payload limits; the payload limit is the cell size minus the iqueue cell header size. The shared-memory allocation also depends on `MPIR_CVAR_CH4_SHM_POSIX_IQUEUE_NUM_CELLS`, the local process count, and, for nonzero VCI pairs, the configured VCI count. If CH4 POSIX topology support is enabled through `MPIR_CVAR_CH4_SHM_POSIX_TOPO_ENABLE`, the pool is created with both MPSC and MPMC free-queue types, otherwise it is created with only the MPSC free-queue type. When active, this CVAR sets the per-cell storage size used by CH4 POSIX eager iqueue communication.
+Sets the size, in bytes, of each cell in each CH4 POSIX iqueue shared-memory cell pool. It is used when calculating the shared-memory slab size, when creating the iqueue transport cell pool, and when determining the eager buffer and payload limits; the payload limit is the cell size minus the iqueue cell header size. The shared-memory allocation also depends on `MPIR_CVAR_CH4_SHM_POSIX_IQUEUE_NUM_CELLS`, the local process count, and, for nonzero VCI pairs, the configured VCI count. If CH4 POSIX topology support is enabled through `MPIR_CVAR_CH4_SHM_POSIX_TOPO_ENABLE`, the pool is created with both MPSC and MPMC free-queue types, otherwise it is created with only the MPSC free-queue type. If the cell size is larger than `MPIR_CVAR_CH4_PACK_BUFFER_SIZE`, the performance of larger unexpected messages may be bad unless that size is increased as well. When active, this CVAR sets the per-cell storage size used by CH4 POSIX eager iqueue communication.
 
 * 8192 - default, use 8192-byte cells in each iqueue cell pool.
 * positive aligned integer - use the specified aligned byte size for each cell in each iqueue cell pool.
 
-Used in functions: `MPIDI_POSIX_eager_payload_limit`, `MPIDI_POSIX_eager_buf_limit`, `init_transport`, `MPIDI_POSIX_iqueue_shm_size`, `MPIDI_POSIX_iqueue_init`
+Used in functions: `MPIDI_POSIX_eager_payload_limit`, `init_transport`, `MPIDI_POSIX_iqueue_shm_size`, `MPIDI_POSIX_iqueue_init`
 
 ### MPIR_CVAR_CH4_SHM_POSIX_IQUEUE_NUM_CELLS
 

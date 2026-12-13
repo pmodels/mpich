@@ -64,10 +64,14 @@ MPIDI_OFI_handle_deferred_ops ───┘         └─> MPIDI_OFI_am_isend_{s
 - Pipeline: segments after the first always go through the queue. For those,
   progress passes `am_hdr_sz = 0`, since only the first segment carries the
   AM header.
+- Each progress poll issues up to `MPIR_CVAR_CH4_OFI_MAX_DEFERRED_AM_PER_POLL`
+  entries or segments from the head of the queue, and stops early if the head
+  is still waiting for a pack buffer.
 - **Eager never defers.** Its only benefit is sending right away. If it would
-  have to wait, for ordering or for a pack buffer, the eager driver hands the
-  send to the pipeline driver, which handles waiting. The receiver handles a
-  `PIPELINE` message of any size, so layers above don't notice.
+  have to wait, for ordering or for a pack buffer, or if it doesn't fit in a
+  pack buffer, the eager driver hands the send to the pipeline driver, which
+  handles waiting and splitting. The receiver handles a `PIPELINE` message of
+  any size, so layers above don't notice.
 
 ## Buffers
 
@@ -81,6 +85,10 @@ MPIDI_OFI_handle_deferred_ops ───┘         └─> MPIDI_OFI_am_isend_{s
 A pipeline segment is built in place when the *rest* of the message fits,
 which can only be the only segment or the last one. At most one segment per
 message is built in place.
+
+A segment is limited by both the pack buffer size and
+`MPIDI_OFI_DEFAULT_SHORT_SEND_SIZE`, which is the space a posted receive buffer
+guarantees (`FI_OPT_MIN_MULTI_RECV`).
 
 ## Receive path
 
@@ -142,4 +150,7 @@ payload = message start + sizeof(MPIDI_OFI_am_header_t) + am_hdr_sz
   choose RDMA read or pipeline for large data.
 - `MPIR_CVAR_CH4_PACK_BUFFER_SIZE`, `MPIR_CVAR_CH4_MAX_NUM_PACK_BUFFERS`:
   pack buffer size and pool limit. A small pool makes sends defer, which is
-  useful for exercising the deferred path in tests.
+  useful for exercising the deferred path in tests. A small pack buffer turns
+  eager messages into pipeline.
+- `MPIR_CVAR_CH4_OFI_MAX_DEFERRED_AM_PER_POLL`: deferred sends or segments
+  issued per progress poll.
