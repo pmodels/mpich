@@ -15,9 +15,9 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_mpi_imrecv(void *buf,
 #if MPICH_THREAD_GRANULARITY == MPICH_THREAD_GRANULARITY__VCI
     int vci = MPIDI_Request_get_vci(message);
 #endif
-    MPID_THREAD_CS_ENTER(VCI, MPIDI_VCI_LOCK(vci));
+    MPID_THREAD_VCI_ENTER(vci);
     mpi_errno = MPIDIG_mpi_imrecv(buf, count, datatype, message);
-    MPID_THREAD_CS_EXIT(VCI, MPIDI_VCI_LOCK(vci));
+    MPID_THREAD_VCI_EXIT(vci);
 
     return mpi_errno;
 }
@@ -50,17 +50,17 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_mpi_irecv(void *buf,
     need_cs = (rank != MPI_ANY_SOURCE);
 #endif
     if (need_cs) {
-        MPID_THREAD_CS_ENTER(VCI, MPIDI_VCI_LOCK(vci));
+        MPID_THREAD_VCI_ENTER(vci);
     } else {
 #ifdef MPICH_DEBUG_MUTEX
-        MPID_THREAD_ASSERT_IN_CS(VCI, MPIDI_VCI_LOCK(vci));
+        MPID_THREAD_ASSERT_IN_VCI(vci);
 #endif
     }
 
     mpi_errno = MPIDIG_mpi_irecv(buf, count, datatype, rank, tag, comm, context_offset, vci,
                                  request, 0, partner);
     if (need_cs) {
-        MPID_THREAD_CS_EXIT(VCI, MPIDI_VCI_LOCK(vci));
+        MPID_THREAD_VCI_EXIT(vci);
     }
 
     return mpi_errno;
