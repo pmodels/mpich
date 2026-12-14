@@ -659,10 +659,10 @@ static int gpu_ipc_async_poll(MPIX_Async_thing thing)
     if (is_done) {
         int vci = MPIDIG_REQUEST(p->req, req->local_vci);
 
-        MPID_THREAD_CS_ENTER(VCI, MPIDI_VCI_LOCK(vci));
+        MPID_THREAD_VCI_ENTER(vci);
         err = MPIDI_IPC_complete(p->req, MPIDI_IPCI_TYPE__GPU);
         MPIR_Assertp(err == MPI_SUCCESS);
-        MPID_THREAD_CS_EXIT(VCI, MPIDI_VCI_LOCK(vci));
+        MPID_THREAD_VCI_EXIT(vci);
 
         MPL_free(p);
         return MPIX_ASYNC_DONE;

@@ -350,7 +350,7 @@ int MPID_Intercomm_exchange(MPIR_Comm * local_comm, int local_leader,
 
     /* insert upids */
     char *upid = remote_upids;
-    MPID_THREAD_CS_ENTER(VCI, MPIDI_VCI_LOCK(0));
+    MPID_THREAD_VCI_ENTER(0);
     for (int i = 0; i < *remote_size_out; i++) {
         mpi_errno = MPIDI_NM_insert_upid(remote_lpids[i], upid, remote_upid_sizes[i]);
         if (mpi_errno) {
@@ -358,7 +358,7 @@ int MPID_Intercomm_exchange(MPIR_Comm * local_comm, int local_leader,
         }
         upid += remote_upid_sizes[i];
     }
-    MPID_THREAD_CS_EXIT(VCI, MPIDI_VCI_LOCK(0));
+    MPID_THREAD_VCI_EXIT(0);
     MPIR_ERR_CHECK(mpi_errno);
 
     /* make a copy of remote_lpids (because it points to remote_data and it will freed) */
@@ -508,7 +508,7 @@ static int extract_remote_data(void *remote_data, int *remote_size_out,
 {
     int mpi_errno = MPI_SUCCESS;
     /* lock to protect MPIR_Worlds */
-    MPID_THREAD_CS_ENTER(VCI, MPIDI_VCI_LOCK(0));
+    MPID_THREAD_VCI_ENTER(0);
 
     char *s = remote_data;
 
@@ -554,7 +554,7 @@ static int extract_remote_data(void *remote_data, int *remote_size_out,
         (*remote_lpids_out)[i] = MPIR_LPID_FROM(world_hash[world_idx], world_rank);
     }
 
-    MPID_THREAD_CS_EXIT(VCI, MPIDI_VCI_LOCK(0));
+    MPID_THREAD_VCI_EXIT(0);
     return mpi_errno;
 }
 
@@ -566,7 +566,7 @@ static int leader_exchange(MPIR_Comm * local_comm, MPIR_Lpid remote_lpid,
     int mpi_errno = MPI_SUCCESS;
     MPIR_CHKLMEM_DECL();
     MPIR_FUNC_ENTER;
-    MPID_THREAD_CS_ENTER(VCI, MPIDI_VCI_LOCK(0));
+    MPID_THREAD_VCI_ENTER(0);
 
     /* I am the leader of local_comm, remote_lpid is the remote leader of remote_comm.
      *
@@ -626,7 +626,7 @@ static int leader_exchange(MPIR_Comm * local_comm, MPIR_Lpid remote_lpid,
 
   fn_exit:
     MPIR_CHKLMEM_FREEALL();
-    MPID_THREAD_CS_EXIT(VCI, MPIDI_VCI_LOCK(0));
+    MPID_THREAD_VCI_EXIT(0);
     MPIR_FUNC_EXIT;
     return mpi_errno;
   fn_fail:

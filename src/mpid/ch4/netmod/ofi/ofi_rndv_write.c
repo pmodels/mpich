@@ -96,7 +96,7 @@ static int rndvwrite_write_poll(MPIX_Async_thing thing)
     MPIDI_OFI_rndvwrite_t *p = &MPIDI_OFI_AMREQ_WRITE(sreq);
 
     /* CS required for genq pool and gpu imemcpy */
-    MPID_THREAD_CS_ENTER(VCI, MPIDI_VCI_LOCK(p->vci_local));
+    MPID_THREAD_VCI_ENTER(p->vci_local);
 
     int num_nics = MPIDI_OFI_global.num_nics;
     while (p->u.send.cur_chunk_index < p->u.send.chunks_per_nic * num_nics) {
@@ -150,7 +150,7 @@ static int rndvwrite_write_poll(MPIX_Async_thing thing)
     ret = MPIX_ASYNC_DONE;
 
   fn_exit:
-    MPID_THREAD_CS_EXIT(VCI, MPIDI_VCI_LOCK(p->vci_local));
+    MPID_THREAD_VCI_EXIT(p->vci_local);
     return ret;
   fn_fail:
     goto fn_exit;
@@ -218,9 +218,9 @@ static int send_copy_poll(MPIX_Async_thing thing)
     } else if (q->u.send.write_infly >= MPIDI_OFI_RNDVWRITE_INFLY_CHUNKS) {
         return MPIX_ASYNC_NOPROGRESS;
     } else {
-        MPID_THREAD_CS_ENTER(VCI, MPIDI_VCI_LOCK(q->vci_local));
+        MPID_THREAD_VCI_ENTER(q->vci_local);
         int mpi_errno = send_issue_write(p->sreq, p->chunk_buf, p->chunk_sz, p->nic, p->disp);
-        MPID_THREAD_CS_EXIT(VCI, MPIDI_VCI_LOCK(q->vci_local));
+        MPID_THREAD_VCI_EXIT(q->vci_local);
         MPIR_Assertp(mpi_errno == MPI_SUCCESS);
 
         MPL_free(p);

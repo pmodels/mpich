@@ -214,9 +214,9 @@ int MPID_Open_port(MPIR_Info * info_ptr, char *port_name, int len)
     mpi_errno = get_port_name_tag(&tag);
     MPIR_ERR_CHECK(mpi_errno);
 
-    MPID_THREAD_CS_ENTER(VCI, MPIDI_VCI_LOCK(0));
+    MPID_THREAD_VCI_ENTER(0);
     mpi_errno = MPIDI_NM_get_local_upids(MPIR_Process.comm_self, &addrname_size, &addrname);
-    MPID_THREAD_CS_EXIT(VCI, MPIDI_VCI_LOCK(0));
+    MPID_THREAD_VCI_EXIT(0);
     MPIR_ERR_CHECK(mpi_errno);
 
     int err;
@@ -273,7 +273,7 @@ static int establish_peer_conn(char *remote_addrname, int remote_addrname_len, i
      *       in e.g. ofi_spawn.c and ucx_spawn.c. So only those functions are allowed
      *       inside the CS.
      */
-    MPID_THREAD_CS_ENTER(VCI, MPIDI_VCI_LOCK(0));
+    MPID_THREAD_VCI_ENTER(0);
 
     if (is_sender) {
         /* insert remote address */
@@ -308,7 +308,7 @@ static int establish_peer_conn(char *remote_addrname, int remote_addrname_len, i
 
   fn_exit:
     *remote_lpid_out = remote_lpid;
-    MPID_THREAD_CS_EXIT(VCI, MPIDI_VCI_LOCK(0));
+    MPID_THREAD_VCI_EXIT(0);
     return mpi_errno;
   fn_fail:
     goto fn_exit;
@@ -382,11 +382,11 @@ static int dynamic_intercomm_create(const char *port_name, MPIR_Info * info, int
 
     if (comm_ptr->rank == root && peer_comm) {
         /* destroy peer_comm */
-        MPID_THREAD_CS_ENTER(VCI, MPIDI_VCI_LOCK(0));
+        MPID_THREAD_VCI_ENTER(0);
         MPIDIU_free_dynamic_lpid(remote_lpid);
         MPIR_Group_release(peer_comm->remote_group);
         MPIR_Handle_obj_free(&MPIR_Comm_mem, peer_comm);
-        MPID_THREAD_CS_EXIT(VCI, MPIDI_VCI_LOCK(0));
+        MPID_THREAD_VCI_EXIT(0);
     }
 
     return mpi_errno;

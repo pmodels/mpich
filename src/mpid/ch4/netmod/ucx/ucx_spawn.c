@@ -59,7 +59,7 @@ int MPIDI_UCX_dynamic_send(MPIR_Lpid remote_lpid, int tag, const void *buf, int 
     uint64_t ucx_tag = get_dynamic_match_bits(0, tag);
     int vci = 0;
 #ifdef MPICH_DEBUG_MUTEX
-    MPID_THREAD_ASSERT_IN_CS(VCI, MPIDI_VCI_LOCK(vci));
+    MPID_THREAD_ASSERT_IN_VCI(vci);
 #endif
 
     ucp_worker_h worker = MPIDI_UCX_global.ctx[vci].worker;
@@ -105,7 +105,7 @@ int MPIDI_UCX_dynamic_recv(int tag, void *buf, int size, int timeout)
     uint64_t tag_mask = 0xffffffffffffffff;
     int vci = 0;
 #ifdef MPICH_DEBUG_MUTEX
-    MPID_THREAD_ASSERT_IN_CS(VCI, MPIDI_VCI_LOCK(vci));
+    MPID_THREAD_ASSERT_IN_VCI(vci);
 #endif
 
     ucp_worker_h worker = MPIDI_UCX_global.ctx[vci].worker;
@@ -151,7 +151,7 @@ int MPIDI_UCX_dynamic_sendrecv(MPIR_Lpid remote_lpid, MPIR_Comm * peer_comm, int
     /* NOTE: dynamic_sendrecv is always called inside CS of vci 0 */
     int vci = 0;
 #ifdef MPICH_DEBUG_MUTEX
-    MPID_THREAD_ASSERT_IN_CS(VCI, MPIDI_VCI_LOCK(vci));
+    MPID_THREAD_ASSERT_IN_VCI(vci);
 #endif
 
     uint64_t tag_mask = 0xffffffffffffffff;     /* for recv */
@@ -219,7 +219,7 @@ int MPIDI_UCX_dynamic_sendrecv(MPIR_Lpid remote_lpid, MPIR_Comm * peer_comm, int
             break;
         }
         MPID_THREAD_CS_YIELD(GLOBAL, MPIR_THREAD_GLOBAL_ALLFUNC_MUTEX);
-        MPID_THREAD_CS_YIELD(VCI, MPIDI_VCI_LOCK(vci));
+        MPID_THREAD_VCI_YIELD(vci);
     }
 
   fn_exit:
@@ -244,7 +244,7 @@ int MPIDI_UCX_get_local_upids(MPIR_Comm * comm, int **local_upid_size, char **lo
     int mpi_errno = MPI_SUCCESS;
 
 #ifdef MPICH_DEBUG_MUTEX
-    MPID_THREAD_ASSERT_IN_CS(VCI, MPIDI_VCI_LOCK(0));
+    MPID_THREAD_ASSERT_IN_VCI(0);
 #endif
     MPIR_CHKPMEM_DECL();
     MPIR_CHKPMEM_MALLOC((*local_upid_size), comm->local_size * sizeof(int), MPL_MEM_ADDRESS);
@@ -272,7 +272,7 @@ int MPIDI_UCX_insert_upid(MPIR_Lpid lpid, const char *upid, int upid_len)
     MPIDI_av_entry_t *av = MPIDIU_lpid_to_av_slow(lpid);
 
 #ifdef MPICH_DEBUG_MUTEX
-    MPID_THREAD_ASSERT_IN_CS(VCI, MPIDI_VCI_LOCK(0));
+    MPID_THREAD_ASSERT_IN_VCI(0);
 #endif
     bool is_dynamic = (lpid & MPIR_LPID_DYNAMIC_MASK);
     bool do_insert = false;

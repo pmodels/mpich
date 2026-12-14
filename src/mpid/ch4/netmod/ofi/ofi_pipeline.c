@@ -169,7 +169,7 @@ static int pipeline_send_poll(MPIX_Async_thing thing)
     MPIDI_OFI_pipeline_t *p = &MPIDI_OFI_AMREQ_PIPELINE(sreq);
 
     /* CS required for genq pool and gpu imemcpy, and chunk send */
-    MPID_THREAD_CS_ENTER(VCI, MPIDI_VCI_LOCK(p->vci_local));
+    MPID_THREAD_VCI_ENTER(p->vci_local);
 
     /* check whether any chunk copy is done */
     while (p->u.send.chunk_head) {
@@ -227,7 +227,7 @@ static int pipeline_send_poll(MPIX_Async_thing thing)
     }
 
   fn_exit:
-    MPID_THREAD_CS_EXIT(VCI, MPIDI_VCI_LOCK(p->vci_local));
+    MPID_THREAD_VCI_EXIT(p->vci_local);
     return ret;
 }
 
@@ -365,7 +365,7 @@ static int pipeline_recv_poll(MPIX_Async_thing thing)
 
     int ret = MPIX_ASYNC_NOPROGRESS;
     /* CS required for genq pool and gpu imemcpy */
-    MPID_THREAD_CS_ENTER(VCI, MPIDI_VCI_LOCK(p->vci_local));
+    MPID_THREAD_VCI_ENTER(p->vci_local);
 
     while (p->u.recv.recv_offset < p->remote_data_sz) {
         /* only need issue enough recv_infly to match send_infly */
@@ -411,7 +411,7 @@ static int pipeline_recv_poll(MPIX_Async_thing thing)
 
     ret = MPIX_ASYNC_DONE;
   fn_exit:
-    MPID_THREAD_CS_EXIT(VCI, MPIDI_VCI_LOCK(p->vci_local));
+    MPID_THREAD_VCI_EXIT(p->vci_local);
     return ret;
   fn_fail:
     MPIR_Assert(0);
@@ -477,7 +477,7 @@ static int recv_copy_poll(MPIX_Async_thing thing)
 static void recv_copy_complete(MPIR_Request * rreq, void *chunk_buf, MPI_Aint chunk_sz)
 {
     MPIDI_OFI_pipeline_t *p = &MPIDI_OFI_AMREQ_PIPELINE(rreq);
-    MPID_THREAD_CS_ENTER(VCI, MPIDI_VCI_LOCK(p->vci_local));
+    MPID_THREAD_VCI_ENTER(p->vci_local);
 
     MPIDU_genq_private_pool_free_cell(MPIDI_OFI_global.per_vci[p->vci_local].pipeline_pool,
                                       chunk_buf);
@@ -487,5 +487,5 @@ static void recv_copy_complete(MPIR_Request * rreq, void *chunk_buf, MPI_Aint ch
         MPIR_Datatype_release_if_not_builtin(p->datatype);
         MPIDI_Request_complete_fast(rreq);
     }
-    MPID_THREAD_CS_EXIT(VCI, MPIDI_VCI_LOCK(p->vci_local));
+    MPID_THREAD_VCI_EXIT(p->vci_local);
 }
