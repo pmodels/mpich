@@ -637,6 +637,76 @@ int run(const char *arg)
         MPI_Type_free(&zero_dtype);
     }
 
+    /* test 15: mprobe+mrecv/imrecv of contiguously sent doubles into noncontiguous datatypes.
+     * The message is larger than one network packet, so a packet may end in the middle of a
+     * double. Small and large blocks: the former are unpacked from a buffer, the latter may be
+     * received by IOV. */
+    for (int t = 0; t < 2; t++) {
+        const int total = 32768;        /* number of doubles sent */
+        const int blocklen = t == 0 ? 1 : 4096;
+        MPI_Datatype dtype;
+        double *dbuf = (double *) malloc(2 * total * sizeof(double));
+
+        MPI_Type_vector(total / blocklen, blocklen, 2 * blocklen, MPI_DOUBLE, &dtype);
+        MPI_Type_commit(&dtype);
+        for (int use_imrecv = 0; use_imrecv < 2; use_imrecv++) {
+            if (rank == 0) {
+                for (i = 0; i < total; i++)
+                    dbuf[i] = i;
+                MPI_Send(dbuf, total, MPI_DOUBLE, 1, 15, MPI_COMM_WORLD);
+            } else {
+                int bad = 0;
+                for (i = 0; i < 2 * total; i++)
+                    dbuf[i] = -1;
+
+                msg = MPI_MESSAGE_NULL;
+                MPI_Mprobe(0, 15, MPI_COMM_WORLD, &msg, &s1);
+                if (use_imrecv) {
+                    MPI_Imrecv(dbuf, 1, dtype, &msg, &rreq);
+                    MPI_Wait(&rreq, &s2);
+                } else {
+                    MPI_Mrecv(dbuf, 1, dtype, &msg, &s2);
+                }
+                for (i = 0; i < 2 * total; i++) {
+                    int in_block = i % (2 * blocklen) < blocklen;
+                    int sent_index = i / (2 * blocklen) * blocklen + i % (2 * blocklen);
+                    bad += (dbuf[i] != (in_block ? sent_index : -1));
+                }
+                check(bad == 0);
+                check(msg == MPI_MESSAGE_NULL);
+                count = -1;
+                MPI_Get_count(&s2, dtype, &count);
+                check(count == 1);
+            }
+        }
+        MPI_Type_free(&dtype);
+        free(dbuf);
+    }
+
+    /* test 16: mprobe+mrecv with a zero-size datatype that is not contiguous */
+    if (rank == 0) {
+        MPI_Send(sendbuf, 0, MPI_BYTE, 1, 16, MPI_COMM_WORLD);
+    } else {
+        MPI_Datatype zero_dtype, empty_dtype;
+
+        MPI_Type_contiguous(0, MPI_INT, &zero_dtype);
+        MPI_Type_create_resized(zero_dtype, 0, sizeof(int), &empty_dtype);
+        MPI_Type_commit(&empty_dtype);
+
+        recvbuf[0] = 0x01234567;
+        msg = MPI_MESSAGE_NULL;
+        MPI_Mprobe(0, 16, MPI_COMM_WORLD, &msg, &s1);
+        MPI_Mrecv(recvbuf, 1, empty_dtype, &msg, &s2);
+        check(recvbuf[0] == 0x01234567);
+        check(msg == MPI_MESSAGE_NULL);
+        count = -1;
+        MPI_Get_count(&s2, empty_dtype, &count);
+        check(count == 0);
+
+        MPI_Type_free(&empty_dtype);
+        MPI_Type_free(&zero_dtype);
+    }
+
     free(sendbuf);
     free(recvbuf);
 
