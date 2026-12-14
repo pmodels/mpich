@@ -132,9 +132,11 @@ int MPIDI_UCX_comm_addr_exchange(MPIR_Comm * comm)
 
     MPIR_Assert(comm->attr & MPIR_COMM_ATTR__HIERARCHY);
 
+    /* Addresses differ in length; each gets a slot of the maximum size */
     char *addrname = (void *) MPIDI_UCX_global.ctx[0].if_address;
-    int addrnamelen = MPID_MAX_BC_SIZE; /* 4096 */
-    MPIR_Assert(MPIDI_UCX_global.ctx[0].addrname_len <= addrnamelen);
+    int addrnamelen = MPIDI_UCX_global.ctx[0].addrname_len;
+    int slotlen = MPID_MAX_BC_SIZE;     /* 4096 */
+    MPIR_Assert(addrnamelen <= slotlen);
 
     int local_rank = comm->local_rank;
     int external_size = comm->num_external;
@@ -147,17 +149,17 @@ int MPIDI_UCX_comm_addr_exchange(MPIR_Comm * comm)
     /* PMI allgather over node roots and av_insert to activate node_roots_comm */
     char *roots_names = NULL;
     if (local_rank == 0) {
-        MPIR_CHKLMEM_MALLOC(roots_names, external_size * addrnamelen);
+        MPIR_CHKLMEM_MALLOC(roots_names, external_size * slotlen);
     }
 
-    mpi_errno = MPIDIU_bc_exchange_node_roots(comm, addrname, addrnamelen, roots_names);
+    mpi_errno = MPIDIU_bc_exchange_node_roots(comm, addrname, addrnamelen, roots_names, slotlen);
     MPIR_ERR_CHECK(mpi_errno);
 
     if (local_rank == 0) {
         /* insert av and activate node_roots_comm */
         MPIR_Comm *node_roots_comm = MPIR_Comm_get_node_roots_comm(comm);
         for (int i = 0; i < external_size; i++) {
-            char *p = (char *) roots_names + i * addrnamelen;
+            char *p = (char *) roots_names + i * slotlen;
             MPIDI_av_entry_t *av = MPIDIU_comm_rank_to_av(node_roots_comm, i);
             MPIR_Lpid lpid = MPIR_comm_rank_to_lpid(node_roots_comm, i);
             UCX_AV_INSERT(av, lpid, p);
@@ -176,7 +178,7 @@ int MPIDI_UCX_comm_addr_exchange(MPIR_Comm * comm)
         int rank;
         char name[];
     };
-    MPI_Aint rankname_len = sizeof(int) + addrnamelen;
+    MPI_Aint rankname_len = sizeof(int) + slotlen;
 
     struct rankname *my_rankname, *all_ranknames;
     MPIR_CHKLMEM_MALLOC(my_rankname, rankname_len);
@@ -184,6 +186,7 @@ int MPIDI_UCX_comm_addr_exchange(MPIR_Comm * comm)
 
     my_rankname->rank = comm->rank;
     memcpy(my_rankname->name, addrname, addrnamelen);
+    memset(my_rankname->name + addrnamelen, 0, slotlen - addrnamelen);
 
     /* Use an smp algorithm explicitly that only require a working node_comm and node_roots_comm. */
     mpi_errno = MPIR_Allgather_intra_smp_no_order(my_rankname, rankname_len, MPIR_BYTE_INTERNAL,
