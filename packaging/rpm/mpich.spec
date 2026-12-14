@@ -126,6 +126,7 @@ CONFIGURE_OPTS=(
         --with-gnu-ld
         --with-pm=hydra:gforker
         --includedir=%{_includedir}/%{name}-%{_arch}
+        modincdir=%{_fmoddir}/%{name}
         --bindir=%{_libdir}/%{name}/bin
         --libdir=%{_libdir}/%{name}/lib
         --datadir=%{_datadir}/%{name}
@@ -160,10 +161,6 @@ sed -i -e 's| -shared | -Wl,--as-needed\0|g' libtool
 
 %install
 %make_install
-
-mkdir -p %{buildroot}%{_fmoddir}/%{name}
-mv  %{buildroot}%{_includedir}/%{name}-*/*.mod %{buildroot}%{_fmoddir}/%{name}/
-sed -r -i 's|^modincdir=.*|modincdir=%{_fmoddir}/%{name}|' %{buildroot}%{_libdir}/%{name}/bin/mpifort
 
 # Install the module file
 mkdir -p %{buildroot}%{_datadir}/modulefiles/mpi
