@@ -65,10 +65,6 @@ MPL_STATIC_INLINE_PREFIX void MPIDI_UCX_recv_cmpl_cb(void *request, ucs_status_t
             if (actual_unpack_bytes < info->length) {
                 rreq->status.MPI_ERROR = MPI_ERR_TRUNCATE;
             }
-            MPIR_Datatype_release_if_not_builtin(datatype);
-            MPL_free(MPIDI_UCX_REQ(rreq).s.u.pack.pack_buf);
-        } else if (MPIDI_UCX_REQ(rreq).s.type == MPIDI_UCX_RECV_IOV) {
-            MPL_free(MPIDI_UCX_REQ(rreq).s.u.iov.iov);
         }
 #ifndef MPIDI_CH4_DIRECT_NETMOD
         int is_cancelled;
@@ -77,6 +73,14 @@ MPL_STATIC_INLINE_PREFIX void MPIDI_UCX_recv_cmpl_cb(void *request, ucs_status_t
         MPIR_Assert(is_cancelled);
         MPIDI_anysrc_free_partner(rreq);
 #endif
+    }
+
+    /* a cancelled receive has these too */
+    if (MPIDI_UCX_REQ(rreq).s.type == MPIDI_UCX_RECV_UNPACK) {
+        MPIR_Datatype_release_if_not_builtin(MPIDI_UCX_REQ(rreq).s.u.pack.datatype);
+        MPL_free(MPIDI_UCX_REQ(rreq).s.u.pack.pack_buf);
+    } else if (MPIDI_UCX_REQ(rreq).s.type == MPIDI_UCX_RECV_IOV) {
+        MPL_free(MPIDI_UCX_REQ(rreq).s.u.iov.iov);
     }
 
     if (MPIDI_UCX_REQ(rreq).s.am_req) {

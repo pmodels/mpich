@@ -80,6 +80,26 @@ int run(const char *arg)
         for (i = 0; i < 4; i++) {
             free(bufs[i]);
         }
+        /* Cancel receives into noncontiguous datatypes with small and large blocks, which
+         * may need temporary storage. A memory-debugging build reports what is not freed. */
+        for (i = 0; i < 2; i++) {
+            int blocklen = i == 0 ? 1 : 8192;
+            int *ibuf = (int *) malloc(4 * 2 * blocklen * sizeof(int));
+            MPI_Datatype vec;
+            MPI_Type_vector(4, blocklen, 2 * blocklen, MPI_INT, &vec);
+            MPI_Type_commit(&vec);
+            MPI_Irecv(ibuf, 1, vec, source, 4, comm, &req[0]);
+            MPI_Cancel(&req[0]);
+            MPI_Wait(&req[0], &status);
+            MPI_Test_cancelled(&status, &flag);
+            if (!flag) {
+                errs++;
+                printf("Failed to cancel a noncontiguous Irecv request\n");
+                fflush(stdout);
+            }
+            MPI_Type_free(&vec);
+            free(ibuf);
+        }
     }
 
     return errs;
