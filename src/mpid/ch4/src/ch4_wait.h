@@ -8,10 +8,29 @@
 
 #include "ch4_impl.h"
 
+/* The transports a request needs progress from: shm only for a local request, the netmod only
+ * for a remote one, both when the locality is not set or for an anysource request with an
+ * active partner. Progress hooks are always polled. The transport left out is still polled
+ * at least every MPIR_CVAR_CH4_PROGRESS_POLL_CEILING (see MPIDI_progress_ceiling). */
+MPL_STATIC_INLINE_PREFIX int MPIDI_request_progress_flag(MPIR_Request * req)
+{
+#ifndef MPIDI_CH4_DIRECT_NETMOD
+    if (req->dev.anysrc_partner == NULL) {
+        if (req->dev.is_local == 1) {
+            return MPIDI_PROGRESS_HOOKS | MPIDI_PROGRESS_SHM;
+        } else if (req->dev.is_local == 0) {
+            return MPIDI_PROGRESS_HOOKS | MPIDI_PROGRESS_NM;
+        }
+    }
+#endif
+    return MPIDI_PROGRESS_ALL;
+}
+
 MPL_STATIC_INLINE_PREFIX void MPIDI_set_progress_vci(MPIR_Request * req,
                                                      MPID_Progress_state * state)
 {
-    state->flag = MPIDI_PROGRESS_ALL;   /* TODO: check request is_local/anysource */
+    state->flag = MPIDI_request_progress_flag(req);
+    state->busy_count = 0;
 
     int vci = MPIDI_Request_get_vci(req);
 
@@ -22,7 +41,8 @@ MPL_STATIC_INLINE_PREFIX void MPIDI_set_progress_vci(MPIR_Request * req,
 MPL_STATIC_INLINE_PREFIX void MPIDI_set_progress_vci_n(int n, MPIR_Request ** reqs,
                                                        MPID_Progress_state * state)
 {
-    state->flag = MPIDI_PROGRESS_ALL;   /* TODO: check request is_local/anysource */
+    state->flag = 0;
+    state->busy_count = 0;
 
     int idx = 0;
     for (int i = 0; i < n; i++) {
@@ -33,6 +53,8 @@ MPL_STATIC_INLINE_PREFIX void MPIDI_set_progress_vci_n(int n, MPIR_Request ** re
         if (HANDLE_IS_BUILTIN(reqs[i]->handle) || MPIR_Request_is_complete(reqs[i])) {
             continue;
         }
+
+        state->flag |= MPIDI_request_progress_flag(reqs[i]);
 
         int vci = MPIDI_Request_get_vci(reqs[i]);
         int found = 0;
@@ -47,6 +69,9 @@ MPL_STATIC_INLINE_PREFIX void MPIDI_set_progress_vci_n(int n, MPIR_Request ** re
         }
     }
     state->vci_count = idx;
+    if (idx == 0) {
+        state->flag = MPIDI_PROGRESS_ALL;
+    }
 }
 
 /* MPID_Test, MPID_Testall, MPID_Testany, MPID_Testsome */

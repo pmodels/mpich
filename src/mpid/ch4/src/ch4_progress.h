@@ -26,6 +26,18 @@ cvars:
         normal - the default frequency for typical applications
         high - always poll global progress
 
+    - name        : MPIR_CVAR_CH4_PROGRESS_POLL_CEILING
+      category    : CH4
+      type        : int
+      default     : 100
+      class       : none
+      verbosity   : MPI_T_VERBOSITY_USER_BASIC
+      scope       : MPI_T_SCOPE_LOCAL
+      description : >-
+        A wait on local requests polls only shm, and a wait on remote requests only the netmod.
+        The transport left out is still polled at least this often, in microseconds, so that
+        traffic that needs it (e.g. passive-target RMA) makes progress.
+
     - name        : MPIR_CVAR_CH4_PROGRESS_THROTTLE
       category    : CH4
       type        : boolean
@@ -86,12 +98,12 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_do_global_progress(void)
 }
 
 #define MPIDI_THREAD_CS_ENTER_VCI_OPTIONAL(vci)         \
-    if (!MPIDI_VCI_IS_EXPLICIT(vci) && !(state->flag & MPIDI_PROGRESS_NM_LOCKLESS)) {	\
+    if (!MPIDI_VCI_IS_EXPLICIT(vci) && !(flag & MPIDI_PROGRESS_NM_LOCKLESS)) {	\
         MPID_THREAD_CS_ENTER(VCI, MPIDI_VCI_LOCK(vci)); \
     }
 
 #define MPIDI_THREAD_CS_EXIT_VCI_OPTIONAL(vci)          \
-    if (!MPIDI_VCI_IS_EXPLICIT(vci) && !(state->flag & MPIDI_PROGRESS_NM_LOCKLESS)) {  \
+    if (!MPIDI_VCI_IS_EXPLICIT(vci) && !(flag & MPIDI_PROGRESS_NM_LOCKLESS)) {  \
         MPID_THREAD_CS_EXIT(VCI, MPIDI_VCI_LOCK(vci));	\
     } while (0)
 
@@ -100,7 +112,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_do_global_progress(void)
 #ifdef MPIDI_CH4_DIRECT_NETMOD
 #define MPIDI_PROGRESS(vci, is_global) \
     do {                                              \
-        if (state->flag & MPIDI_PROGRESS_NM && (is_global || !made_progress)) {	      \
+        if (flag & MPIDI_PROGRESS_NM && (is_global || !made_progress)) {	      \
             MPIDI_THREAD_CS_ENTER_VCI_OPTIONAL(vci);  \
             mpi_errno = MPIDI_NM_progress(vci, &made_progress); \
             MPIDI_THREAD_CS_EXIT_VCI_OPTIONAL(vci);   \
@@ -111,13 +123,13 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_do_global_progress(void)
 #else
 #define MPIDI_PROGRESS(vci, is_global) \
     do {                                                \
-        if (state->flag & MPIDI_PROGRESS_SHM && (is_global || !made_progress)) { \
+        if (flag & MPIDI_PROGRESS_SHM && (is_global || !made_progress)) { \
             MPID_THREAD_CS_ENTER(VCI, MPIDI_VCI_LOCK(vci));             \
             mpi_errno = MPIDI_SHM_progress(vci, &made_progress); \
             MPID_THREAD_CS_EXIT(VCI, MPIDI_VCI_LOCK(vci));              \
             MPIR_ERR_CHECK(mpi_errno); \
         }                                                               \
-        if (state->flag & MPIDI_PROGRESS_NM && (is_global || !made_progress)) { \
+        if (flag & MPIDI_PROGRESS_NM && (is_global || !made_progress)) { \
             MPIDI_THREAD_CS_ENTER_VCI_OPTIONAL(vci);            \
             mpi_errno = MPIDI_NM_progress(vci, &made_progress); \
             MPIDI_THREAD_CS_EXIT_VCI_OPTIONAL(vci);                     \
@@ -126,10 +138,68 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_do_global_progress(void)
   } while (0)
 #endif
 
+/* a cheap monotonic clock; MPIDI_global.progress.ticks_per_ns converts */
+MPL_STATIC_INLINE_PREFIX uint64_t MPIDI_progress_ticks(void)
+{
+#if defined(__x86_64__)
+    uint32_t lo, hi;
+    __asm__ __volatile__("rdtsc":"=a"(lo), "=d"(hi));
+    return ((uint64_t) hi << 32) | lo;
+#elif defined(__aarch64__)
+    uint64_t v;
+    __asm__ __volatile__("mrs %0, cntvct_el0":"=r"(v));
+    return v;
+#else
+    struct timespec ts;
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    return (uint64_t) ts.tv_sec * 1000000000 + ts.tv_nsec;
+#endif
+}
+
+/* The ceiling: a wait that leaves out a transport (shm for remote requests, the netmod for local
+ * ones) still polls it on its vcis when it has not been polled for
+ * MPIR_CVAR_CH4_PROGRESS_POLL_CEILING. Called after a poll that found nothing, and every 64 polls
+ * that made progress. Times are per vci and transport, so a series of short waits cannot starve a
+ * transport either. */
+MPL_STATIC_INLINE_PREFIX int MPIDI_progress_ceiling(MPID_Progress_state * state, int flag,
+                                                    int *made_progress)
+{
+    int mpi_errno = MPI_SUCCESS;
+    uint64_t now = MPIDI_progress_ticks();
+    for (int t = 0; t < 2; t++) {
+        int transport = t ? MPIDI_PROGRESS_SHM : MPIDI_PROGRESS_NM;
+        for (int i = 0; i < state->vci_count; i++) {
+            int vci = state->vci[i];
+            uint64_t *last = &MPIDI_global.progress.last_poll[t][vci];
+            if (flag & transport) {
+                *last = now;
+            } else if (now - *last >= MPIDI_global.progress.ceiling) {
+                *last = now;
+                MPID_THREAD_CS_ENTER(VCI, MPIDI_VCI_LOCK(vci));
+                if (transport == MPIDI_PROGRESS_NM) {
+                    mpi_errno = MPIDI_NM_progress(vci, made_progress);
+                } else {
+#ifndef MPIDI_CH4_DIRECT_NETMOD
+                    mpi_errno = MPIDI_SHM_progress(vci, made_progress);
+#endif
+                }
+                MPID_THREAD_CS_EXIT(VCI, MPIDI_VCI_LOCK(vci));
+                MPIR_ERR_CHECK(mpi_errno);
+            }
+        }
+    }
+  fn_exit:
+    return mpi_errno;
+  fn_fail:
+    goto fn_exit;
+}
+
 MPL_STATIC_INLINE_PREFIX int MPIDI_progress_test(MPID_Progress_state * state)
 {
     int mpi_errno = MPI_SUCCESS;
     int made_progress = 0;
+    /* the transports to poll; MPIDI_PROGRESS uses it */
+    int flag = state->flag;
 
     MPIR_FUNC_ENTER;
 
@@ -148,7 +218,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_progress_test(MPID_Progress_state * state)
     }
 #endif
 
-    if (state->flag & MPIDI_PROGRESS_HOOKS) {
+    if (flag & MPIDI_PROGRESS_HOOKS) {
         mpi_errno = MPIR_Progress_hook_exec_all(-1, &made_progress);
         MPIR_ERR_CHECK(mpi_errno);
         if (made_progress) {
@@ -165,13 +235,26 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_progress_test(MPID_Progress_state * state)
     }
     /* todo: progress unexp_list */
 
+    /* A wait from the MPI layer (with hooks) may leave out a transport its requests do not use;
+     * the ceiling and global progress poll it too. Without hooks, a caller asks for one
+     * transport on purpose (reentrant safety), so it is never widened. */
+    bool may_widen = (flag & MPIDI_PROGRESS_HOOKS) &&
+        (flag & MPIDI_PROGRESS_ALL) != MPIDI_PROGRESS_ALL;
+
 #if MPIDI_CH4_MAX_VCIS == 1
     /* fast path for single vci */
     MPIDI_PROGRESS(0, false);
 #else
     /* multiple vci */
     bool is_explicit_vci = (state->vci_count == 1 && MPIDI_VCI_IS_EXPLICIT(state->vci[0]));
+    if (is_explicit_vci && may_widen) {
+        /* an explicit vci gets no global progress, so poll all of its transports */
+        flag |= MPIDI_PROGRESS_ALL;
+    }
     if (!is_explicit_vci && MPIDI_do_global_progress()) {
+        if (may_widen) {
+            flag |= MPIDI_PROGRESS_ALL;
+        }
         for (int vci = 0; vci < MPIDI_global.n_vcis; vci++) {
             MPIDI_PROGRESS(vci, true);
         }
@@ -185,6 +268,11 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_progress_test(MPID_Progress_state * state)
         }
     }
 #endif
+
+    if (may_widen && (!made_progress || (++state->busy_count & 63) == 0)) {
+        mpi_errno = MPIDI_progress_ceiling(state, flag, &made_progress);
+        MPIR_ERR_CHECK(mpi_errno);
+    }
 
   fn_exit:
     MPIR_FUNC_EXIT;
@@ -207,6 +295,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_progress_test(MPID_Progress_state * state)
 MPL_STATIC_INLINE_PREFIX void MPIDI_progress_state_init(MPID_Progress_state * state)
 {
     state->flag = MPIDI_PROGRESS_ALL;
+    state->busy_count = 0;
     /* For lockless, no VCI lock is needed during NM progress */
     if (MPIDI_CH4_MT_MODEL == MPIDI_CH4_MT_LOCKLESS) {
         state->flag |= MPIDI_PROGRESS_NM_LOCKLESS;

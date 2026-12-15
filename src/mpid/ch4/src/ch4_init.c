@@ -254,6 +254,26 @@ static int set_runtime_configurations(void)
 #error "Thread Granularity:  Invalid"
 #endif
 
+/* the progress ceiling (MPIDI_progress_ceiling): calibrate the clock against clock_gettime over
+ * ~200 us */
+static void init_progress_ceiling(void)
+{
+    struct timespec ts0, ts1;
+    clock_gettime(CLOCK_MONOTONIC, &ts0);
+    uint64_t k0 = MPIDI_progress_ticks();
+    double ns;
+    do {
+        clock_gettime(CLOCK_MONOTONIC, &ts1);
+        ns = (ts1.tv_sec - ts0.tv_sec) * 1e9 + (ts1.tv_nsec - ts0.tv_nsec);
+    } while (ns < 200000);
+    uint64_t k1 = MPIDI_progress_ticks();
+    MPIDI_global.progress.ticks_per_ns = (double) (k1 - k0) / ns;
+    MPIDI_global.progress.ceiling =
+        (uint64_t) ((double) MPIR_CVAR_CH4_PROGRESS_POLL_CEILING * 1000 *
+                    MPIDI_global.progress.ticks_per_ns);
+    memset(MPIDI_global.progress.last_poll, 0, sizeof(MPIDI_global.progress.last_poll));
+}
+
 static void *host_alloc_registered(uintptr_t size)
 {
     void *ptr = MPL_malloc(size, MPL_MEM_BUFFER);
@@ -377,6 +397,8 @@ int MPID_Init(int requested, int *provided)
     mpi_errno = set_runtime_configurations();
     if (mpi_errno != MPI_SUCCESS)
         return mpi_errno;
+
+    init_progress_ceiling();
 
     /* These mutex are used for the lockless MT model. */
     if (MPIDI_CH4_MT_MODEL == MPIDI_CH4_MT_LOCKLESS) {

@@ -299,6 +299,13 @@ typedef struct MPIDI_CH4_Global_t {
 
     MPIDI_CH4_configurations_t settings;
 
+    /* the progress ceiling (MPIDI_progress_ceiling), in ticks of MPIDI_progress_ticks() */
+    struct {
+        double ticks_per_ns;
+        uint64_t ceiling;
+        uint64_t last_poll[2][MPIDI_CH4_MAX_VCIS];      /* last poll of the netmod [0] / shm [1] */
+    } progress;
+
 #ifndef MPIDI_CH4_DIRECT_NETMOD
     MPIDI_SHM_Global_t shm;
 #endif

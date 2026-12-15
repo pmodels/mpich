@@ -61,6 +61,7 @@ typedef struct {
 
 typedef struct {
     int flag;
+    int busy_count;             /* polls that made progress, for the ceiling check */
     int vci_count;              /* number of vcis that need progress */
     uint8_t vci[MPIDI_CH4_MAX_VCIS];    /* list of vcis that need progress */
 } MPID_Progress_state;
@@ -321,6 +322,8 @@ typedef struct MPIDI_Devreq_t {
     MPIR_cc_t *completion_notification;
 
 #ifndef MPIDI_CH4_DIRECT_NETMOD
+    /* 1: the request goes through shm, 0: through the netmod, -1: not set (e.g. a request
+     * that is not point-to-point). Waits use it to poll only the transport it needs. */
     int is_local;
     /* Anysource handling. Netmod and shm specific requests are cross
      * referenced. This must be present all of the time to avoid lots of extra
