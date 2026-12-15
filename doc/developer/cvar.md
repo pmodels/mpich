@@ -162,13 +162,13 @@ Used in functions: `MPIDI_Allreduce_intra_composition_delta`
 
 ### MPIR_CVAR_ALLREDUCE_CCL
 
-Selects the collective communication library backend used by the CCL allreduce wrapper. It is used only when the CCL allreduce algorithm is selected, such as by forcing `MPIR_CVAR_ALLREDUCE_INTRA_ALGORITHM` to `ccl` or by collective tuning selection. When the selected backend is unavailable or cannot handle the reduction arguments, the wrapper falls back to the internally selected Allreduce algorithm.
+Selects the collective communication library backend used by the CCL allreduce algorithm. It is used only when the CCL allreduce algorithm is selected, such as by forcing `MPIR_CVAR_ALLREDUCE_INTRA_ALGORITHM` to `ccl` or by collective tuning selection. The algorithm is available only when the selected backend is built in, all buffers are device memory under `MPIR_CVAR_ENABLE_GPU_COLL`, and the backend supports the operation and datatype; otherwise a forced selection follows `MPIR_CVAR_COLLECTIVE_FALLBACK`.
 
-* auto - default, selects an available CCL backend for the CCL allreduce wrapper.
-* nccl - selects NCCL for the CCL allreduce wrapper.
-* rccl - selects RCCL for the CCL allreduce wrapper.
+* auto - default, NCCL if built in, otherwise RCCL.
+* nccl - selects NCCL for the CCL allreduce algorithm.
+* rccl - selects RCCL for the CCL allreduce algorithm.
 
-Used in functions: `get_ccl_from_string`, `MPIR_Allreduce_intra_ccl`
+Used in functions: `MPIR_CCL_allreduce_backend`
 
 ### MPIR_CVAR_ALLREDUCE_CIRC_GRAPH_CHUNK_SIZE
 

@@ -131,6 +131,7 @@
 #   * msg_size: see MPIR_Csel_msg_size.
 #   * gpu_coll: not gatherv, scatterv, alltoallv. MPIR_CVAR_ENABLE_GPU_COLL promises device buffers
 #     on all ranks, but a rank with a zero count or negative displacements cannot see any.
+#   * ccl_supported: allreduce.
 restrictions:
     0  - inplace:                  MPIR_Csel_sendbuf_inplace
     1  - pof2:                     MPIR_Csel_comm_size_is_pof2
@@ -146,6 +147,7 @@ restrictions:
     # set by MPIR_Coll_sig_prepare_gpu before the selection
     10 - gpu_local:                MPIR_Csel_is_gpu_local
     11 - gpu_coll:                 MPIR_Csel_is_gpu_coll
+    12 - ccl_supported:            MPIR_Csel_ccl_supported
 
 conditions:
     comm_size(thresh):      MPIR_Csel_comm_size
@@ -545,8 +547,7 @@ allreduce-intra:
         extra_params: k, single_phase_recv
         cvar_params: RECEXCH_KVAL, RECEXCH_SINGLE_PHASE_RECV
     ccl
-        extra_params: ccl
-        cvar_params: CCL
+        restrictions: gpu_coll, ccl_supported
     release_gather
         func_name: MPIDI_POSIX_mpi_allreduce_release_gather
         inline: 1

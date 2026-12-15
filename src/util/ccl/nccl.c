@@ -178,16 +178,9 @@ static int MPIR_NCCL_get_datatype(MPI_Datatype dtype, ncclDataType_t * nccl_dtyp
  * External functions
  */
 
-int MPIR_NCCL_check_requirements_red_op(const void *sendbuf, void *recvbuf, MPI_Datatype datatype,
-                                        MPI_Op op)
+bool MPIR_NCCL_check_op_datatype(MPI_Datatype datatype, MPI_Op op)
 {
-    /* NCCL requires a supported red op and datatype, and both bufs must be on GPU */
-    if (!MPIR_NCCL_red_op_is_supported(op) || !MPIR_NCCL_datatype_is_supported(datatype) ||
-        !MPIR_CCL_check_both_gpu_bufs(sendbuf, recvbuf)) {
-        return 0;
-    }
-
-    return 1;
+    return MPIR_NCCL_red_op_is_supported(op) && MPIR_NCCL_datatype_is_supported(datatype);
 }
 
 int MPIR_NCCL_Allreduce(const void *sendbuf, void *recvbuf, MPI_Aint count, MPI_Datatype datatype,

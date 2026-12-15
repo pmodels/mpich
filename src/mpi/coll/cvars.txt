@@ -1346,8 +1346,9 @@ cvars:
       verbosity   : MPI_T_VERBOSITY_USER_BASIC
       scope       : MPI_T_SCOPE_ALL_EQ
       description : |-
-        CCL to use for CCL allreduce
-        auto - Internal algorithm selection (use the value from the .json tuning file)
+        CCL to use for CCL allreduce. If the chosen CCL is not built in, the ccl algorithm is
+        not available.
+        auto - NCCL if built in, otherwise RCCL
         nccl - Force NCCL
         rccl - Force RCCL
 
