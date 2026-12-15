@@ -243,6 +243,27 @@ On the MPI ABI, the Fortran binding does not provide the `MPIX_` routines
 (`HAS_MPIX_CALLBACKS`, e.g. `MPIX_Op_create_x`) for its user-function
 proxies, whenever the library provides them.
 
+### `--enable-mpifort-abi`
+
+By default the binding is named `libmpifort` and `mpifort` on either
+ABI. With `--enable-mpifort-abi` (default off), a binding built on the
+MPI ABI installs `libmpifort_abi` instead, with the version of
+`libmpi_abi` (`libmpifort_abi.so.1.0.0`, SONAME `libmpifort_abi.so.1`),
+and the wrapper `mpifort_abi` instead of `mpifort`. The `mpif77` and
+`mpif90` links are not installed. `MPIFCABILIBNAME` overrides the library
+name. The option has no effect on a binding built on the MPICH ABI.
+
+Both the top-level and the stand-alone configure accept the option. At
+the top level it also makes `mpicc -mpi-abi -mpi-fortran` (and
+`mpicc_abi -mpi-fortran`) link `-lmpifort_abi`. This holds in a dual
+build too, where the in-tree binding is still `libmpifort` on the MPICH
+ABI and `libmpifort_abi` comes from a stand-alone build.
+
+Only the library and the wrapper are renamed. `mpif.h`, the module files,
+`mpi_fortran.h` and `mpich-fortran.pc` keep their names, so bindings on
+the two ABIs installed in one prefix still overwrite each other's copies
+of those.
+
 ### Fortran on the MPI ABI in a Dual Build
 
 In a dual build the in-tree Fortran binding uses the MPICH ABI. For
