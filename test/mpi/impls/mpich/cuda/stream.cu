@@ -67,8 +67,8 @@ int main(int argc, char **argv)
     }
 
     float *x, *y, *d_x, *d_y;
-    x = (float*)malloc(N*sizeof(float));
-    y = (float*)malloc(N*sizeof(float));
+    cudaMallocHost(&x, N*sizeof(float));
+    cudaMallocHost(&y, N*sizeof(float));
 
     cudaMalloc(&d_x, N*sizeof(float));
     cudaMalloc(&d_y, N*sizeof(float));
@@ -166,8 +166,8 @@ int main(int argc, char **argv)
 
     cudaFree(d_x);
     cudaFree(d_y);
-    free(x);
-    free(y);
+    cudaFreeHost(x);
+    cudaFreeHost(y);
 
     cudaStreamDestroy(stream);
     MPI_Finalize();
