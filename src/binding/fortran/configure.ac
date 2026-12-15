@@ -68,6 +68,12 @@ if test "$FROM_MPICH" != "yes" ; then
     esac
 fi
 
+# On the MPI ABI, name the library libmpifort_abi and the wrapper mpifort_abi,
+# so that the binding can be installed next to one on the MPICH ABI.
+AC_ARG_ENABLE(mpifort-abi,
+        AS_HELP_STRING([--enable-mpifort-abi], [On the MPI ABI, build libmpifort_abi and mpifort_abi
+                        instead of libmpifort and mpifort]),,
+        enable_mpifort_abi=no)
 
 # $mpi_h is needed for python scripts gen_binding_{f77,f90,f08}.py
 mpi_h=
@@ -80,6 +86,10 @@ if test -z "$MPIFCLIBNAME" ; then
 fi
 export MPIFCLIBNAME
 AC_SUBST(MPIFCLIBNAME)
+AC_ARG_VAR([MPIFCABILIBNAME],[can be used to override the name of the MPI fortran library on the MPI ABI with --enable-mpifort-abi (default: "mpifort_abi")])
+if test -z "$MPIFCABILIBNAME" ; then
+    MPIFCABILIBNAME="mpifort_abi" ;
+fi
 
 # Find a C compiler.
 # We also need to do this before the F77 and FC test to ensure that we
@@ -192,6 +202,16 @@ fi
 AC_SUBST([mpi_libs])
 # for mpifort wrapper script
 AC_SUBST([mpi_dependency_libs])
+
+# libmpifort_abi has the version of libmpi_abi, i.e. libmpifort_abi.so.1
+use_mpifort_abi=no
+if test "$enable_mpifort_abi" = "yes" -a "$WITH_MPI" = "abi" ; then
+    use_mpifort_abi=yes
+    MPIFCLIBNAME=$MPIFCABILIBNAME
+    if test "$enable_versioning" = "yes" ; then
+        ABIVERSIONFLAGS="-version-info libmpi_abi_so_version_m4"
+    fi
+fi
 
 # for mpifort -static-mpi: the static archives of mpi_dependency_libs. When
 # built with MPICH, they are installed in the same libdir as mpifort.
@@ -1221,7 +1241,11 @@ fi
 AC_SUBST(MPIFORT_NAME)
 AC_SUBST(MPIF90_NAME)
 AC_SUBST(MPIF77_NAME)
-PAC_GET_EXENAME("mpifort", MPIFORT_NAME)
+if test "$use_mpifort_abi" = "yes" ; then
+    PAC_GET_EXENAME("mpifort_abi", MPIFORT_NAME)
+else
+    PAC_GET_EXENAME("mpifort", MPIFORT_NAME)
+fi
 PAC_GET_EXENAME("mpif90", MPIF90_NAME)
 PAC_GET_EXENAME("mpif77", MPIF77_NAME)
 
@@ -1334,8 +1358,9 @@ fi
 AC_SUBST(PC_REQUIRES_MPI)
 
 # ---------------------------------------------
-AM_CONDITIONAL([INSTALL_MPIF90],[true])
-AM_CONDITIONAL([INSTALL_MPIF77],[true])
+# mpif90 and mpif77 would link to mpifort_abi under the MPICH ABI names
+AM_CONDITIONAL([INSTALL_MPIF90],[test "$use_mpifort_abi" != "yes"])
+AM_CONDITIONAL([INSTALL_MPIF77],[test "$use_mpifort_abi" != "yes"])
 
 PAC_CHECK_BASH
 AM_CONDITIONAL([BUILD_BASH_SCRIPTS], [test "x$pac_cv_bash_works" = xyes])
