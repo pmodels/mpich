@@ -7,13 +7,13 @@
 
 #ifdef ENABLE_RCCL
 
-#define HIP_ERR_CHECK(ret)             \
-    if (unlikely((ret) != hipSuccess)) \
-    goto fn_fail
+#define HIP_ERR_CHECK(ret) \
+    MPIR_ERR_CHKANDJUMP1((ret) != hipSuccess, mpi_errno, MPI_ERR_OTHER, "**hipcall", \
+                         "**hipcall %s", hipGetErrorString(ret))
 
-#define RCCL_ERR_CHECK(ret)             \
-    if (unlikely((ret) != ncclSuccess)) \
-        goto fn_fail
+#define RCCL_ERR_CHECK(ret) \
+    MPIR_ERR_CHKANDJUMP1((ret) != ncclSuccess, mpi_errno, MPI_ERR_OTHER, "**ncclcall", \
+                         "**ncclcall %s", ncclGetErrorString(ret))
 /*
  * Static helper functions
  */
