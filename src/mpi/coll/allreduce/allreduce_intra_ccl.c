@@ -5,47 +5,26 @@
 
 #include "mpiimpl.h"
 
-/*
- * This "algorithm" is the generic wrapper for
- * using a CCL (e.g., NCCL, RCCL etc.) to
- * complete the collective operation.
- */
-
-/*
- * TODO: Decide how to handle MPIR_CVAR_ALLREDUCE_CCL_auto when multiple CCL backends are enabled.
- * We cannot support two separate CCL_auto cases if both NCCL and RCCL are built into MPICH.
- */
-
+/* Allreduce by a CCL (NCCL or RCCL, see MPIR_CCL_allreduce_backend). The gpu_coll and
+ * ccl_supported restrictions guarantee device buffers on all ranks and an op and datatype
+ * that the CCL supports. */
 int MPIR_Allreduce_intra_ccl(const void *sendbuf, void *recvbuf, MPI_Aint count,
-                             MPI_Datatype datatype, MPI_Op op, MPIR_Comm * comm_ptr, int ccl,
-                             int coll_attr)
+                             MPI_Datatype datatype, MPI_Op op, MPIR_Comm * comm_ptr, int coll_attr)
 {
-    switch (ccl) {
+#ifdef ENABLE_CCLCOMM
+    switch (MPIR_CCL_allreduce_backend()) {
 #ifdef ENABLE_NCCL
-        case MPIR_CVAR_ALLREDUCE_CCL_auto:     // Not sure how to handle auto case yet
-        case MPIR_CVAR_ALLREDUCE_CCL_nccl:
-            if (MPIR_NCCL_check_requirements_red_op(sendbuf, recvbuf, datatype, op)) {
-                return MPIR_NCCL_Allreduce(sendbuf, recvbuf, count, datatype, op, comm_ptr,
-                                           coll_attr);
-            }
-            break;
+        case MPIR_CCL_NCCL:
+            return MPIR_NCCL_Allreduce(sendbuf, recvbuf, count, datatype, op, comm_ptr, coll_attr);
 #endif
-
 #ifdef ENABLE_RCCL
-        case MPIR_CVAR_ALLREDUCE_CCL_auto:     // Not sure how to handle auto case yet
-        case MPIR_CVAR_ALLREDUCE_CCL_rccl:
-            if (MPIR_RCCL_check_requirements_red_op(sendbuf, recvbuf, datatype, op)) {
-                return MPIR_RCCL_Allreduce(sendbuf, recvbuf, count, datatype, op, comm_ptr,
-                                           coll_attr);
-            }
-            break;
+        case MPIR_CCL_RCCL:
+            return MPIR_RCCL_Allreduce(sendbuf, recvbuf, count, datatype, op, comm_ptr, coll_attr);
 #endif
-
         default:
-            goto fallback;
-
+            break;
     }
-  fallback:
-    /* FIXME: proper error */
-    return MPI_ERR_OTHER;
+#endif
+    MPIR_Assert(0);
+    return MPI_ERR_INTERN;
 }

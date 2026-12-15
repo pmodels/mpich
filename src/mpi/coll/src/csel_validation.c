@@ -25,6 +25,17 @@ static int validate_set(MPIR_Csel_node_s * node, int tree_idx, unsigned set_mask
  * dispatch(<mask>) that leaves out local restrictions only, one of its own among them, and it
  * splits only on conditions that are the same on every rank */
 static int validate_local_set(MPIR_Csel_node_s * node, int tree_idx, unsigned local_bits);
+/* Must match the cases of MPIR_Csel_ccl_supported in coll_csel.h. */
+static bool has_ccl_supported(MPIR_Csel_coll_type_e coll_type)
+{
+    switch (coll_type) {
+          COLL_TYPE_ALL_CASE(ALLREDUCE):
+            return true;
+        default:
+            return false;
+    }
+}
+
 static bool is_local_node(MPIR_Csel_node_s * node);
 /* a restriction set's mask and variants have only restrictions that its collective defines, and
  * a _coll and a _local restriction exclude each other */
@@ -281,6 +292,7 @@ static bool has_msg_size(MPIR_Csel_coll_type_e coll_type);
 static bool has_sendbuf_inplace(MPIR_Csel_coll_type_e coll_type);
 static bool has_op(MPIR_Csel_coll_type_e coll_type);
 static bool has_gpu_coll(MPIR_Csel_coll_type_e coll_type);
+static bool has_ccl_supported(MPIR_Csel_coll_type_e coll_type);
 
 /* Whether the condition of a node type is defined for coll_type, i.e. its checker has a case for
  * it. Only the conditions that some collective lacks are listed; all others are defined for
@@ -303,6 +315,9 @@ static bool condition_is_defined(int node_type, MPIR_Csel_coll_type_e coll_type,
         case CSEL_NODE_TYPE__OPERATOR__gpu_coll:
             *name = "gpu_coll";
             return has_gpu_coll(coll_type);
+        case CSEL_NODE_TYPE__OPERATOR__ccl_supported:
+            *name = "ccl_supported";
+            return has_ccl_supported(coll_type);
         default:
             *name = "?";
             return true;
