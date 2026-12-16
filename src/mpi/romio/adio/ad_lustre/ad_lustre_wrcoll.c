@@ -64,6 +64,20 @@ static void ADIOI_LUSTRE_Fill_send_buffer(ADIO_File fd, const void *buf,
                                           MPI_Count * done_to_proc, int iter,
                                           MPI_Aint buftype_extent,
                                           ADIO_Offset iter_st_off, ADIOI_LUSTRE_fsb_cursor * fsb);
+/* With direct I/O, ADIOI_LUSTRE_Directio() copies a write from an unaligned
+ * buffer into a newly allocated aligned one.  Allocate the collective write
+ * buffer aligned so that its writes need no copy. */
+static char *lustre_alloc_write_buf(ADIO_File fd, MPI_Count size)
+{
+    char *buf = NULL;
+
+    if (fd->direct_write && fd->d_mem > 0)
+        buf = (char *) MPL_aligned_alloc(fd->d_mem, size, MPL_MEM_IO);
+    if (buf == NULL)
+        buf = (char *) ADIOI_Malloc(size);
+    return buf;
+}
+
 static void ADIOI_LUSTRE_W_Exchange_data(ADIO_File fd, const void *buf, char *write_buf,
                                          ADIOI_Flatlist_node * flat_buf, ADIO_Offset * offset_list,
                                          ADIO_Offset * len_list, MPI_Count * send_size,
@@ -474,9 +488,9 @@ static void ADIOI_LUSTRE_Exch_and_write(ADIO_File fd, const void *buf,
         + (((max_end_loc - min_st_loc + 1) % step_size) ? 1 : 0);
 /*     max_ntimes = (int)((max_end_loc - min_st_loc) / step_size + 1); */
     if (ntimes)
-        write_buf = (char *) ADIOI_Malloc(stripe_size);
+        write_buf = lustre_alloc_write_buf(fd, stripe_size);
     if (ntimes && romio_pthreadio == 1)
-        write_buf2 = (char *) ADIOI_Malloc(stripe_size);
+        write_buf2 = lustre_alloc_write_buf(fd, stripe_size);
 
     /* calculate the start offset for each iteration */
     off_list = (ADIO_Offset *) ADIOI_Malloc((max_ntimes + 2 * nprocs) * sizeof(ADIO_Offset));
