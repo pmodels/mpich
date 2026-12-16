@@ -42,6 +42,18 @@ typedef struct MPIDI_POSIX_flexlane_msg {
     MPI_Aint *bytes_sent;
 } MPIDI_POSIX_flexlane_msg_t;
 
+/* Push a record line out of my private caches to the shared L3 after publishing it, so that the
+ * receiver reads it from L3 rather than snooping my core. A hint: no effect on correctness, and a
+ * NOP on x86 processors without CLDEMOTE. */
+MPIDI_POSIX_FLEXLANE_INLINE void MPIDI_POSIX_flexlane_demote(const char *rec, uint32_t span)
+{
+#if defined(__x86_64__)
+    for (uint32_t o = 0; o < span; o += MPIDI_POSIX_FLEXLANE_SPAN_ALIGN) {
+        __asm__ __volatile__("cldemote (%0)"::"r"(rec + o):"memory");
+    }
+#endif
+}
+
 /* write the message as one record into a byte ring (lane or slab). max_payload: largest record
  * payload; min_data: smallest data chunk worth a pipeline segment. */
 MPIDI_POSIX_FLEXLANE_INLINE int MPIDI_POSIX_flexlane_write(MPIDI_POSIX_flexlane_transport_t * t,
@@ -98,6 +110,46 @@ MPIDI_POSIX_FLEXLANE_INLINE int MPIDI_POSIX_flexlane_write(MPIDI_POSIX_flexlane_
 
     MPIDI_POSIX_flexlane_rec_t *rec = MPIDI_POSIX_flexlane_rec_at(base, size, *tail);
     char *payload = MPIDI_POSIX_FLEXLANE_REC_PAYLOAD(rec);
+    if (m->am_hdr && rh + m->hdr_sz >= MPIDI_POSIX_FLEXLANE_SPAN_ALIGN) {
+        /* Write line 0 of the record last, in one burst: the receiver polls it for the stamp,
+         * and a line 0 written first and finished last can be taken by the receiver in between,
+         * which makes the sender fetch it again. Line 0 (record header and the start of the am
+         * header) is built locally; the rest of the am header and the data go to lines 1.. first;
+         * then line 0 except the stamp; then the stamp. */
+        union {
+            MPIDI_POSIX_flexlane_rec_t r;
+            char b[MPIDI_POSIX_FLEXLANE_SPAN_ALIGN];
+        } l0 __attribute__ ((aligned(MPIDI_POSIX_FLEXLANE_SPAN_ALIGN)));
+        const MPI_Aint first = MPIDI_POSIX_FLEXLANE_SPAN_ALIGN - rh;    /* am header bytes in line 0 */
+        l0.r.type = MPIDI_POSIX_FLEXLANE_REC_HDR;
+        l0.r.pad = 0;
+        l0.r.am_header = *m->msg_hdr;
+        l0.r.am_header.am_hdr_sz = m->hdr_sz;
+        if (m->am_hdr_sz <= first) {
+            memcpy(l0.b + rh, m->am_hdr, m->am_hdr_sz);
+        } else {
+            memcpy(l0.b + rh, m->am_hdr, first);
+            memcpy((char *) rec + MPIDI_POSIX_FLEXLANE_SPAN_ALIGN, (const char *) m->am_hdr + first,
+                   m->am_hdr_sz - first);
+        }
+        MPI_Aint packed = 0;
+        /* bytes_sent is NULL for a header-only message (see posix_am.h) */
+        if (m->bytes_sent) {
+            MPIR_Typerep_pack(m->buf, m->count, m->datatype, m->offset, payload + m->hdr_sz,
+                              cap - m->hdr_sz, &packed, MPIR_TYPEREP_FLAG_NONE);
+            *m->bytes_sent = packed;
+        }
+        l0.r.len = (uint32_t) (m->hdr_sz + packed);
+        l0.r.seq = t->next_seq[m->dst]++;
+        l0.r.flags = (uint16_t) m->flags;
+        l0.r.span = (uint32_t) MPL_ROUND_UP_ALIGN(rh + l0.r.len, sa);
+        memcpy((char *) rec + sizeof(rec->stamp), l0.b + sizeof(rec->stamp),
+               MPIDI_POSIX_FLEXLANE_SPAN_ALIGN - sizeof(rec->stamp));
+        MPL_atomic_release_store_uint64(&rec->stamp, MPIDI_POSIX_FLEXLANE_STAMP(epoch, *tail));
+        MPIDI_POSIX_flexlane_demote((const char *) rec, l0.r.span);
+        *tail += l0.r.span;
+        return MPIDI_POSIX_FLEXLANE_SENT;
+    }
     if (m->am_hdr) {
         rec->type = MPIDI_POSIX_FLEXLANE_REC_HDR;
         rec->am_header = *m->msg_hdr;
@@ -117,8 +169,10 @@ MPIDI_POSIX_FLEXLANE_INLINE int MPIDI_POSIX_flexlane_write(MPIDI_POSIX_flexlane_
     rec->seq = t->next_seq[m->dst]++;
     rec->flags = (uint16_t) m->flags;
     rec->span = (uint32_t) MPL_ROUND_UP_ALIGN(rh + rec->len, sa);
+    uint32_t span = rec->span;
     MPL_atomic_release_store_uint64(&rec->stamp, MPIDI_POSIX_FLEXLANE_STAMP(epoch, *tail));
-    *tail += rec->span;
+    MPIDI_POSIX_flexlane_demote((const char *) rec, span);
+    *tail += span;
     return MPIDI_POSIX_FLEXLANE_SENT;
 }
 
