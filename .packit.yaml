@@ -50,7 +50,7 @@ jobs:
     project: release
   - <<: *copr_build
     trigger: commit
-    branch: main
+    branch: '^(main|[0-9]+\.[0-9]+\.x)$'
     project: devpkgs
   - job: copr_build
     trigger: pull_request
