@@ -571,7 +571,7 @@ static void ADIOI_Exch_and_write(ADIO_File fd, const void *buf, MPI_Datatype
     coll_bufsize = atoi(value);
     ADIOI_Free(value);
 
-    if (romio_pthreadio == 1) {
+    if (romio_pthreadio) {
         /* ROMIO will spawn an additional thread. both threads use separate
          * halves of the collective buffer*/
         coll_bufsize = coll_bufsize / 2;
@@ -611,7 +611,7 @@ static void ADIOI_Exch_and_write(ADIO_File fd, const void *buf, MPI_Datatype
     MPI_Allreduce(&ntimes, &max_ntimes, 1, MPI_INT, MPI_MAX, fd->comm);
 
     write_buf = fd->io_buf;
-    if (romio_pthreadio == 1) {
+    if (romio_pthreadio) {
         write_buf2 = fd->io_buf + coll_bufsize;
     }
 
@@ -669,6 +669,8 @@ static void ADIOI_Exch_and_write(ADIO_File fd, const void *buf, MPI_Datatype
     off = st_loc;
 
     ADIOI_IO_Thread_init(&io_thread);
+    /* the two halves of the collective buffer allow one write in flight */
+    io_thread.depth = 1;
 
 #ifdef PROFILE
     MPE_Log_event(14, 0, "end computation");
@@ -792,7 +794,7 @@ static void ADIOI_Exch_and_write(ADIO_File fd, const void *buf, MPI_Datatype
             char round[50];
             snprintf(round, sizeof(round), "two-phase-round=%d", m);
             setenv("LIBIOLOG_EXTRA_INFO", round, 1);
-            if (romio_pthreadio == 1) {
+            if (romio_pthreadio) {
                 /* background I/O works from one buffer while two-phase
                  * machinery fills up another */
                 char *tmp;

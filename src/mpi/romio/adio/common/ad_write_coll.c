@@ -269,7 +269,9 @@ static void ADIOI_Exch_and_write(ADIO_File fd, void *buf, MPI_Datatype
     ADIO_Offset size = 0;
     int hole, i, m, ntimes, max_ntimes, buftype_is_contig;
     ADIO_Offset st_loc = -1, end_loc = -1, off, done, req_off;
-    char *write_buf = NULL, *write_buf2 = NULL;
+    char *write_buf = NULL;
+    char *write_bufs[ADIOI_IO_THREAD_MAX_DEPTH + 1];
+    int nwrite_bufs = 1, nwrites = 0;
     MPI_Count *curr_offlen_ptr, *send_size, *count, req_len, *recv_size;
     MPI_Count *partial_recv, *sent_to_proc, *start_pos;
     int flag;
@@ -295,9 +297,12 @@ static void ADIOI_Exch_and_write(ADIO_File fd, void *buf, MPI_Datatype
     coll_bufsize = atoi(value);
     ADIOI_Free(value);
 
-    if (romio_pthreadio == 1) {
-        /* a background thread writes one half of the collective buffer
-         * while the next round is exchanged into the other half */
+    ADIOI_IO_Thread_init(&io_thread);
+    if (romio_pthreadio) {
+        /* background threads write earlier rounds while the next round is
+         * exchanged into a free buffer: the collective buffer is split in two
+         * halves, and with depth > 1 another depth - 1 buffers of that size
+         * are allocated below */
         coll_bufsize = coll_bufsize / 2;
     }
 
@@ -326,9 +331,14 @@ static void ADIOI_Exch_and_write(ADIO_File fd, void *buf, MPI_Datatype
 
     MPI_Allreduce(&ntimes, &max_ntimes, 1, MPI_INT, MPI_MAX, fd->comm);
 
-    write_buf = fd->io_buf;
-    if (romio_pthreadio == 1)
-        write_buf2 = fd->io_buf + coll_bufsize;
+    write_bufs[0] = fd->io_buf;
+    if (romio_pthreadio && ntimes) {
+        nwrite_bufs = io_thread.depth + 1;
+        write_bufs[1] = fd->io_buf + coll_bufsize;
+        for (i = 2; i < nwrite_bufs; i++)
+            write_bufs[i] = (char *) ADIOI_Malloc(coll_bufsize);
+    }
+    write_buf = write_bufs[0];
 
     curr_offlen_ptr = ADIOI_Calloc(nprocs * 10, sizeof(*curr_offlen_ptr));
     /* its use is explained below. calloc initializes to 0. */
@@ -382,8 +392,6 @@ static void ADIOI_Exch_and_write(ADIO_File fd, void *buf, MPI_Datatype
 
     done = 0;
     off = st_loc;
-
-    ADIOI_IO_Thread_init(&io_thread);
 
     for (m = 0; m < ntimes; m++) {
         /* go through all others_req and check which will be satisfied
@@ -470,10 +478,8 @@ static void ADIOI_Exch_and_write(ADIO_File fd, void *buf, MPI_Datatype
                               min_st_offset, fd_size, fd_start, fd_end,
                               others_req, send_buf_idx, curr_to_proc,
                               done_to_proc, &hole, m, buftype_extent, buf_idx, error_code);
-        if (*error_code != MPI_SUCCESS) {
-            ADIOI_IO_Thread_wait(&io_thread);
-            return;
-        }
+        if (*error_code != MPI_SUCCESS)
+            goto fn_exit;
 
         flag = 0;
         for (i = 0; i < nprocs; i++)
@@ -481,14 +487,14 @@ static void ADIOI_Exch_and_write(ADIO_File fd, void *buf, MPI_Datatype
                 flag = 1;
 
         if (flag) {
-            if (romio_pthreadio == 1)
-                *error_code = ADIOI_IO_Thread_write(&io_thread, fd, &write_buf, &write_buf2,
-                                                    size, off);
-            else
+            if (romio_pthreadio) {
+                *error_code = ADIOI_IO_Thread_start(&io_thread, fd, write_buf, size, off);
+                write_buf = write_bufs[++nwrites % nwrite_bufs];
+            } else
                 ADIO_WriteContig(fd, write_buf, size, MPI_BYTE, ADIO_EXPLICIT_OFFSET,
                                  off, &status, error_code);
             if (*error_code != MPI_SUCCESS)
-                return;
+                goto fn_exit;
         }
 
         off += size;
@@ -496,7 +502,7 @@ static void ADIOI_Exch_and_write(ADIO_File fd, void *buf, MPI_Datatype
     }
     *error_code = ADIOI_IO_Thread_wait(&io_thread);
     if (*error_code != MPI_SUCCESS)
-        return;
+        goto fn_exit;
 
     for (i = 0; i < nprocs; i++)
         count[i] = recv_size[i] = 0;
@@ -512,9 +518,14 @@ static void ADIOI_Exch_and_write(ADIO_File fd, void *buf, MPI_Datatype
                               curr_to_proc, done_to_proc, &hole, m,
                               buftype_extent, buf_idx, error_code);
         if (*error_code != MPI_SUCCESS)
-            return;
+            goto fn_exit;
     }
 
+  fn_exit:
+    /* nothing may still be writing from the buffers when they are freed */
+    ADIOI_IO_Thread_wait(&io_thread);
+    for (i = 2; i < nwrite_bufs; i++)
+        ADIOI_Free(write_bufs[i]);
     ADIOI_Free(curr_offlen_ptr);
 }
 

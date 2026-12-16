@@ -5,6 +5,7 @@
 
 #include "adio.h"
 #include "adio_extern.h"
+#include "ad_tuning.h"
 
 #include <pthread.h>
 /* Function for running in another thread for doing the file reading while the
@@ -29,59 +30,80 @@ void *ADIOI_IO_Thread_Func(void *vptr_args)
     return NULL;
 }
 
+/* ROMIO_PTHREADIO=N keeps up to N writes in flight (1 if it is 0, i.e.
+ * pthreadio is off and the helper is not used).  The caller fills a free
+ * buffer while they run, so it needs depth + 1 buffers, used in turn: write k
+ * from buffer k % (depth + 1).  A buffer is reused only after the write that
+ * last used it has been waited for, because the oldest write is always waited
+ * for first. */
 void ADIOI_IO_Thread_init(ADIOI_IO_Thread * t)
 {
-    t->active = 0;
+    t->depth = MPL_MAX(1, MPL_MIN(romio_pthreadio, ADIOI_IO_THREAD_MAX_DEPTH));
+    t->head = 0;
+    t->n = 0;
 }
 
-/* Wait for the write in flight, if any, and return its error code. */
+/* Wait for the oldest write in flight and return its error code. */
+static int wait_oldest(ADIOI_IO_Thread * t)
+{
+    ADIOI_IO_Thread_slot *s = &t->slot[t->head];
+
+    pthread_join(s->thread, NULL);
+    t->head = (t->head + 1) % t->depth;
+    t->n--;
+    return s->args.error_code;
+}
+
+/* Make room for one more write: if depth writes are in flight, wait for the
+ * oldest.  Returns its error code. */
+int ADIOI_IO_Thread_ready(ADIOI_IO_Thread * t)
+{
+    if (t->n < t->depth)
+        return MPI_SUCCESS;
+    return wait_oldest(t);
+}
+
+/* Wait for every write in flight and return the first error code. */
 int ADIOI_IO_Thread_wait(ADIOI_IO_Thread * t)
 {
-    if (!t->active)
-        return MPI_SUCCESS;
-    pthread_join(t->thread, NULL);
-    t->active = 0;
-    return t->args.error_code;
-}
+    int err = MPI_SUCCESS, e;
 
-/* Write size bytes of buf at offset in a background thread, once the
- * previous write has completed.  The caller must not touch buf until this
- * write has been waited for.  If no thread can be created, the write is done
- * synchronously.  Returns the first error of the previous write or of this
- * one; nothing is written if the previous write failed. */
-int ADIOI_IO_Thread_start(ADIOI_IO_Thread * t, ADIO_File fd, char *buf,
-                          MPI_Count size, ADIO_Offset offset)
-{
-    int err;
-
-    err = ADIOI_IO_Thread_wait(t);
-    if (err != MPI_SUCCESS)
-        return err;
-
-    t->args.fd = fd;
-    t->args.io_kind = ADIOI_WRITE;
-    t->args.buf = buf;
-    t->args.size = size;
-    t->args.offset = offset;
-    t->args.status = &t->status;
-    t->args.error_code = MPI_SUCCESS;
-
-    if (pthread_create(&t->thread, NULL, ADIOI_IO_Thread_Func, &t->args) == 0) {
-        t->active = 1;
-        return MPI_SUCCESS;
+    while (t->n) {
+        e = wait_oldest(t);
+        if (err == MPI_SUCCESS)
+            err = e;
     }
-    ADIO_WriteContig(fd, buf, size, MPI_BYTE, ADIO_EXPLICIT_OFFSET, offset, &t->status, &err);
     return err;
 }
 
-/* ADIOI_IO_Thread_start() *buf, then swap *buf and *next_buf so that the
- * caller fills the other buffer meanwhile. */
-int ADIOI_IO_Thread_write(ADIOI_IO_Thread * t, ADIO_File fd, char **buf, char **next_buf,
+/* Write size bytes of buf at offset in a background thread, once there is
+ * room in the ring.  The caller must not touch buf until this write has been
+ * waited for.  If no thread can be created, the write is done synchronously.
+ * Returns the first error of a completed write or of this one; nothing is
+ * written if a completed write failed. */
+int ADIOI_IO_Thread_start(ADIOI_IO_Thread * t, ADIO_File fd, char *buf,
                           MPI_Count size, ADIO_Offset offset)
 {
-    char *tmp = *buf;
+    ADIOI_IO_Thread_slot *s;
+    int err;
 
-    *buf = *next_buf;
-    *next_buf = tmp;
-    return ADIOI_IO_Thread_start(t, fd, tmp, size, offset);
+    err = ADIOI_IO_Thread_ready(t);
+    if (err != MPI_SUCCESS)
+        return err;
+
+    s = &t->slot[(t->head + t->n) % t->depth];
+    s->args.fd = fd;
+    s->args.io_kind = ADIOI_WRITE;
+    s->args.buf = buf;
+    s->args.size = size;
+    s->args.offset = offset;
+    s->args.status = &s->status;
+    s->args.error_code = MPI_SUCCESS;
+
+    if (pthread_create(&s->thread, NULL, ADIOI_IO_Thread_Func, &s->args) == 0) {
+        t->n++;
+        return MPI_SUCCESS;
+    }
+    ADIO_WriteContig(fd, buf, size, MPI_BYTE, ADIO_EXPLICIT_OFFSET, offset, &s->status, &err);
+    return err;
 }

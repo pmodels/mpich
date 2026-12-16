@@ -972,21 +972,28 @@ typedef struct wcThreadFuncData {
 
 void *ADIOI_IO_Thread_Func(void *vptr_args);
 
-/* background write of one two-phase round (ROMIO_PTHREADIO) */
+/* background writes of two-phase rounds (ROMIO_PTHREADIO): a ring of up to
+ * depth writes in flight, each from its own buffer */
 #include <pthread.h>
+#define ADIOI_IO_THREAD_MAX_DEPTH 16
 typedef struct {
-    int active;                 /* a write is in flight */
     pthread_t thread;
     ADIOI_IO_ThreadFuncData args;
     ADIO_Status status;
+} ADIOI_IO_Thread_slot;
+
+typedef struct {
+    int depth;                  /* max writes in flight */
+    int head;                   /* oldest write in flight */
+    int n;                      /* writes in flight */
+    ADIOI_IO_Thread_slot slot[ADIOI_IO_THREAD_MAX_DEPTH];
 } ADIOI_IO_Thread;
 
 void ADIOI_IO_Thread_init(ADIOI_IO_Thread * t);
-int ADIOI_IO_Thread_wait(ADIOI_IO_Thread * t);
+int ADIOI_IO_Thread_ready(ADIOI_IO_Thread * t);
 int ADIOI_IO_Thread_start(ADIOI_IO_Thread * t, ADIO_File fd, char *buf,
                           MPI_Count size, ADIO_Offset offset);
-int ADIOI_IO_Thread_write(ADIOI_IO_Thread * t, ADIO_File fd, char **buf, char **next_buf,
-                          MPI_Count size, ADIO_Offset offset);
+int ADIOI_IO_Thread_wait(ADIOI_IO_Thread * t);
 
 
 #ifdef HAVE_LIMITS_H

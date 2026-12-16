@@ -432,7 +432,9 @@ static void ADIOI_LUSTRE_Exch_and_write(ADIO_File fd, const void *buf,
     MPI_Count *sent_to_proc, *recv_start_pos;
     MPI_Count *curr_to_proc, *done_to_proc;
     ADIO_Offset *send_buf_idx, *this_buf_idx;
-    char *write_buf = NULL, *write_buf2 = NULL;
+    char *write_buf = NULL;
+    char *write_bufs[ADIOI_IO_THREAD_MAX_DEPTH + 1];
+    int nwrite_bufs = 0, nwrites = 0;
     MPI_Status status;
     ADIOI_IO_Thread io_thread;
     ADIOI_Flatlist_node *flat_buf = NULL;
@@ -487,10 +489,15 @@ static void ADIOI_LUSTRE_Exch_and_write(ADIO_File fd, const void *buf,
     max_ntimes = (max_end_loc - min_st_loc + 1) / step_size
         + (((max_end_loc - min_st_loc + 1) % step_size) ? 1 : 0);
 /*     max_ntimes = (int)((max_end_loc - min_st_loc) / step_size + 1); */
-    if (ntimes)
-        write_buf = lustre_alloc_write_buf(fd, stripe_size);
-    if (ntimes && romio_pthreadio == 1)
-        write_buf2 = lustre_alloc_write_buf(fd, stripe_size);
+    ADIOI_IO_Thread_init(&io_thread);
+    if (ntimes) {
+        /* with ROMIO_PTHREADIO, up to depth writes are in flight while the
+         * next round is exchanged into one more buffer */
+        nwrite_bufs = romio_pthreadio ? io_thread.depth + 1 : 1;
+        for (i = 0; i < nwrite_bufs; i++)
+            write_bufs[i] = lustre_alloc_write_buf(fd, stripe_size);
+        write_buf = write_bufs[0];
+    }
 
     /* calculate the start offset for each iteration */
     off_list = (ADIO_Offset *) ADIOI_Malloc((max_ntimes + 2 * nprocs) * sizeof(ADIO_Offset));
@@ -566,8 +573,6 @@ static void ADIOI_LUSTRE_Exch_and_write(ADIO_File fd, const void *buf,
      */
     /* check the hint for data sieving */
     data_sieving = fd->hints->fs_hints.lustre.ds_in_coll;
-
-    ADIOI_IO_Thread_init(&io_thread);
 
     for (m = 0; m < max_ntimes; m++) {
         /* go through all others_req and my_req to check which will be received
@@ -653,19 +658,19 @@ static void ADIOI_LUSTRE_Exch_and_write(ADIO_File fd, const void *buf,
                 flag = 1;
                 break;
             }
-        if (flag && deferred_error == MPI_SUCCESS && romio_pthreadio == 1) {
-            /* complete the I/O of the previous round before this round
-             * writes */
-            *error_code = ADIOI_IO_Thread_wait(&io_thread);
+        if (flag && deferred_error == MPI_SUCCESS && romio_pthreadio) {
+            /* make sure fewer than depth writes are in flight before this
+             * round writes */
+            *error_code = ADIOI_IO_Thread_ready(&io_thread);
             ADIOI_LUSTRE_Defer_error(&deferred_error, error_code);
         }
         if (flag && deferred_error == MPI_SUCCESS) {
-            if (romio_pthreadio == 1 && (data_sieving == ADIOI_HINT_ENABLE || !hole)) {
+            if (romio_pthreadio && (data_sieving == ADIOI_HINT_ENABLE || !hole)) {
                 ADIOI_LUSTRE_WR_LOCK_AHEAD(fd, striping_info[2], off, error_code);
-                /* background I/O works from one buffer while two-phase
-                 * machinery fills up another */
-                *error_code = ADIOI_IO_Thread_write(&io_thread, fd, &write_buf, &write_buf2,
-                                                    real_size, off);
+                /* background I/O works from this buffer while two-phase
+                 * machinery fills up the next one */
+                *error_code = ADIOI_IO_Thread_start(&io_thread, fd, write_buf, real_size, off);
+                write_buf = write_bufs[++nwrites % nwrite_bufs];
             } else if (data_sieving == ADIOI_HINT_ENABLE) {
                 /* check whether to do data sieving */
                 ADIOI_LUSTRE_WR_LOCK_AHEAD(fd, striping_info[2], off, error_code);
@@ -731,10 +736,8 @@ static void ADIOI_LUSTRE_Exch_and_write(ADIO_File fd, const void *buf,
         ADIOI_Free(srt_off);
     if (srt_len)
         ADIOI_Free(srt_len);
-    if (ntimes)
-        ADIOI_Free(write_buf);
-    if (write_buf2)
-        ADIOI_Free(write_buf2);
+    for (i = 0; i < nwrite_bufs; i++)
+        ADIOI_Free(write_bufs[i]);
     ADIOI_Free(fsb.base_to_proc);
     ADIOI_Free(recv_curr_offlen_ptr);
     ADIOI_Free(off_list);

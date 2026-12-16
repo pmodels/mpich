@@ -3489,12 +3489,13 @@ Used in functions: `ad_get_env_vars`, which copies it to `romio_tunegather` for 
 
 ### MPIR_CVAR_ROMIO_PTHREADIO
 
-Enables a background write thread in two-phase collective writes: a pthread writes one round while the main thread aggregates the data of the next. Useful for large files that need several rounds (more than `cb_buffer_size` of data per aggregator). The user must ensure there is hardware resource for the thread to run. Also read from the legacy ROMIO environment variable `ROMIO_PTHREADIO`.
+Enables background write threads in two-phase collective writes: pthreads write earlier rounds while the main thread aggregates the data of the next. Useful for large files that need several rounds (more than `cb_buffer_size` of data per aggregator). The user must ensure there is hardware resource for the threads to run. Also read from the legacy ROMIO environment variable `ROMIO_PTHREADIO`.
 
-* false - default, writes are done by the main thread.
-* true - writes are done by a background thread.
+* 0 - default, writes are done by the main thread.
+* 1 - one write in flight: a background thread writes one round while the next is aggregated.
+* N > 1 - up to N writes in flight (at most 16), each from its own collective buffer, so an aggregator needs N + 1 buffers. Supported by the generic and Lustre drivers; the GPFS, one-sided and p2p paths keep one write in flight.
 
-Used in functions: `ad_get_env_vars`, which copies it to `romio_pthreadio` for `ADIOI_Exch_and_write`, `ADIOI_LUSTRE_Exch_and_write`, `ADIOI_OneSidedWriteAggregation`, `ADIOI_OneSidedReadAggregation`, `ADIOI_P2PContigWriteAggregation`, `ADIOI_P2PContigReadAggregation`
+Used in functions: `ad_get_env_vars`, which copies it to `romio_pthreadio` for `ADIOI_IO_Thread_init`, `ADIOI_Exch_and_write`, `ADIOI_LUSTRE_Exch_and_write`, `ADIOI_OneSidedWriteAggregation`, `ADIOI_OneSidedReadAggregation`, `ADIOI_P2PContigWriteAggregation`, `ADIOI_P2PContigReadAggregation`
 
 ## Debugging and Development
 

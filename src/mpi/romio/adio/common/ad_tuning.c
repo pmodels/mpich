@@ -118,18 +118,22 @@ cvars:
     - name        : MPIR_CVAR_ROMIO_PTHREADIO
       alt-env     : ROMIO_PTHREADIO
       category    : ROMIO
-      type        : boolean
-      default     : false
+      type        : int
+      default     : 0
       class       : none
       verbosity   : MPI_T_VERBOSITY_USER_BASIC
       scope       : MPI_T_SCOPE_ALL_EQ
       description : >-
         Enables a very simple form of asynchronous I/O in two-phase
-        collective writes: a pthread does the writes of one round while the
+        collective writes: pthreads do the writes of earlier rounds while the
         main thread does the data aggregation of the next - useful for large
         files where multiple rounds are required (more than cb_buffer_size of
-        data per aggregator). The user must ensure there is hardware resource
-        available for the thread to run.
+        data per aggregator). 0 disables it. N > 0 keeps up to N writes in
+        flight (at most 16), each from its own buffer, so an aggregator needs
+        N + 1 collective buffers. 1 overlaps one write with the next round.
+        The generic and Lustre drivers support N > 1; the other paths treat
+        any N > 0 as 1. The user must ensure there is hardware resource
+        available for the threads to run.
 
 === END_MPI_T_CVAR_INFO_BLOCK ===
 */
@@ -169,6 +173,8 @@ void ad_get_env_vars(void)
     romio_tunegather = get_env_int("ROMIO_TUNEGATHER", 1);
     romio_pthreadio = get_env_int("ROMIO_PTHREADIO", 0);
 #endif
+    if (romio_pthreadio < 0)
+        romio_pthreadio = 0;
     if (romio_onesided_always_rmw)
         romio_onesided_no_rmw = 1;
 }
