@@ -172,6 +172,8 @@ typedef struct MPIDI_POSIX_flexlane_global {
     int batch_size;
     bool expect_on;
     int exp_max;
+    int demote;                 /* MPIR_CVAR_CH4_SHM_POSIX_FLEXLANE_DEMOTE */
+    uint32_t demote_size;
     int poll_cache_size;
     int16_t *poll_cache;        /* local ranks with posted receives (a hint) */
     MPIDI_POSIX_flexlane_expect_t expect[MPIDI_CH4_MAX_VCIS];

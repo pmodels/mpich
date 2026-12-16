@@ -138,6 +138,34 @@ cvars:
       description : >-
         Maximum number of peers with expected replies whose lanes are polled first.
 
+    - name        : MPIR_CVAR_CH4_SHM_POSIX_FLEXLANE_DEMOTE
+      category    : CH4
+      type        : enum
+      default     : auto
+      class       : none
+      verbosity   : MPI_T_VERBOSITY_USER_BASIC
+      scope       : MPI_T_SCOPE_ALL_EQ
+      description : |-
+        Whether a sender demotes the lines of a record to the shared L3 after publishing it
+        (cldemote, x86), so that the receiver reads them there instead of from the sender's core.
+        It lowers latency, but costs the sender time per line, which lowers the bandwidth of a
+        streaming sender.
+        auto   - demote records up to MPIR_CVAR_CH4_SHM_POSIX_FLEXLANE_DEMOTE_SIZE bytes, and larger
+                 records only when the receiver has at most that many bytes left to consume
+        always - demote every record
+        never  - demote no record
+
+    - name        : MPIR_CVAR_CH4_SHM_POSIX_FLEXLANE_DEMOTE_SIZE
+      category    : CH4
+      type        : int
+      default     : 1024
+      class       : none
+      verbosity   : MPI_T_VERBOSITY_USER_BASIC
+      scope       : MPI_T_SCOPE_ALL_EQ
+      description : >-
+        Size in bytes for MPIR_CVAR_CH4_SHM_POSIX_FLEXLANE_DEMOTE=auto: the largest record that is
+        always demoted, and the most unconsumed bytes ahead of a larger record that is demoted.
+
 === END_MPI_T_CVAR_INFO_BLOCK ===
 */
 
@@ -309,6 +337,8 @@ int MPIDI_POSIX_flexlane_init(void *slab, int rank, int size)
     g->batch_size = MPL_MAX(MPIR_CVAR_CH4_SHM_POSIX_FLEXLANE_BATCH_SIZE, 1);
     g->expect_on = MPIR_CVAR_CH4_SHM_POSIX_FLEXLANE_EXPECT_REPLY;
     g->exp_max = MPL_MIN(MPIR_CVAR_CH4_SHM_POSIX_FLEXLANE_EXPECT_SIZE, size);
+    g->demote = MPIR_CVAR_CH4_SHM_POSIX_FLEXLANE_DEMOTE;
+    g->demote_size = (uint32_t) MPL_MAX(MPIR_CVAR_CH4_SHM_POSIX_FLEXLANE_DEMOTE_SIZE, 0);
     g->poll_cache_size = MPL_MAX(MPIR_CVAR_CH4_SHM_POSIX_FLEXLANE_POLL_CACHE_SIZE, 0);
     g->poll_cache = MPL_malloc(sizeof(int16_t) * MPL_MAX(g->poll_cache_size, 1), MPL_MEM_SHM);
     MPIR_ERR_CHKANDJUMP(!g->poll_cache, mpi_errno, MPI_ERR_OTHER, "**nomem");
