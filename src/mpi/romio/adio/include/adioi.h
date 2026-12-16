@@ -983,6 +983,8 @@ typedef struct {
 
 void ADIOI_IO_Thread_init(ADIOI_IO_Thread * t);
 int ADIOI_IO_Thread_wait(ADIOI_IO_Thread * t);
+int ADIOI_IO_Thread_start(ADIOI_IO_Thread * t, ADIO_File fd, char *buf,
+                          MPI_Count size, ADIO_Offset offset);
 int ADIOI_IO_Thread_write(ADIOI_IO_Thread * t, ADIO_File fd, char **buf, char **next_buf,
                           MPI_Count size, ADIO_Offset offset);
 

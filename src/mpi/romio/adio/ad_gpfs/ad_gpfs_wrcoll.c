@@ -795,8 +795,12 @@ static void ADIOI_Exch_and_write(ADIO_File fd, const void *buf, MPI_Datatype
             if (romio_pthreadio == 1) {
                 /* background I/O works from one buffer while two-phase
                  * machinery fills up another */
-                *error_code = ADIOI_IO_Thread_write(&io_thread, fd, &write_buf, &write_buf2,
-                                                    size, off);
+                char *tmp;
+
+                *error_code = ADIOI_IO_Thread_start(&io_thread, fd, write_buf, size, off);
+                tmp = write_buf;
+                write_buf = write_buf2;
+                write_buf2 = tmp;
                 if (*error_code != MPI_SUCCESS)
                     return;
             } else {
