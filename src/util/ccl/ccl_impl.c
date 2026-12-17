@@ -7,31 +7,46 @@
 
 #ifdef ENABLE_CCLCOMM
 
-int MPIR_CCL_check_both_gpu_bufs(const void *sendbuf, void *recvbuf)
+/* the CCL the ccl allreduce uses: the one MPIR_CVAR_ALLREDUCE_CCL names if it is built in;
+ * for auto, NCCL if built in, else RCCL */
+MPIR_CCL_backend_e MPIR_CCL_allreduce_backend(void)
 {
-    MPL_pointer_attr_t recv_attr;
-
-    int mpi_errno = MPI_SUCCESS;
-    MPL_gpu_query_pointer_attr(recvbuf, &recv_attr);
-    if (mpi_errno != MPL_SUCCESS) {
-        return 0;
+    switch (MPIR_CVAR_ALLREDUCE_CCL) {
+        case MPIR_CVAR_ALLREDUCE_CCL_nccl:
+#ifdef ENABLE_NCCL
+            return MPIR_CCL_NCCL;
+#endif
+            break;
+        case MPIR_CVAR_ALLREDUCE_CCL_rccl:
+#ifdef ENABLE_RCCL
+            return MPIR_CCL_RCCL;
+#endif
+            break;
+        default:
+#if defined(ENABLE_NCCL)
+            return MPIR_CCL_NCCL;
+#elif defined(ENABLE_RCCL)
+            return MPIR_CCL_RCCL;
+#endif
+            break;
     }
-    if (!MPL_gpu_attr_is_dev(&recv_attr)) {
-        return 0;
-    }
+    return MPIR_CCL_NONE;
+}
 
-    if (sendbuf != MPI_IN_PLACE) {
-        MPL_pointer_attr_t send_attr;
-        MPL_gpu_query_pointer_attr(sendbuf, &send_attr);
-        if (mpi_errno != MPL_SUCCESS) {
-            return 0;
-        }
-        if (!MPL_gpu_attr_is_dev(&send_attr)) {
-            return 0;
-        }
+bool MPIR_CCL_allreduce_is_supported(MPI_Datatype datatype, MPI_Op op)
+{
+    switch (MPIR_CCL_allreduce_backend()) {
+#ifdef ENABLE_NCCL
+        case MPIR_CCL_NCCL:
+            return MPIR_NCCL_check_op_datatype(datatype, op);
+#endif
+#ifdef ENABLE_RCCL
+        case MPIR_CCL_RCCL:
+            return MPIR_RCCL_check_op_datatype(datatype, op);
+#endif
+        default:
+            return false;
     }
-
-    return 1;
 }
 
 #endif /* ENABLE_CCLCOMM */

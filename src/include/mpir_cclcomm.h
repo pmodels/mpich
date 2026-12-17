@@ -8,6 +8,12 @@
 
 #ifdef ENABLE_CCLCOMM
 
+typedef enum {
+    MPIR_CCL_NONE,
+    MPIR_CCL_NCCL,
+    MPIR_CCL_RCCL,
+} MPIR_CCL_backend_e;
+
 #ifdef ENABLE_NCCL
 #include <nccl.h>
 typedef struct MPIR_NCCLcomm {
@@ -37,21 +43,20 @@ typedef struct MPIR_CCLcomm {
 #endif                          /*ENABLE_RCCL */
 } MPIR_CCLcomm;
 
-int MPIR_CCL_check_both_gpu_bufs(const void *sendbuf, void *recvbuf);
+MPIR_CCL_backend_e MPIR_CCL_allreduce_backend(void);
+bool MPIR_CCL_allreduce_is_supported(MPI_Datatype datatype, MPI_Op op);
 int MPIR_CCLcomm_init(MPIR_Comm * comm);
 int MPIR_CCLcomm_free(MPIR_Comm * comm);
 
 #ifdef ENABLE_NCCL
-int MPIR_NCCL_check_requirements_red_op(const void *sendbuf, void *recvbuf, MPI_Datatype datatype,
-                                        MPI_Op op);
+bool MPIR_NCCL_check_op_datatype(MPI_Datatype datatype, MPI_Op op);
 int MPIR_NCCL_Allreduce(const void *sendbuf, void *recvbuf, MPI_Aint count, MPI_Datatype datatype,
                         MPI_Op op, MPIR_Comm * comm_ptr, int coll_attr);
 int MPIR_NCCLcomm_free(MPIR_Comm * comm);
 #endif /*ENABLE_NCCL */
 
 #ifdef ENABLE_RCCL
-int MPIR_RCCL_check_requirements_red_op(const void *sendbuf, void *recvbuf, MPI_Datatype datatype,
-                                        MPI_Op op);
+bool MPIR_RCCL_check_op_datatype(MPI_Datatype datatype, MPI_Op op);
 int MPIR_RCCL_Allreduce(const void *sendbuf, void *recvbuf, MPI_Aint count, MPI_Datatype datatype,
                         MPI_Op op, MPIR_Comm * comm_ptr, int coll_attr);
 int MPIR_RCCLcomm_free(MPIR_Comm * comm);
