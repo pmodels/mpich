@@ -81,7 +81,7 @@
     - [Old RMA Design](RMA_Design.md)
 
 - ROMIO
-    - [Collective I/O and Aggregation](ROMIO_Collective_IO.md)
+    - [Collective I/O](ROMIO_Collective_IO.md)
 
 - Sockets
     - [Establishing Socket Connections](Establishing_Socket_Connections.md)

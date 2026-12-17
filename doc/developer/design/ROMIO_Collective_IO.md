@@ -1,11 +1,27 @@
-# ROMIO Collective I/O and Aggregation
+# ROMIO Collective I/O
 
 This page describes how ROMIO implements collective file access
-(`MPI_File_write_all`, `MPI_File_read_at_all`, ...) with *aggregation*, also
-called *two-phase I/O* or *collective buffering*. A subset of the processes,
-the *aggregators*, do the file system I/O for everyone. The other processes
-only exchange data with them. The generic algorithm is the extended two-phase
-method of Thakur and Choudhary. Lustre and GPFS replace parts of it.
+(`MPI_File_write_all`, `MPI_File_read_at_all`, ...). ROMIO combines three
+optimizations. The code and the older documentation often use their names
+interchangeably, because all three matter so much to collective performance,
+but they are distinct:
+
+- *Aggregation*: a subset of the processes, the *aggregators*, do the file
+  system I/O on behalf of all processes in the collective. The other
+  processes only exchange data with them.
+- *Two-phase I/O*: the processes first exchange information about the whole
+  collective request, then carry out a workload that the storage system
+  handles better than the original requests.
+- *Collective buffering*: a more sophisticated form of data sieving that
+  relies on the properties of collective I/O. Each aggregator gathers all the
+  noncontiguous pieces of its file domain in one buffer and accesses the file
+  in large contiguous blocks. For writes, the collective guarantees that no
+  other process writes the same region at the same time, so unlike
+  independent data sieving, the aggregator takes no file lock.
+
+The generic algorithm is the extended two-phase method of
+[Thakur and Choudhary](https://doi.org/10.1155/1996/547186) (see
+[References](#references)). Lustre and GPFS replace parts of it.
 
 Paths below are relative to `src/mpi/romio/` unless they start with `src/`
 or `doc/`. The user-facing description of the hints is in the ROMIO User's
@@ -26,6 +42,12 @@ into:
 
 For a write the order is communicate, then write. For a read it is read, then
 communicate.
+
+Depending on the system, collective I/O can pay off even when every process
+makes large contiguous requests. On Blue Gene writing to GPFS, for example,
+the collective network was very fast and the file system strongly favored
+block-aligned accesses, so exchanging the data to get block-aligned file
+domains beat writing each process's request directly.
 
 ## Terms
 
@@ -108,6 +130,8 @@ striping hints through an `MPI_Bcast` from `ranklist[0]`, and open the file
 later only if they do independent I/O anyway (`ADIOI_TEST_DEFERRED`).
 `ADIO_Open` turns deferred open off for drivers without the
 `ADIO_TWO_PHASE` feature and for drivers with `ADIO_SCALABLE_OPEN`.
+Background: [Deferred open](https://wordpress.cels.anl.gov/romio/2003/08/05/deferred-open/)
+on the ROMIO blog.
 
 ## Generic collective write
 
@@ -123,7 +147,11 @@ list of contiguous pieces in the file (`offset_list[]`, `len_list[]`,
 `contig_access_count`) plus this process's first and last byte
 (`start_offset`, `end_offset`).
 
-### 2. Decide whether to aggregate
+### 2. Decide whether to use collective I/O
+
+This step decides whether the call goes through the collective machinery
+(steps 3 to 7) or each process issues independent I/O. It does not choose the
+aggregators; they were fixed at open.
 
 Two `MPI_Allgather` calls collect everyone's `start_offset` and `end_offset`.
 The accesses count as *interleaved* if some process starts before the
@@ -131,11 +159,15 @@ previous rank ends. The hint `romio_cb_write` decides:
 
 | `romio_cb_write` | Behavior |
 |---|---|
-| `automatic` (default) | Aggregate only if the accesses are interleaved |
-| `enable` | Always aggregate |
-| `disable` | Never aggregate |
+| `automatic` | Collective I/O only if the accesses are interleaved |
+| `enable` | Always collective I/O |
+| `disable` | Never collective I/O |
 
-Without aggregation each process falls back to `ADIO_WriteContig` or
+Each driver sets its own default. `ADIO_SetInfo` starts from `automatic`,
+the common case, and a driver's own `SetInfo` may change it: the GPFS driver,
+which also covers Blue Gene, sets `enable`.
+
+Without collective I/O each process falls back to `ADIO_WriteContig` or
 `ADIO_WriteStrided` (independent I/O, possibly with data sieving). When
 `romio_cb_write` is `disable`, the offsets are not computed and nothing is
 exchanged. Reads use `romio_cb_read` the same way.
@@ -147,6 +179,8 @@ exchanged. Reads use `romio_cb_read` the same way.
 `fd_size = ceil(range / cb_nodes)` bytes:
 
 - `fd_size` is raised to `romio_min_fdomain_size` if that hint is larger.
+  File systems typically perform worse with smaller accesses, so the hint
+  sets a floor on how finely the access range is carved up.
 - If `striping_unit` is set (by the user or by the driver at open), each
   domain boundary moves to the nearest multiple of `striping_unit`, so no two
   aggregators share a stripe or lock unit.
@@ -219,6 +253,10 @@ file data with garbage, so the aggregator reads the window first. Hole
 detection is per round and per aggregator; a dense access pattern avoids the
 read entirely.
 
+This read-modify-write is the most common reason collective writes perform
+poorly. The extra reads show up immediately in a Darshan summary, but are
+otherwise hard for MPI-IO callers to spot.
+
 In atomic mode (`MPI_File_set_atomicity`) the receives are blocking
 `MPI_Recv` calls made after the sends are posted.
 
@@ -271,10 +309,13 @@ differences:
 
 `ADIOI_LUSTRE_WriteStridedColl` (`adio/ad_lustre/ad_lustre_wrcoll.c`, helpers
 in `ad_lustre_aggregate.c`) keeps the two-phase structure but changes the
-partitioning to match Lustre's striping:
+partitioning to match Lustre's striping. Lustre grants locks per server
+(OST), so the goal is for each aggregator to send its requests to as few
+servers as possible, ideally one. An aggregator's workload then looks highly
+noncontiguous, but since all of it lands on one server, it performs well.
 
-- **Decision.** It aggregates if the accesses interleave, or if the average
-  request size is at most `romio_lustre_coll_threshold`
+- **Decision.** It uses collective I/O if the accesses interleave, or if the
+  average request size is at most `romio_lustre_coll_threshold`
   (`ADIOI_LUSTRE_Docollect`; 0, the default, means always).
 - **Number of aggregators.** `ADIOI_LUSTRE_Get_striping_info` reduces
   `cb_nodes` to `avail_cb_nodes`, which is either a multiple of the stripe
@@ -370,6 +411,12 @@ tune it. The data exchange uses derived datatypes built in
 `ad_coll_build_req_new.c` and `ad_coll_exch_new.c`. This path is off by
 default.
 
+Background: two Northwestern University students implemented this
+optimization for ROMIO. Per-call file domains change from one access to the
+next, which can invalidate caches on some file systems. Realms are instead
+established once, at the first collective access of the file in the code, and
+then kept. See <https://www.eecs.northwestern.edu/~wkliao/Sandia/>.
+
 ### Threaded I/O
 
 With `MPIR_CVAR_ROMIO_PTHREADIO` (legacy `ROMIO_PTHREADIO`), the generic and
@@ -385,7 +432,7 @@ bytes.
 | `cb_buffer_size` | 16 MiB | Size of `fd->io_buf`, and so of a round |
 | `cb_nodes` | communicator size, then capped by `cb_config_list` | Maximum number of aggregators |
 | `cb_config_list` | `*:1` | Which processes may be aggregators |
-| `romio_cb_write`, `romio_cb_read` | `automatic` | Aggregate always, never, or only for interleaved accesses |
+| `romio_cb_write`, `romio_cb_read` | `automatic`, per driver (GPFS: `enable`) | Collective I/O always, never, or only for interleaved accesses |
 | `romio_no_indep_rw` | `false` | Promise of no independent I/O; enables deferred open |
 | `romio_min_fdomain_size` | 0 | Lower bound on `fd_size` |
 | `striping_unit` | 0, or set by the driver | File-domain boundary alignment |
@@ -419,13 +466,21 @@ The defaults are set in `ADIO_SetInfo` (`adio/common/ad_hints.c`) and
 
 ## References
 
-- R. Thakur and A. Choudhary, "An Extended Two-Phase Method for Accessing
-  Sections of Out-of-Core Arrays", Scientific Programming 5(4), 1996. The
-  algorithm the generic code implements.
-- R. Thakur, W. Gropp and E. Lusk, "Data Sieving and Collective I/O in
-  ROMIO", Frontiers '99. Data sieving and two-phase I/O in ROMIO.
-- W. Liao and A. Choudhary, "Dynamically Adapting File Domain Partitioning
+- R. Thakur and A. Choudhary, ["An Extended Two-Phase Method for Accessing
+  Sections of Out-of-Core Arrays"](https://doi.org/10.1155/1996/547186),
+  Scientific Programming 5(4):301-317, 1996. The algorithm the generic code
+  implements.
+- J. M. del Rosario, R. Bordawekar and A. Choudhary, ["Improved Parallel I/O
+  via a Two-Phase Run-time Access
+  Strategy"](https://doi.org/10.1145/165660.165667), ACM SIGARCH Computer
+  Architecture News 21(5):31-38, 1993. The original two-phase method that the
+  extended method builds on.
+- R. Thakur, W. Gropp and E. Lusk, ["Data Sieving and Collective I/O in
+  ROMIO"](https://doi.org/10.1109/FMPC.1999.750599), Frontiers '99,
+  pp. 182-189. Data sieving and two-phase I/O in ROMIO.
+- W. Liao and A. Choudhary, ["Dynamically Adapting File Domain Partitioning
   Methods for Collective I/O Based on Underlying Parallel File System Locking
-  Protocols", SC '08. File-domain alignment to lock boundaries.
+  Protocols"](https://doi.org/10.1109/SC.2008.5222722), SC '08. File-domain
+  alignment to lock boundaries.
 - `doc/users-guide.tex` and `doc/source-guide.tex` in ROMIO. Hints, and the
   original notes on aggregators and deferred open.
