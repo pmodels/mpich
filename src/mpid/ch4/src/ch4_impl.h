@@ -55,6 +55,20 @@ int MPIDIG_get_context_index(uint64_t context_id);
 
 /* Static inlines */
 
+/* True if a bounded MPI_Abort delivery is in progress and its time limit has passed */
+MPL_STATIC_INLINE_PREFIX bool MPIDI_comm_abort_expired(void)
+{
+    MPL_time_t now;
+    double elapsed;
+
+    if (!MPIDI_global.comm_abort_active)
+        return false;
+
+    MPL_wtime(&now);
+    MPL_wtime_diff(&MPIDI_global.comm_abort_start, &now, &elapsed);
+    return elapsed >= MPIDI_global.comm_abort_timeout;
+}
+
 MPL_STATIC_INLINE_PREFIX MPIDIG_win_target_t *MPIDIG_win_target_add(MPIR_Win * win, int rank)
 {
     MPIR_FUNC_ENTER;

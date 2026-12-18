@@ -151,6 +151,9 @@ int MPIDI_OFI_mr_cache_finalize(void);
                                    "**ofid_"#STR" %s %s",               \
                                    MPIDI_OFI_DEFAULT_NIC_NAME,          \
                                    fi_strerror(-(int)_ret));                 \
+            if (unlikely(MPIDI_global.comm_abort_active) &&             \
+                MPIDI_comm_abort_expired())                             \
+                MPIR_ERR_SETANDJUMP(mpi_errno, MPIX_ERR_EAGAIN, "**eagain"); \
             mpi_errno = MPIDI_OFI_progress_do_queue(vci_);              \
             if (mpi_errno != MPI_SUCCESS)                                \
                 MPIR_ERR_CHECK(mpi_errno);                               \
