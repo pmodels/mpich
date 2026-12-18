@@ -7,6 +7,27 @@
 #include "ofi_impl.h"
 #include "ofi_noinline.h"
 
+/*
+=== BEGIN_MPI_T_CVAR_INFO_BLOCK ===
+
+cvars:
+    - name        : MPIR_CVAR_OFI_ENABLE_WIN_MIRROR
+      category    : CH4_OFI
+      type        : boolean
+      default     : false
+      class       : none
+      verbosity   : MPI_T_VERBOSITY_USER_BASIC
+      scope       : MPI_T_SCOPE_LOCAL
+      description : >-
+        If enabled, a process whose window base is device memory that cannot be registered
+        for native RMA allocates a registered host mirror of it. RMA get to that process then
+        copies through the mirror instead of allocating and registering a pack buffer per
+        operation. Each process decides locally; targets without a mirror use the default
+        active message path.
+
+=== END_MPI_T_CVAR_INFO_BLOCK ===
+*/
+
 static void load_acc_hint(MPIR_Win * win);
 static void set_rma_fi_info(MPIR_Win * win, struct fi_info *finfo);
 static int win_allgather(MPIR_Win * win, void *base, int disp_unit);
@@ -113,6 +134,85 @@ static void set_rma_fi_info(MPIR_Win * win, struct fi_info *finfo)
 #endif
 }
 
+/* Allocate a host mirror of a gpu window base and register it with the nic. Used when the
+ * base cannot be registered for native RMA. Whether to have a mirror is a local choice;
+ * win_allgather_mirrors shares the mirror key and address, and origins use the mirror get
+ * only for targets that have one. The target copies the requested range into the mirror and
+ * the origin RDMA reads it, which avoids allocating and registering a pack buffer per
+ * operation. Returns false, leaving no mirror, if the allocation or registration fails. */
+static bool win_alloc_mirror(MPIR_Win * win, size_t len, int ctx_idx)
+{
+    void *mirror_buf = NULL;
+    struct fid_mr *mr = NULL;
+    int ret, mpi_errno;
+
+    ret = MPL_gpu_malloc_host(&mirror_buf, len);
+    if (ret || !mirror_buf) {
+        goto fn_fail;
+    }
+
+    ret = fi_mr_reg(MPIDI_OFI_global.ctx[ctx_idx].domain, mirror_buf, len,
+                    FI_REMOTE_READ | FI_REMOTE_WRITE, 0ULL, MPIDI_OFI_WIN(win).mr_key, 0ULL, &mr,
+                    NULL);
+    if (ret) {
+        goto fn_fail;
+    }
+
+    mpi_errno = MPIDI_OFI_mr_bind(MPIDI_OFI_global.prov_use[0], mr,
+                                  MPIDI_OFI_WIN(win).ep, MPIDI_OFI_WIN(win).cmpl_cntr);
+    if (mpi_errno != MPI_SUCCESS) {
+        goto fn_fail;
+    }
+
+    MPIDI_OFI_WIN(win).mirror_buf = mirror_buf;
+    MPIR_GPU_query_pointer_attr(mirror_buf, &MPIDI_OFI_WIN(win).mirror_attr);
+    MPIDI_OFI_WIN(win).mr = mr;
+    return true;
+
+  fn_fail:
+    if (mr) {
+        fi_close(&mr->fid);
+    }
+    if (mirror_buf) {
+        MPL_gpu_free_host(mirror_buf);
+    }
+    return false;
+}
+
+/* Collective. Gather the mirror key and address of every process; entries of processes
+ * without a mirror have base 0. */
+static int win_allgather_mirrors(MPIR_Win * win)
+{
+    int mpi_errno = MPI_SUCCESS;
+    MPIR_Comm *comm_ptr = win->comm_ptr;
+
+    MPIDI_OFI_win_mirrorinfo_t *mirrors;
+    mirrors = MPL_malloc(sizeof(*mirrors) * comm_ptr->local_size, MPL_MEM_RMA);
+    MPIR_ERR_CHKANDJUMP(!mirrors, mpi_errno, MPI_ERR_OTHER, "**nomem");
+
+    if (MPIDI_OFI_WIN(win).mirror_buf) {
+        mirrors[comm_ptr->rank].mr_key = fi_mr_key(MPIDI_OFI_WIN(win).mr);
+        mirrors[comm_ptr->rank].base = (uintptr_t) MPIDI_OFI_WIN(win).mirror_buf;
+    } else {
+        mirrors[comm_ptr->rank].mr_key = 0;
+        mirrors[comm_ptr->rank].base = 0;
+    }
+
+    mpi_errno = MPIR_Allgather_fallback(MPI_IN_PLACE, 0, MPI_DATATYPE_NULL,
+                                        mirrors, sizeof(*mirrors), MPIR_BYTE_INTERNAL, comm_ptr,
+                                        MPIR_COLL_ATTR_SYNC);
+    if (mpi_errno) {
+        MPL_free(mirrors);
+        goto fn_fail;
+    }
+    MPIDI_OFI_WIN(win).mirrors = mirrors;
+
+  fn_exit:
+    return mpi_errno;
+  fn_fail:
+    goto fn_exit;
+}
+
 static int win_allgather(MPIR_Win * win, void *base, int disp_unit)
 {
     int i, same_disp, mpi_errno = MPI_SUCCESS;
@@ -182,16 +282,22 @@ static int win_allgather(MPIR_Win * win, void *base, int disp_unit)
             len = (size_t) win->size;
         }
 
-        MPL_pointer_attr_t attr;
-        MPIR_GPU_query_pointer_attr(base, &attr);
-        if (!MPL_gpu_attr_is_host(&attr)) {
-            if (MPIDI_OFI_ENABLE_HMEM && MPL_gpu_attr_is_dev(&attr)) {
+        MPL_pointer_attr_t *attr = &MPIDI_OFI_WIN(win).base_attr;
+        MPIR_GPU_query_pointer_attr(base, attr);
+        if (!MPL_gpu_attr_is_host(attr)) {
+            if (MPIDI_OFI_ENABLE_HMEM && MPL_gpu_attr_is_dev(attr)) {
                 mpi_errno =
-                    MPIDI_OFI_register_memory(base, len, &attr, ctx_idx, MPIDI_OFI_WIN(win).mr_key,
+                    MPIDI_OFI_register_memory(base, len, attr, ctx_idx, MPIDI_OFI_WIN(win).mr_key,
                                               &MPIDI_OFI_WIN(win).mr);
                 if (mpi_errno != MPI_SUCCESS)
                     rc = -1;
             } else {
+                /* No native RMA on this base. Optionally keep a registered host mirror for
+                 * the AM fallback. It is a local choice and failure is not an error. */
+                if (MPIR_CVAR_OFI_ENABLE_WIN_MIRROR && base &&
+                    win->create_flavor != MPI_WIN_FLAVOR_DYNAMIC) {
+                    win_alloc_mirror(win, len, ctx_idx);
+                }
                 rc = -1;
             }
         } else {
@@ -216,13 +322,23 @@ static int win_allgather(MPIR_Win * win, void *base, int disp_unit)
         /* Do nothing */
     }
 
-    /* Check if any process fails to register. If so, release local MR and force AM path. */
-    MPIR_Allreduce_fallback(&rc, &allrc, 1, MPIR_INT_INTERNAL, MPI_MIN, comm_ptr,
+    /* Check if any process fails to register. If so, release local MR and force AM path.
+     * The second value tells whether any process has a mirror. */
+    int local_vals[2] = { rc, MPIDI_OFI_WIN(win).mirror_buf ? -1 : 0 };
+    int all_vals[2];
+    MPIR_Allreduce_fallback(local_vals, all_vals, 2, MPIR_INT_INTERNAL, MPI_MIN, comm_ptr,
                             MPIR_COLL_ATTR_SYNC);
+    allrc = all_vals[0];
     if (allrc < 0) {
-        if (rc >= 0 && MPIDI_OFI_WIN(win).mr)
-            MPIDI_OFI_CALL(fi_close(&MPIDI_OFI_WIN(win).mr->fid), fi_close);
-        MPIDI_OFI_WIN(win).mr = NULL;
+        if (!MPIDI_OFI_WIN(win).mirror_buf) {
+            if (rc >= 0 && MPIDI_OFI_WIN(win).mr)
+                MPIDI_OFI_CALL(fi_close(&MPIDI_OFI_WIN(win).mr->fid), fi_close);
+            MPIDI_OFI_WIN(win).mr = NULL;
+        }
+        if (all_vals[1] < 0) {
+            mpi_errno = win_allgather_mirrors(win);
+            MPIR_ERR_CHECK(mpi_errno);
+        }
         goto fn_exit;
     } else {
         MPIDI_WIN(win, winattr) |= MPIDI_WINATTR_NM_REACHABLE;  /* enable NM native RMA */
@@ -1087,6 +1203,11 @@ int MPIDI_OFI_mpi_win_free_hook(MPIR_Win * win)
         MPIDI_OFI_WIN(win).winfo = NULL;
         MPL_free(MPIDI_OFI_WIN(win).acc_hint);
         MPIDI_OFI_WIN(win).acc_hint = NULL;
+
+        if (MPIDI_OFI_WIN(win).mirror_buf) {
+            MPL_gpu_free_host(MPIDI_OFI_WIN(win).mirror_buf);
+        }
+        MPL_free(MPIDI_OFI_WIN(win).mirrors);
 
         /* Free storage of per-attach memory regions for dynamic window */
         if (win->create_flavor == MPI_WIN_FLAVOR_DYNAMIC &&
