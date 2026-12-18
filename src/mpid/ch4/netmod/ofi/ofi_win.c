@@ -322,6 +322,7 @@ static int win_set_per_win_sync(MPIR_Win * win)
 static void win_init_am(MPIR_Win * win)
 {
     MPIR_Assert(MPIDI_WIN(win, am_vci) < MPIDI_OFI_global.num_vcis);
+    MPIDI_OFI_WIN(win).tc = NULL;
 }
 
 /*
@@ -1065,6 +1066,9 @@ int MPIDI_OFI_mpi_win_free_hook(MPIR_Win * win)
     int nic = 0;
 
     MPIR_FUNC_ENTER;
+
+    mpi_errno = MPIDI_OFI_tc_free(win);
+    MPIR_ERR_CHECK(mpi_errno);
 
     if (MPIDI_OFI_ENABLE_RMA) {
         int vci = MPIDI_WIN(win, am_vci);

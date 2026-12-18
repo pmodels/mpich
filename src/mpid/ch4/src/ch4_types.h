@@ -146,6 +146,14 @@ typedef struct MPIDIG_get_msg_t {
     int am_tag;
 } MPIDIG_get_msg_t;
 
+/* One piece of a get batch (MPIDIG_GET_BATCH_REQ payload). The target reads len bytes at
+ * target_disp * disp_unit + target_lb from its window base. */
+typedef struct MPIDIG_get_batch_desc {
+    MPI_Aint target_disp;
+    MPI_Aint target_lb;
+    MPI_Aint len;
+} MPIDIG_get_batch_desc_t;
+
 typedef struct MPIDIG_get_ack_msg_t {
     MPIR_Request *greq_ptr;
     MPI_Aint target_data_sz;

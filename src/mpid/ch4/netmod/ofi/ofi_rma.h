@@ -534,6 +534,33 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_do_get(void *origin_addr,
     goto fn_exit;
 }
 
+/* Issue a get (request == NULL) or an rget now, native or via AM, without traffic control */
+MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_get_direct(void *origin_addr,
+                                                  MPI_Aint origin_count,
+                                                  MPI_Datatype origin_datatype,
+                                                  int target_rank,
+                                                  MPI_Aint target_disp,
+                                                  MPI_Aint target_count,
+                                                  MPI_Datatype target_datatype,
+                                                  MPIR_Win * win, MPIDI_av_entry_t * av,
+                                                  MPIDI_winattr_t winattr, MPIR_Request ** request)
+{
+    if (!MPIDI_OFI_ENABLE_RMA || !(winattr & MPIDI_WINATTR_NM_REACHABLE) ||
+        !MPIDI_OFI_gpu_rma_enabled(origin_addr)) {
+        MPIDI_OFI_register_am_bufs();
+        if (request) {
+            return MPIDIG_mpi_rget(origin_addr, origin_count, origin_datatype, target_rank,
+                                   target_disp, target_count, target_datatype, win, request);
+        } else {
+            return MPIDIG_mpi_get(origin_addr, origin_count, origin_datatype, target_rank,
+                                  target_disp, target_count, target_datatype, win);
+        }
+    }
+
+    return MPIDI_OFI_do_get(origin_addr, origin_count, origin_datatype, target_rank,
+                            target_disp, target_count, target_datatype, win, av, winattr, request);
+}
+
 MPL_STATIC_INLINE_PREFIX int MPIDI_NM_mpi_get(void *origin_addr,
                                               MPI_Aint origin_count,
                                               MPI_Datatype origin_datatype,
@@ -547,22 +574,16 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_mpi_get(void *origin_addr,
 
     MPIR_FUNC_ENTER;
 
-    if (!MPIDI_OFI_ENABLE_RMA || !(winattr & MPIDI_WINATTR_NM_REACHABLE) ||
-        !MPIDI_OFI_gpu_rma_enabled(origin_addr)) {
-        MPIDI_OFI_register_am_bufs();
-        mpi_errno = MPIDIG_mpi_get(origin_addr, origin_count, origin_datatype, target_rank,
-                                   target_disp, target_count, target_datatype, win);
-        goto fn_exit;
+    if (MPIR_CVAR_CH4_RMA_TC || MPIR_CVAR_CH4_RMA_TC_OBSERVE) {
+        mpi_errno = MPIDI_OFI_tc_get(origin_addr, origin_count, origin_datatype, target_rank,
+                                     target_disp, target_count, target_datatype, win, av,
+                                     winattr, NULL);
+    } else {
+        mpi_errno = MPIDI_OFI_get_direct(origin_addr, origin_count, origin_datatype, target_rank,
+                                         target_disp, target_count, target_datatype, win, av,
+                                         winattr, NULL);
     }
 
-    mpi_errno = MPIDI_OFI_do_get(origin_addr,
-                                 origin_count,
-                                 origin_datatype,
-                                 target_rank,
-                                 target_disp, target_count, target_datatype, win, av, winattr,
-                                 NULL);
-
-  fn_exit:
     MPIR_FUNC_EXIT;
     return mpi_errno;
 }
@@ -1243,22 +1264,16 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_mpi_rget(void *origin_addr,
     MPIR_FUNC_ENTER;
     int mpi_errno = MPI_SUCCESS;
 
-    if (!MPIDI_OFI_ENABLE_RMA || !(winattr & MPIDI_WINATTR_NM_REACHABLE) ||
-        !MPIDI_OFI_gpu_rma_enabled(origin_addr)) {
-        MPIDI_OFI_register_am_bufs();
-        mpi_errno = MPIDIG_mpi_rget(origin_addr, origin_count, origin_datatype, target_rank,
-                                    target_disp, target_count, target_datatype, win, request);
-        goto fn_exit;
+    if (MPIR_CVAR_CH4_RMA_TC || MPIR_CVAR_CH4_RMA_TC_OBSERVE) {
+        mpi_errno = MPIDI_OFI_tc_get(origin_addr, origin_count, origin_datatype, target_rank,
+                                     target_disp, target_count, target_datatype, win, av,
+                                     winattr, request);
+    } else {
+        mpi_errno = MPIDI_OFI_get_direct(origin_addr, origin_count, origin_datatype, target_rank,
+                                         target_disp, target_count, target_datatype, win, av,
+                                         winattr, request);
     }
 
-    mpi_errno = MPIDI_OFI_do_get(origin_addr,
-                                 origin_count,
-                                 origin_datatype,
-                                 target_rank,
-                                 target_disp, target_count, target_datatype, win, av, winattr,
-                                 request);
-
-  fn_exit:
     MPIR_FUNC_EXIT;
     return mpi_errno;
 }

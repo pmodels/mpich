@@ -7,6 +7,26 @@
 #include "mpidig_rma_callbacks.h"
 #include "mpidig_util.h"        /* for completion order check */
 
+/*
+=== BEGIN_MPI_T_CVAR_INFO_BLOCK ===
+
+cvars:
+    - name        : MPIR_CVAR_CH4_RMA_TC_DEV_GATHER
+      category    : CH4
+      type        : int
+      default     : 2
+      class       : none
+      verbosity   : MPI_T_VERBOSITY_USER_BASIC
+      scope       : MPI_T_SCOPE_LOCAL
+      description : >-
+        How the target of an RMA get batch gathers the pieces from a device-memory window.
+        1: one small copy per piece into a host buffer (~3 us per piece on Aurora).
+        0: one hindexed datatype packed by the GPU-aware typerep (~130 us per batch).
+        2: per-piece copies up to 32 pieces, the hindexed pack above.
+
+=== END_MPI_T_CVAR_INFO_BLOCK ===
+*/
+
 /* ** RMA PROTOCOLS ** */
 /* Put (contig or small flattened_dt)
  *     -> MPIDIG_PUT_REQ                - send hdr [+ flattened_dt]
@@ -262,6 +282,15 @@ static int handle_acc_cmpl(MPIR_Request * rreq);
 static int handle_get_acc_cmpl(MPIR_Request * rreq);
 static void handle_acc_data(MPI_Aint in_data_sz, MPIR_Request * rreq);
 static int get_target_cmpl_cb(MPIR_Request * req);
+static int get_batch_target_cmpl_cb(MPIR_Request * req);
+
+/* get batch received into a host staging buffer, scattered at completion */
+typedef struct get_batch_scatter {
+    int n;
+    char *staging;
+    void **ptrs;
+    MPI_Aint *lens;
+} get_batch_scatter_t;
 static int put_target_cmpl_cb(MPIR_Request * rreq);
 static int put_dt_target_cmpl_cb(MPIR_Request * rreq);
 static int acc_dt_target_cmpl_cb(MPIR_Request * rreq);
@@ -882,30 +911,16 @@ static void handle_acc_data(MPI_Aint in_data_sz, MPIR_Request * rreq)
     MPIR_FUNC_EXIT;
 }
 
-static int get_target_cmpl_cb(MPIR_Request * rreq)
+/* Send the reply of a get (plain or batch). rreq holds buffer/count/datatype at the target. */
+static int get_send_reply(MPIR_Request * rreq, MPI_Aint target_data_sz)
 {
     int mpi_errno = MPI_SUCCESS;
     MPIDIG_get_ack_msg_t get_ack;
-    MPIR_Win *win;
-
-    MPIR_FUNC_ENTER;
+    MPIR_Win *win = rreq->u.rma.win;
 
     MPIR_cc_inc(rreq->cc_ptr);
     get_ack.greq_ptr = MPIDIG_REQUEST(rreq, req->greq.greq_ptr);
-    win = rreq->u.rma.win;
-
-    if (MPIDIG_REQUEST(rreq, req->greq.flattened_dt)) {
-        MPIR_Datatype *dt;
-        mpi_errno = MPIR_Typerep_unflatten(&dt, MPIDIG_REQUEST(rreq, req->greq.flattened_dt));
-        MPIR_ERR_CHECK(mpi_errno);
-        MPIDIG_REQUEST(rreq, datatype) = dt->handle;
-        /* count is still target_data_sz now, use it for reply */
-        get_ack.target_data_sz = MPIDIG_REQUEST(rreq, count);
-        MPIDIG_REQUEST(rreq, count) /= dt->size;
-    } else {
-        MPIDI_Datatype_check_size(MPIDIG_REQUEST(rreq, datatype),
-                                  MPIDIG_REQUEST(rreq, count), get_ack.target_data_sz);
-    }
+    get_ack.target_data_sz = target_data_sz;
 
     int local_vci = MPIDIG_REQUEST(rreq, req->local_vci);
     int remote_vci = MPIDIG_REQUEST(rreq, req->remote_vci);
@@ -926,9 +941,116 @@ static int get_target_cmpl_cb(MPIR_Request * rreq)
                                 rreq), MPIDI_REQUEST(rreq, is_local), mpi_errno);
     }
     MPID_Request_complete(rreq);
+    return mpi_errno;
+}
+
+static int get_target_cmpl_cb(MPIR_Request * rreq)
+{
+    int mpi_errno = MPI_SUCCESS;
+    MPI_Aint target_data_sz;
+
+    MPIR_FUNC_ENTER;
+
+    if (MPIDIG_REQUEST(rreq, req->greq.flattened_dt)) {
+        MPIR_Datatype *dt;
+        mpi_errno = MPIR_Typerep_unflatten(&dt, MPIDIG_REQUEST(rreq, req->greq.flattened_dt));
+        MPIR_ERR_CHECK(mpi_errno);
+        MPIDIG_REQUEST(rreq, datatype) = dt->handle;
+        /* count is still target_data_sz now, use it for reply */
+        target_data_sz = MPIDIG_REQUEST(rreq, count);
+        MPIDIG_REQUEST(rreq, count) /= dt->size;
+    } else {
+        MPIDI_Datatype_check_size(MPIDIG_REQUEST(rreq, datatype),
+                                  MPIDIG_REQUEST(rreq, count), target_data_sz);
+    }
+
+    mpi_errno = get_send_reply(rreq, target_data_sz);
     MPIR_ERR_CHECK(mpi_errno);
 
   fn_exit:
+    MPIR_FUNC_EXIT;
+    return mpi_errno;
+  fn_fail:
+    goto fn_exit;
+}
+
+/* Get batch at the target: the payload (descriptors) has arrived. Build one hindexed type over
+ * the window for all pieces and reply with it, so the pieces go back as one message. The
+ * descriptor buffer is kept in greq.flattened_dt and the type in datatype; both are released by
+ * MPIDIG_get_ack_origin_cb when the reply completes. */
+static int get_batch_target_cmpl_cb(MPIR_Request * rreq)
+{
+    int mpi_errno = MPI_SUCCESS;
+    MPIR_Win *win = rreq->u.rma.win;
+    MPI_Aint n = MPIDIG_REQUEST(rreq, count);
+    MPIDIG_get_batch_desc_t *descs = MPIDIG_REQUEST(rreq, req->greq.flattened_dt);
+    MPI_Aint *blocklens = NULL, *displs = NULL;
+    MPI_Aint total = 0;
+    MPI_Datatype dt = MPI_DATATYPE_NULL;
+
+    MPIR_FUNC_ENTER;
+
+    uintptr_t base_addr = MPIDIG_win_base_at_target(win);
+    char *base = (char *) base_addr;
+    for (MPI_Aint i = 0; i < n; i++)
+        total += descs[i].len;
+
+    MPL_pointer_attr_t attr;
+    MPIR_GPU_query_pointer_attr(base, &attr);
+    bool host_win = MPL_gpu_attr_is_host(&attr);
+    bool per_piece = MPIR_CVAR_CH4_RMA_TC_DEV_GATHER == 1 ||
+        (MPIR_CVAR_CH4_RMA_TC_DEV_GATHER == 2 && n <= 32);
+    if (host_win || per_piece) {
+        /* gather into one contiguous host reply: memcpy for a host window, one small copy per
+         * piece for a device window (a new hindexed type per batch costs ~120 us in the GPU
+         * pack). The gather buffer replaces the descriptors in greq.flattened_dt so
+         * MPIDIG_get_ack_origin_cb frees it */
+        char *gbuf = MPL_malloc(total > 0 ? total : 1, MPL_MEM_RMA);
+        MPIR_ERR_CHKANDJUMP(!gbuf, mpi_errno, MPI_ERR_OTHER, "**nomem");
+        char *p = gbuf;
+        for (MPI_Aint i = 0; i < n; i++) {
+            char *src = base + win->disp_unit * descs[i].target_disp + descs[i].target_lb;
+            if (host_win) {
+                memcpy(p, src, descs[i].len);
+            } else {
+                mpi_errno = MPIR_Localcopy(src, descs[i].len, MPIR_BYTE_INTERNAL,
+                                           p, descs[i].len, MPIR_BYTE_INTERNAL);
+                MPIR_ERR_CHECK(mpi_errno);
+            }
+            p += descs[i].len;
+        }
+        MPL_free(descs);
+        MPIDIG_REQUEST(rreq, req->greq.flattened_dt) = gbuf;
+        MPIDIG_REQUEST(rreq, buffer) = gbuf;
+        MPIDIG_REQUEST(rreq, count) = total;
+        MPIDIG_REQUEST(rreq, datatype) = MPIR_BYTE_INTERNAL;
+        mpi_errno = get_send_reply(rreq, total);
+        MPIR_ERR_CHECK(mpi_errno);
+        goto fn_exit;
+    }
+
+    /* device window: one hindexed type, packed by the GPU-aware typerep */
+    blocklens = MPL_malloc(2 * n * sizeof(MPI_Aint), MPL_MEM_RMA);
+    MPIR_ERR_CHKANDJUMP(!blocklens, mpi_errno, MPI_ERR_OTHER, "**nomem");
+    displs = blocklens + n;
+    for (MPI_Aint i = 0; i < n; i++) {
+        blocklens[i] = descs[i].len;
+        displs[i] = win->disp_unit * descs[i].target_disp + descs[i].target_lb;
+    }
+    mpi_errno = MPIR_Type_indexed(n, blocklens, displs, 1, MPIR_BYTE_INTERNAL, &dt);
+    MPIR_ERR_CHECK(mpi_errno);
+    mpi_errno = MPIR_Type_commit_impl(&dt);
+    MPIR_ERR_CHECK(mpi_errno);
+
+    MPIDIG_REQUEST(rreq, buffer) = base;
+    MPIDIG_REQUEST(rreq, count) = 1;
+    MPIDIG_REQUEST(rreq, datatype) = dt;
+
+    mpi_errno = get_send_reply(rreq, total);
+    MPIR_ERR_CHECK(mpi_errno);
+
+  fn_exit:
+    MPL_free(blocklens);
     MPIR_FUNC_EXIT;
     return mpi_errno;
   fn_fail:
@@ -1158,6 +1280,18 @@ static int get_ack_target_cmpl_cb(MPIR_Request * rreq)
     MPIR_FUNC_ENTER;
 
     MPIR_Datatype_release_if_not_builtin(MPIDIG_REQUEST(rreq, u.origin.target_datatype));
+
+    get_batch_scatter_t *bs = MPIDIG_REQUEST(rreq, u.origin.batch);
+    if (bs) {
+        /* data must be in place before the completion counter drops */
+        char *p = bs->staging;
+        for (int i = 0; i < bs->n; i++) {
+            memcpy(bs->ptrs[i], p, bs->lens[i]);
+            p += bs->lens[i];
+        }
+        MPL_free(bs);
+        MPIDIG_REQUEST(rreq, u.origin.batch) = NULL;
+    }
 
     win = rreq->u.rma.win;
     MPIDIG_win_remote_cmpl_cnt_decr(win, MPIDIG_REQUEST(rreq, u.origin.target_rank));
@@ -2154,6 +2288,180 @@ int MPIDIG_get_target_msg_cb(void *am_hdr, void *data, MPI_Aint in_data_sz,
   fn_exit:
     MPIDIG_rma_set_am_flag();
     MPIR_T_PVAR_TIMER_END(RMA, rma_targetcb_get);
+    MPIR_FUNC_EXIT;
+    return mpi_errno;
+  fn_fail:
+    goto fn_exit;
+}
+
+int MPIDIG_get_batch_target_msg_cb(void *am_hdr, void *data, MPI_Aint in_data_sz,
+                                   uint32_t attr, MPIR_Request ** req)
+{
+    int mpi_errno = MPI_SUCCESS;
+    MPIR_Request *rreq = NULL;
+    MPIDIG_get_msg_t *msg_hdr = (MPIDIG_get_msg_t *) am_hdr;
+    MPIR_Win *win;
+
+    MPIR_FUNC_ENTER;
+
+    int remote_vci = MPIDIG_AM_ATTR_SRC_VCI(attr);
+    int local_vci = MPIDIG_AM_ATTR_DST_VCI(attr);
+    rreq = MPIDIG_request_create(MPIR_REQUEST_KIND__RMA, 1, local_vci, remote_vci);
+    MPIR_ERR_CHKANDSTMT(rreq == NULL, mpi_errno, MPIX_ERR_NOREQ, goto fn_fail, "**nomemreq");
+
+    MPIDIG_REQUEST(rreq, req->target_cmpl_cb) = get_batch_target_cmpl_cb;
+#ifndef MPIDI_CH4_DIRECT_NETMOD
+    MPIDI_REQUEST(rreq, is_local) = (attr & MPIDIG_AM_ATTR__IS_LOCAL) ? 1 : 0;
+#endif
+
+    win = (MPIR_Win *) MPIDIU_map_lookup(MPIDI_global.win_map, msg_hdr->win_id);
+    MPIR_Assert(win);
+
+    rreq->u.rma.win = win;
+    /* target_count carries the number of pieces, flattened_sz the descriptor bytes */
+    MPIDIG_REQUEST(rreq, count) = msg_hdr->target_count;
+    MPIDIG_REQUEST(rreq, datatype) = MPI_DATATYPE_NULL;
+    MPIDIG_REQUEST(rreq, req->greq.greq_ptr) = msg_hdr->greq_ptr;
+    MPIDIG_REQUEST(rreq, u.target.origin_rank) = msg_hdr->src_rank;
+    MPIDIG_REQUEST(rreq, req->greq.am_tag) = msg_hdr->am_tag;
+
+    MPIR_Assert(msg_hdr->flattened_sz ==
+                msg_hdr->target_count * (MPI_Aint) sizeof(MPIDIG_get_batch_desc_t));
+    void *descs = MPL_malloc(msg_hdr->flattened_sz, MPL_MEM_RMA);
+    MPIR_ERR_CHKANDJUMP(!descs, mpi_errno, MPI_ERR_OTHER, "**nomem");
+    MPIDIG_REQUEST(rreq, req->greq.flattened_dt) = descs;
+    MPIDIG_recv_init(1, msg_hdr->flattened_sz, descs, msg_hdr->flattened_sz, rreq);
+
+    if (attr & MPIDIG_AM_ATTR__IS_ASYNC) {
+        *req = rreq;
+    } else {
+        MPIDIG_recv_copy(data, rreq);
+        mpi_errno = MPIDIG_REQUEST(rreq, req->target_cmpl_cb) (rreq);
+        MPIR_ERR_CHECK(mpi_errno);
+    }
+
+  fn_exit:
+    MPIDIG_rma_set_am_flag();
+    MPIR_FUNC_EXIT;
+    return mpi_errno;
+  fn_fail:
+    goto fn_exit;
+}
+
+/* Origin side of a get batch: n contiguous gets from one target in one round trip. The caller
+ * holds the window's vci lock. origin_ptrs[i] receives descs[i].len bytes; all origin buffers
+ * must be the same memory kind (host or one device). descs must stay valid until *sreq_ptr
+ * completes. The request is returned with a reference for the caller, as for Rget. */
+int MPIDIG_get_batch(MPIR_Win * win, int target_rank, int n, void *const *origin_ptrs,
+                     MPIDIG_get_batch_desc_t * descs, int vci, MPIR_Request ** sreq_ptr)
+{
+    int mpi_errno = MPI_SUCCESS;
+    MPIR_Request *sreq = NULL;
+    MPIDIG_get_msg_t am_hdr;
+    MPI_Aint *blocklens = NULL, *displs;
+    MPI_Datatype origin_dt = MPI_DATATYPE_NULL;
+    get_batch_scatter_t *bs = NULL;
+    void *recv_buf;
+    MPI_Aint recv_count;
+
+    MPIR_FUNC_ENTER;
+
+    MPIDIG_RMA_OP_CHECK_SYNC(target_rank, win);
+    MPIR_Assert(target_rank != win->comm_ptr->rank);
+
+    MPL_pointer_attr_t attr;
+    MPIR_GPU_query_pointer_attr(origin_ptrs[0], &attr);
+    if (MPL_gpu_attr_is_host(&attr)) {
+        /* host origin: receive into a staging buffer, scatter with memcpy at completion */
+        MPI_Aint total = 0;
+        for (int i = 0; i < n; i++)
+            total += descs[i].len;
+        bs = MPL_malloc(sizeof(get_batch_scatter_t) + n * (sizeof(void *) + sizeof(MPI_Aint)) +
+                        total, MPL_MEM_RMA);
+        MPIR_ERR_CHKANDJUMP(!bs, mpi_errno, MPI_ERR_OTHER, "**nomem");
+        bs->n = n;
+        bs->ptrs = (void **) (bs + 1);
+        bs->lens = (MPI_Aint *) (bs->ptrs + n);
+        bs->staging = (char *) (bs->lens + n);
+        for (int i = 0; i < n; i++) {
+            bs->ptrs[i] = origin_ptrs[i];
+            bs->lens[i] = descs[i].len;
+        }
+        origin_dt = MPIR_BYTE_INTERNAL;
+        recv_buf = bs->staging;
+        recv_count = total;
+        goto have_origin;
+    }
+
+    /* origin type: displacements from the lowest piece, so that the buffer pointer (true_lb 0)
+     * is a real address of the right memory kind; GPU paths query the attribute of the buffer
+     * pointer, which would be wrong for MPI_BOTTOM */
+    char *origin_base = origin_ptrs[0];
+    for (int i = 1; i < n; i++) {
+        if ((char *) origin_ptrs[i] < origin_base)
+            origin_base = origin_ptrs[i];
+    }
+    blocklens = MPL_malloc(2 * n * sizeof(MPI_Aint), MPL_MEM_RMA);
+    MPIR_ERR_CHKANDJUMP(!blocklens, mpi_errno, MPI_ERR_OTHER, "**nomem");
+    displs = blocklens + n;
+    for (int i = 0; i < n; i++) {
+        blocklens[i] = descs[i].len;
+        displs[i] = (char *) origin_ptrs[i] - origin_base;
+    }
+    mpi_errno = MPIR_Type_indexed(n, blocklens, displs, 1, MPIR_BYTE_INTERNAL, &origin_dt);
+    MPIR_ERR_CHECK(mpi_errno);
+    mpi_errno = MPIR_Type_commit_impl(&origin_dt);
+    MPIR_ERR_CHECK(mpi_errno);
+    recv_buf = origin_base;
+    recv_count = 1;
+
+  have_origin:;
+    int vci_target = MPIDI_WIN_TARGET_VCI(win, target_rank);
+    sreq = MPIDIG_request_create(MPIR_REQUEST_KIND__RMA, 2, vci, vci_target);
+    MPIR_ERR_CHKANDSTMT(sreq == NULL, mpi_errno, MPIX_ERR_NOREQ, goto fn_fail, "**nomemreq");
+#ifndef MPIDI_CH4_DIRECT_NETMOD
+    MPIDI_REQUEST(sreq, is_local) = MPIDI_rank_is_local(target_rank, win->comm_ptr);
+#endif
+
+    /* the request owns origin_dt; get_ack_target_cmpl_cb releases it */
+    sreq->u.rma.win = win;
+    MPIDIG_REQUEST(sreq, buffer) = recv_buf;
+    MPIDIG_REQUEST(sreq, count) = recv_count;
+    MPIDIG_REQUEST(sreq, datatype) = origin_dt;
+    MPIDIG_REQUEST(sreq, u.origin.target_datatype) = MPI_BYTE;
+    MPIDIG_REQUEST(sreq, u.origin.target_rank) = target_rank;
+    MPIDIG_REQUEST(sreq, u.origin.batch) = bs;
+
+    MPIR_cc_inc(sreq->cc_ptr);
+    am_hdr.target_disp = 0;
+    am_hdr.target_count = n;
+    am_hdr.target_datatype = MPI_DATATYPE_NULL;
+    am_hdr.target_true_lb = 0;
+    am_hdr.flattened_sz = n * (int) sizeof(MPIDIG_get_batch_desc_t);
+    am_hdr.greq_ptr = sreq;
+    am_hdr.win_id = MPIDIG_WIN(win, win_id);
+    am_hdr.src_rank = win->comm_ptr->rank;
+
+    MPIDIG_win_cmpl_cnts_incr(win, target_rank, &sreq->dev.completion_notification);
+
+    if (MPIDIG_can_do_tag(sreq)) {
+        am_hdr.am_tag = MPIDIG_get_next_am_tag(win->comm_ptr, target_rank);
+        CH4_CALL(am_tag_recv(target_rank, win->comm_ptr, MPIDIG_TAG_GET_COMPLETE, am_hdr.am_tag,
+                             recv_buf, recv_count, origin_dt, vci_target, vci, sreq),
+                 MPIDI_REQUEST(sreq, is_local), mpi_errno);
+        MPIR_ERR_CHECK(mpi_errno);
+    } else {
+        am_hdr.am_tag = -1;
+    }
+
+    CH4_CALL(am_isend(target_rank, win->comm_ptr, MPIDIG_GET_BATCH_REQ, &am_hdr, sizeof(am_hdr),
+                      descs, am_hdr.flattened_sz, MPIR_BYTE_INTERNAL, vci, vci_target, sreq),
+             MPIDI_REQUEST(sreq, is_local), mpi_errno);
+    MPIR_ERR_CHECK(mpi_errno);
+
+  fn_exit:
+    MPL_free(blocklens);
+    *sreq_ptr = sreq;
     MPIR_FUNC_EXIT;
     return mpi_errno;
   fn_fail:
