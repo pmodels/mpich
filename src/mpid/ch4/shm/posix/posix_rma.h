@@ -81,6 +81,36 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_compute_accumulate(void *origin_addr,
     goto fn_exit;
 }
 
+#ifdef MPIDI_CH4_SHM_ENABLE_GPU
+/* For a copy small enough for the CPU fast copy, replace each device pointer with its cached host
+ * mmap (MPIDI_GPU_ipc_local_mmap). Only if every device side gets one: with one side mapped and
+ * the other a plain device pointer, MPIR_Localcopy_gpu would still take MPL_gpu_fast_memcpy, which
+ * maps and unmaps that side's whole allocation on every call. Otherwise the pointers and attrs are
+ * left as they are and the copy goes through the GPU engine. */
+MPL_STATIC_INLINE_PREFIX void MPIDI_POSIX_rma_fast_mmap(void **a, MPL_pointer_attr_t * a_attr,
+                                                        void **b, MPL_pointer_attr_t * b_attr,
+                                                        MPI_Aint copy_sz)
+{
+    if (copy_sz > MPIR_CVAR_GPU_FAST_COPY_MAX_SIZE ||
+        (!MPL_gpu_attr_is_dev(a_attr) && !MPL_gpu_attr_is_dev(b_attr))) {
+        return;
+    }
+    void *a2 = *a, *b2 = *b;
+    MPL_pointer_attr_t a2_attr = *a_attr, b2_attr = *b_attr;
+    if (MPL_gpu_attr_is_dev(&a2_attr))
+        MPIDI_GPU_ipc_local_mmap(a2, &a2_attr, copy_sz, &a2);
+    if (MPL_gpu_attr_is_dev(&b2_attr))
+        MPIDI_GPU_ipc_local_mmap(b2, &b2_attr, copy_sz, &b2);
+    if (MPL_gpu_attr_is_dev(&a2_attr) || MPL_gpu_attr_is_dev(&b2_attr)) {
+        return; /* a device side has no cached mmap */
+    }
+    *a = a2;
+    *a_attr = a2_attr;
+    *b = b2;
+    *b_attr = b2_attr;
+}
+#endif
+
 MPL_STATIC_INLINE_PREFIX MPL_gpu_engine_type_t MPIDI_RMA_choose_engine(int is_dev1, int dev1,
                                                                        int is_dev2, int dev2)
 {
@@ -173,7 +203,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_do_put(const void *origin_addr,
         /* try to use cached local mmap for fast_memcpy */
         MPI_Aint copy_sz = MPL_MIN(origin_data_sz, target_data_sz);
         void *put_origin = (void *) origin_addr;
-        MPIDI_GPU_ipc_local_mmap(put_origin, &origin_attr, copy_sz, &put_origin);
+        MPIDI_POSIX_rma_fast_mmap(&put_origin, &origin_attr, &target_addr, &target_attr, copy_sz);
         if (winattr & MPIDI_WINATTR_MR_PREFERRED) {
             MPIR_gpu_req yreq;
             mpi_errno =
@@ -275,18 +305,18 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_do_get(void *origin_addr,
         /* try to use cached local mmap for fast_memcpy */
         MPI_Aint copy_sz = MPL_MIN(origin_data_sz, target_data_sz);
         void *get_origin = origin_addr;
-        MPIDI_GPU_ipc_local_mmap(get_origin, &origin_attr, copy_sz, &get_origin);
+        MPIDI_POSIX_rma_fast_mmap(&get_origin, &origin_attr, &target_addr, &target_attr, copy_sz);
         if (winattr & MPIDI_WINATTR_MR_PREFERRED) {
             MPIR_gpu_req yreq;
             mpi_errno = MPIR_Ilocalcopy_gpu(target_addr, target_count,
-                                            target_datatype, 0, NULL, get_origin,
+                                            target_datatype, 0, &target_attr, get_origin,
                                             origin_count, origin_datatype, 0, &origin_attr,
                                             engine_type, 1, &yreq);
             if (yreq.type != MPIR_NULL_REQUEST)
                 MPIDI_POSIX_rma_outstanding_req_enqueu(yreq, &win->dev.shm.posix);
         } else {
             mpi_errno = MPIR_Localcopy_gpu(target_addr, target_count,
-                                           target_datatype, 0, NULL, get_origin,
+                                           target_datatype, 0, &target_attr, get_origin,
                                            origin_count, origin_datatype, 0, &origin_attr,
                                            engine_type, 1);
         }
