@@ -3,13 +3,16 @@ MPICH Contributors
 
 MPICH is developed primarily at Argonne National Laboratory, operated by
 UChicago Argonne, LLC. The organizations and individuals below have also
-contributed code to MPICH. This list is incomplete; the complete record of
+contributed to MPICH. Contributions are not limited to code: they include
+detailed issue reports, reproducers, suggested fixes, testing, and
+documentation. This list is incomplete; the complete record of code
 authorship is the git commit history.
 
-This list is informational only. It does not indicate whether an
-organization currently has a Contributor License Agreement with MPICH,
-or which of its employees that agreement covers. New contributors should
-confirm their CLA status with the MPICH maintainers.
+This list is informational only. Being listed does not mean that a person
+or organization has contributed code or currently has a Contributor
+License Agreement with MPICH, nor does it show which employees such an
+agreement covers. New code contributors should confirm their CLA status
+with the MPICH maintainers.
 
 
 Organizations
