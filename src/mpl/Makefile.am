@@ -12,11 +12,20 @@ lib@MPLLIBNAME@_la_LDFLAGS = ${lib@MPLLIBNAME@_so_versionflags}
 noinst_HEADERS =
 include src/Makefile.mk
 
-MPL_TESTS = strsep
+MPL_TESTS = strsep help_threads copyeng
 TESTS = $(MPL_TESTS)
 check_PROGRAMS = $(MPL_TESTS)
 strsep_SOURCES = test/strsep.c
 strsep_LDADD = lib@MPLLIBNAME@.la
+help_threads_SOURCES = test/help_threads.c
+help_threads_LDADD = lib@MPLLIBNAME@.la
+copyeng_SOURCES = test/copyeng.c
+copyeng_LDADD = lib@MPLLIBNAME@.la
+
+# benchmark, not built by default
+EXTRA_PROGRAMS = copyeng_perf
+copyeng_perf_SOURCES = test/copyeng_perf.c
+copyeng_perf_LDADD = lib@MPLLIBNAME@.la
 
 mpl_headers =               \
     include/mpl.h           \
@@ -37,6 +46,8 @@ mpl_headers =               \
     include/mpl_sockaddr.h  \
     include/mpl_iov.h       \
     include/mpl_bt.h        \
+    include/mpl_help_threads.h \
+    include/mpl_copyeng.h   \
     include/mpl_shm.h       \
     include/mpl_misc.h
 

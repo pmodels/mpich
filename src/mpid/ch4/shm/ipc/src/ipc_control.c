@@ -294,8 +294,23 @@ int MPIDI_IPC_rndv_cb(MPIR_Request * rreq)
                 mpi_errno = MPIDI_XPMEM_ipc_handle_map(ipc_hdr->ipc_handle.xpmem, &src_buf);
                 MPIR_ERR_CHECK(mpi_errno);
                 /* copy */
-                mpi_errno = MPIDI_IPCI_copy_data(ipc_hdr, rreq, src_buf, src_data_sz);
-                MPIR_ERR_CHECK(mpi_errno);
+                if (ipc_hdr->is_contig && src_data_sz <= data_sz &&
+                    MPIR_Copy_engine_is_eligible(src_data_sz)) {
+                    MPIR_gpu_req areq;
+                    mpi_errno = MPIR_Ilocalcopy(src_buf, src_data_sz, MPIR_BYTE_INTERNAL,
+                                                MPIDIG_REQUEST(rreq, buffer),
+                                                MPIDIG_REQUEST(rreq, count),
+                                                MPIDIG_REQUEST(rreq, datatype), &areq);
+                    MPIR_ERR_CHECK(mpi_errno);
+                    if (areq.type != MPIR_NULL_REQUEST) {
+                        is_async_copy = true;
+                        mpi_errno = MPIDI_IPCI_async_start(rreq, ipc_hdr->ipc_type, &areq);
+                        MPIR_ERR_CHECK(mpi_errno);
+                    }
+                } else {
+                    mpi_errno = MPIDI_IPCI_copy_data(ipc_hdr, rreq, src_buf, src_data_sz);
+                    MPIR_ERR_CHECK(mpi_errno);
+                }
                 /* skip unmap */
             }
             break;
@@ -429,4 +444,50 @@ int MPIDI_IPC_complete(MPIR_Request * req, MPIDI_IPCI_type_t ipc_type)
     return mpi_errno;
   fn_fail:
     goto fn_exit;
+}
+
+/* nonblocking IPCI_copy_data via MPIX_Async */
+struct ipc_async {
+    MPIR_Request *req;
+    MPIDI_IPCI_type_t ipc_type;
+    /* async handle */
+    MPIR_gpu_req areq;
+};
+
+static int ipc_async_poll(MPIX_Async_thing thing)
+{
+    int err;
+    int is_done = 0;
+
+    struct ipc_async *p = MPIR_Async_thing_get_state(thing);
+    MPIR_async_test(&(p->areq), &is_done);
+
+    if (is_done) {
+        int vci = MPIDIG_REQUEST(p->req, req->local_vci);
+
+        MPID_THREAD_CS_ENTER(VCI, MPIDI_VCI_LOCK(vci));
+        err = MPIDI_IPC_complete(p->req, p->ipc_type);
+        MPIR_Assertp(err == MPI_SUCCESS);
+        MPID_THREAD_CS_EXIT(VCI, MPIDI_VCI_LOCK(vci));
+
+        MPL_free(p);
+        return MPIX_ASYNC_DONE;
+    }
+
+    return MPIX_ASYNC_NOPROGRESS;
+}
+
+int MPIDI_IPCI_async_start(MPIR_Request * req, MPIDI_IPCI_type_t ipc_type, MPIR_gpu_req * areq)
+{
+    int mpi_errno = MPI_SUCCESS;
+
+    struct ipc_async *p;
+    p = MPL_malloc(sizeof(*p), MPL_MEM_OTHER);
+    p->req = req;
+    p->ipc_type = ipc_type;
+    p->areq = *areq;
+
+    mpi_errno = MPIR_Async_things_add(ipc_async_poll, p, NULL);
+
+    return mpi_errno;
 }

@@ -25,6 +25,8 @@
 
 int MPIDI_IPC_complete(MPIR_Request * req, MPIDI_IPCI_type_t ipc_type);
 int MPIDI_IPC_rndv_cb(MPIR_Request * rreq);
+/* Calls MPIDI_IPC_complete once the copy is done */
+int MPIDI_IPCI_async_start(MPIR_Request * req, MPIDI_IPCI_type_t ipc_type, MPIR_gpu_req * areq);
 int MPIDI_IPC_do_cts(MPIR_Request * rreq);
 int MPIDI_IPC_ack_target_msg_cb(void *am_hdr, void *data, MPI_Aint in_data_sz,
                                 uint32_t attr, MPIR_Request ** req);

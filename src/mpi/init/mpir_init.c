@@ -257,6 +257,8 @@ int MPII_Init_thread(int *argc, char ***argv, int user_required, int *provided,
     finalize_pmi_on_fail = true;
     MPII_hwtopo_init();
     MPII_nettopo_init();
+    mpi_errno = MPIR_Help_threads_init();
+    MPIR_ERR_CHECK(mpi_errno);
     MPII_init_windows();
     MPII_init_binding_cxx();
 
@@ -465,6 +467,10 @@ int MPII_Finalize(MPIR_Session * session_ptr)
     }
 
     mpi_errno = MPII_finalize_async();
+    MPIR_ERR_CHECK(mpi_errno);
+
+    /* The copies have to finish before the device finalizes shared memory */
+    mpi_errno = MPIR_Help_threads_finalize();
     MPIR_ERR_CHECK(mpi_errno);
 
     mpi_errno = MPIR_Async_things_finalize();

@@ -680,6 +680,16 @@ MPIR_hwtopo_gid_t MPIR_hwtopo_get_dev_parent_by_pci(int domain, int bus, int dev
     return gid;
 }
 
+int MPIR_hwtopo_get_num_cores(void)
+{
+    int num_cores = 0;
+
+#ifdef HAVE_HWLOC
+    num_cores = hwloc_get_nbobjs_by_type(hwloc_topology, HWLOC_OBJ_CORE);
+#endif
+    return MPL_MAX(num_cores, 0);
+}
+
 int MPIR_hwtopo_get_num_numa_nodes(void)
 {
     int num_numa_nodes = 0;
