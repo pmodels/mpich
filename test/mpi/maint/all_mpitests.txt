@@ -357,6 +357,7 @@ rma/wrma_flush_get
 rma/win_shared_rma_flush_load
 rma/overlap_wins_rma
 rma/win_dynamic_rma_flush_get
+rma/win_comm_free
 rma/win_dynamic_acc
 rma/window_attach
 rma/aint

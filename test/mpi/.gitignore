@@ -1486,6 +1486,7 @@
 /rma/window_attach_collattach
 /rma/window_creation
 /rma/window_noncontig_allocation
+/rma/win_comm_free
 /rma/win_dynamic_acc
 /rma/win_dynamic_acc_collattach
 /rma/win_dynamic_rma_flush_get

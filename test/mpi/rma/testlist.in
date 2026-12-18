@@ -68,6 +68,7 @@ contention_put 4
 contention_putget 4
 put_base 2
 put_bottom 2
+win_comm_free 2
 win_flavors 4
 win_flavors 3
 manyrma2 2 timeLimit=500

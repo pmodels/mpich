@@ -72,6 +72,7 @@ noinst_PROGRAMS =          \
     strided_getacc_indexed_shared \
     window_creation        \
     window_attach                   \
+    win_comm_free          \
     win_flavors            \
     win_shared             \
     win_shared_noncontig   \
