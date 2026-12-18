@@ -567,18 +567,19 @@ typedef struct {
 
 typedef unsigned MPIDI_locality_t;
 
-typedef struct MPIDIG_comm_t {
-    uint32_t window_instance;
 #ifdef HAVE_DEBUGGER_SUPPORT
+typedef struct MPIDIG_comm_t {
     MPIR_Request **posted_head_ptr;
     MPIR_Request **unexp_head_ptr;
-#endif
 } MPIDIG_comm_t;
+#endif
 
 typedef struct MPIDI_Devcomm_t {
     struct {
         /* The first fields are used by the AM(MPIDIG) apis */
+#ifdef HAVE_DEBUGGER_SUPPORT
         MPIDIG_comm_t am;
+#endif
         /* for netmod internal send/recv (e.g. am_tag_{send,recv}, pipeline, rndv_{read,write} */
         int next_am_tag;
         int next_am_tag_bits;

@@ -214,7 +214,6 @@ int MPIDIG_init_comm(MPIR_Comm * comm)
     if (MPIR_CONTEXT_READ_FIELD(DYNAMIC_PROC, comm->recvcontext_id))
         goto fn_exit;
 
-    MPIDIG_COMM(comm, window_instance) = 0;
   fn_exit:
     MPIR_FUNC_EXIT;
     return mpi_errno;
