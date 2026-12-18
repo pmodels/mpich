@@ -503,6 +503,12 @@ esac
 dnl used in mpicc for whether to enable -mpi-abi option by default
 AC_SUBST([DEFAULT_MPI_ABI])
 
+# Passed on to the Fortran binding; also tells mpicc -mpi-abi -mpi-fortran to link libmpifort_abi
+AC_ARG_ENABLE(mpifort-abi,
+        AS_HELP_STRING([--enable-mpifort-abi], [On the MPI ABI, build libmpifort_abi and mpifort_abi
+                        instead of libmpifort and mpifort]),,
+        enable_mpifort_abi=no)
+
 # Pass to subpackage such as the Fortran binding on which ABI we are building
 WITH_MPI=mpich
 if test "$enable_mpich_abi" = "no" ; then
@@ -923,6 +929,15 @@ AC_ARG_VAR([MPIFCLIBNAME],[can be used to override the name of the MPI fortran l
 if test -z "$MPIFCLIBNAME" ; then MPIFCLIBNAME="${MPILIBNAME}fort" ; fi
 export MPIFCLIBNAME
 AC_SUBST(MPIFCLIBNAME)
+AC_ARG_VAR([MPIFCABILIBNAME],[can be used to override the name of the MPI fortran library on the MPI ABI with --enable-mpifort-abi (default: "mpifort_abi")])
+if test -z "$MPIFCABILIBNAME" ; then MPIFCABILIBNAME="mpifort_abi" ; fi
+# the Fortran library mpicc -mpi-abi -mpi-fortran links
+if test "$enable_mpifort_abi" = "yes" ; then
+    MPICC_ABI_FCLIBNAME=$MPIFCABILIBNAME
+else
+    MPICC_ABI_FCLIBNAME=$MPIFCLIBNAME
+fi
+AC_SUBST(MPICC_ABI_FCLIBNAME)
 # linker flag that the compiler wrappers prepend to a symbol name to keep it
 # undefined, so that a static link pulls it from an archive (ELF only)
 case "$host_os" in
