@@ -355,6 +355,8 @@ static int pmix_barrier_group(int *group, int count, const char *stringtag)
 
     pmi_errno = PMIx_Fence_nb(procs, count, info, 1, fence_cb, &done_flag);
     if (pmi_errno == PMIX_OPERATION_SUCCEEDED) {
+        /* already completed, fence_cb will not be called */
+        pmi_errno = PMIX_SUCCESS;
         MPL_atomic_store_int(&done_flag, 1);
     }
     MPIR_ERR_CHKANDJUMP1(pmi_errno != PMIX_SUCCESS, mpi_errno, MPI_ERR_OTHER, "**pmix_fence_nb",
