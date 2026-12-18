@@ -18,7 +18,6 @@ int MPIDI_vci_finalize(void);
 int MPIDI_init_per_vci(int vci);
 int MPIDI_destroy_per_vci(int vci);
 int MPIDIG_get_context_index(uint64_t context_id);
-uint64_t MPIDIG_generate_win_id(MPIR_Comm * comm_ptr);
 
 /* define CH4_CALL to call netmod or shm API based on is_local */
 #ifdef MPIDI_CH4_DIRECT_NETMOD
@@ -55,31 +54,6 @@ uint64_t MPIDIG_generate_win_id(MPIR_Comm * comm_ptr);
     } while (0)
 
 /* Static inlines */
-
-MPL_STATIC_INLINE_PREFIX int MPIDIG_win_id_to_context(uint64_t win_id)
-{
-    int context_id;
-
-    MPIR_FUNC_ENTER;
-
-    /* pick the lower 32-bit to extract context id */
-    context_id = (win_id - 1) & 0xffffffff;
-
-    MPIR_FUNC_EXIT;
-    return context_id;
-}
-
-MPL_STATIC_INLINE_PREFIX int MPIDIG_win_to_context(const MPIR_Win * win)
-{
-    int context_id;
-
-    MPIR_FUNC_ENTER;
-
-    context_id = MPIDIG_win_id_to_context(MPIDIG_WIN(win, win_id));
-
-    MPIR_FUNC_EXIT;
-    return context_id;
-}
 
 MPL_STATIC_INLINE_PREFIX MPIDIG_win_target_t *MPIDIG_win_target_add(MPIR_Win * win, int rank)
 {
