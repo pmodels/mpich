@@ -25,7 +25,7 @@ int MPIDI_OFI_dynamic_send(MPIR_Lpid remote_lpid, int tag, const void *buf, int 
 
     MPIR_Assert(MPIDI_OFI_ENABLE_TAGGED);
 #ifdef MPICH_DEBUG_MUTEX
-    MPID_THREAD_ASSERT_IN_CS(VCI, MPIDI_VCI_LOCK(0));
+    MPID_THREAD_ASSERT_IN_VCI(0);
 #endif
 
     int vci = 0;                /* dynamic process only use vci 0 */
@@ -72,7 +72,7 @@ int MPIDI_OFI_dynamic_recv(int tag, void *buf, int size, int timeout)
 
     MPIR_Assert(MPIDI_OFI_ENABLE_TAGGED);
 #ifdef MPICH_DEBUG_MUTEX
-    MPID_THREAD_ASSERT_IN_CS(VCI, MPIDI_VCI_LOCK(0));
+    MPID_THREAD_ASSERT_IN_VCI(0);
 #endif
 
     int vci = 0;                /* dynamic process only use vci 0 */
@@ -121,7 +121,7 @@ int MPIDI_OFI_dynamic_sendrecv(MPIR_Lpid remote_lpid, MPIR_Comm * peer_comm, int
     int vci = 0;
     int ctx_idx = 0;
 #ifdef MPICH_DEBUG_MUTEX
-    MPID_THREAD_ASSERT_IN_CS(VCI, MPIDI_VCI_LOCK(vci));
+    MPID_THREAD_ASSERT_IN_VCI(vci);
 #endif
 
     MPIDI_av_entry_t *av = MPIDIU_lpid_to_av_slow(remote_lpid);
@@ -183,7 +183,7 @@ int MPIDI_OFI_dynamic_sendrecv(MPIR_Lpid remote_lpid, MPIR_Comm * peer_comm, int
             }
         }
         MPID_THREAD_CS_YIELD(GLOBAL, MPIR_THREAD_GLOBAL_ALLFUNC_MUTEX);
-        MPID_THREAD_CS_YIELD(VCI, MPIDI_VCI_LOCK(vci));
+        MPID_THREAD_VCI_YIELD(vci);
     }
 
   fn_exit:
@@ -201,7 +201,7 @@ int MPIDI_OFI_get_local_upids(MPIR_Comm * comm, int **local_upid_size, char **lo
 
     MPIR_CHKPMEM_DECL();
 #ifdef MPICH_DEBUG_MUTEX
-    MPID_THREAD_ASSERT_IN_CS(VCI, MPIDI_VCI_LOCK(0));
+    MPID_THREAD_ASSERT_IN_VCI(0);
 #endif
 
     MPIR_CHKPMEM_MALLOC((*local_upid_size), comm->local_size * sizeof(int), MPL_MEM_ADDRESS);
@@ -250,7 +250,7 @@ int MPIDI_OFI_insert_upid(MPIR_Lpid lpid, const char *upid, int upid_len)
     int mpi_errno = MPI_SUCCESS;
 
 #ifdef MPICH_DEBUG_MUTEX
-    MPID_THREAD_ASSERT_IN_CS(VCI, MPIDI_VCI_LOCK(0));
+    MPID_THREAD_ASSERT_IN_VCI(0);
 #endif
     const char *hostname = upid;
     MPIDI_av_entry_t *av = MPIDIU_lpid_to_av_slow(lpid);

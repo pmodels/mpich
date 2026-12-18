@@ -78,6 +78,20 @@ extern MPID_Thread_mutex_t MPIR_THREAD_GLOBAL_ALLFUNC_MUTEX;
 /* ------------------------------------------------------------ */
 /* Other thread models, for performance-critical paths          */
 
+/* For arrays of per-VCI mutexes, so that neighboring mutexes don't share a cache line */
+typedef struct {
+    MPID_Thread_mutex_t m;
+} MPL_ATTR_ALIGNED(MPL_CACHELINE_SIZE) MPIR_padded_mutex_t;
+
+#define MPID_THREAD_VCI_ENTER(vci) \
+    MPID_THREAD_CS_ENTER(VCI, MPIR_THREAD_VCI_REQUEST_POOL_MUTEXES[vci].m)
+#define MPID_THREAD_VCI_EXIT(vci) \
+    MPID_THREAD_CS_EXIT(VCI, MPIR_THREAD_VCI_REQUEST_POOL_MUTEXES[vci].m)
+#define MPID_THREAD_VCI_YIELD(vci) \
+    MPID_THREAD_CS_YIELD(VCI, MPIR_THREAD_VCI_REQUEST_POOL_MUTEXES[vci].m)
+#define MPID_THREAD_ASSERT_IN_VCI(vci) \
+    MPID_THREAD_ASSERT_IN_CS(VCI, MPIR_THREAD_VCI_REQUEST_POOL_MUTEXES[vci].m)
+
 #if defined(MPICH_IS_THREADED)
 #if MPICH_THREAD_GRANULARITY == MPICH_THREAD_GRANULARITY__VCI
 extern MPID_Thread_mutex_t MPIR_THREAD_VCI_HANDLE_MUTEX;
@@ -85,7 +99,7 @@ extern MPID_Thread_mutex_t MPIR_THREAD_VCI_CTX_MUTEX;
 extern MPID_Thread_mutex_t MPIR_THREAD_VCI_PMI_MUTEX;
 extern MPID_Thread_mutex_t MPIR_THREAD_VCI_BSEND_MUTEX;
 extern MPID_Thread_mutex_t MPIR_THREAD_VCI_GPU_MUTEX;
-extern MPID_Thread_mutex_t MPIR_THREAD_VCI_REQUEST_POOL_MUTEXES[];
+extern MPIR_padded_mutex_t MPIR_THREAD_VCI_REQUEST_POOL_MUTEXES[];
 #endif /* MPICH_THREAD_GRANULARITY */
 #endif /* MPICH_IS_THREADED */
 
