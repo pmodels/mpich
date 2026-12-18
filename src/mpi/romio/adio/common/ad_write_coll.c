@@ -20,7 +20,7 @@ static void ADIOI_Exch_and_write(ADIO_File fd, void *buf, MPI_Datatype
                                  min_st_offset, ADIO_Offset fd_size,
                                  ADIO_Offset * fd_start, ADIO_Offset * fd_end,
                                  MPI_Aint * buf_idx, int *error_code);
-static void ADIOI_W_Exchange_data(ADIO_File fd, void *buf, char *write_buf, ADIOI_Flatlist_node * flat_buf, ADIO_Offset * offset_list, ADIO_Offset * len_list, MPI_Count * send_size, MPI_Count * recv_size, ADIO_Offset off, MPI_Count size,   /* 10 */
+static void ADIOI_W_Exchange_data(ADIO_File fd, void *buf, char *write_buf, ADIOI_Stage * stage, ADIOI_Flatlist_node * flat_buf, ADIO_Offset * offset_list, ADIO_Offset * len_list, MPI_Count * send_size, MPI_Count * recv_size, ADIO_Offset off, MPI_Count size,      /* 10 */
                                   MPI_Count * count, MPI_Count * start_pos,
                                   MPI_Count * partial_recv, MPI_Count * sent_to_proc, int nprocs,
                                   int myrank, int buftype_is_contig, MPI_Count contig_access_count,
@@ -269,7 +269,10 @@ static void ADIOI_Exch_and_write(ADIO_File fd, void *buf, MPI_Datatype
     ADIO_Offset size = 0;
     int hole, i, m, ntimes, max_ntimes, buftype_is_contig;
     ADIO_Offset st_loc = -1, end_loc = -1, off, done, req_off;
-    char *write_buf = NULL, *write_buf2 = NULL;
+    char *write_buf = NULL;
+    char *write_bufs[ADIOI_IO_THREAD_MAX_DEPTH + 1];
+    int nwrite_bufs = 1, nwrites = 0;
+    ADIOI_Stage stage;
     MPI_Count *curr_offlen_ptr, *send_size, *count, req_len, *recv_size;
     MPI_Count *partial_recv, *sent_to_proc, *start_pos;
     int flag;
@@ -295,9 +298,12 @@ static void ADIOI_Exch_and_write(ADIO_File fd, void *buf, MPI_Datatype
     coll_bufsize = atoi(value);
     ADIOI_Free(value);
 
-    if (romio_pthreadio == 1) {
-        /* a background thread writes one half of the collective buffer
-         * while the next round is exchanged into the other half */
+    ADIOI_IO_Thread_init(&io_thread);
+    if (romio_pthreadio) {
+        /* background threads write earlier rounds while the next round is
+         * exchanged into a free buffer: the collective buffer is split in two
+         * halves, and with depth > 1 another depth - 1 buffers of that size
+         * are allocated below */
         coll_bufsize = coll_bufsize / 2;
     }
 
@@ -326,9 +332,15 @@ static void ADIOI_Exch_and_write(ADIO_File fd, void *buf, MPI_Datatype
 
     MPI_Allreduce(&ntimes, &max_ntimes, 1, MPI_INT, MPI_MAX, fd->comm);
 
-    write_buf = fd->io_buf;
-    if (romio_pthreadio == 1)
-        write_buf2 = fd->io_buf + coll_bufsize;
+    write_bufs[0] = fd->io_buf;
+    if (romio_pthreadio && ntimes) {
+        nwrite_bufs = io_thread.depth + 1;
+        write_bufs[1] = fd->io_buf + coll_bufsize;
+        for (i = 2; i < nwrite_bufs; i++)
+            write_bufs[i] = (char *) ADIOI_Malloc(coll_bufsize);
+    }
+    write_buf = write_bufs[0];
+    ADIOI_Stage_init(&stage, ntimes ? coll_bufsize : 0);
 
     curr_offlen_ptr = ADIOI_Calloc(nprocs * 10, sizeof(*curr_offlen_ptr));
     /* its use is explained below. calloc initializes to 0. */
@@ -382,8 +394,6 @@ static void ADIOI_Exch_and_write(ADIO_File fd, void *buf, MPI_Datatype
 
     done = 0;
     off = st_loc;
-
-    ADIOI_IO_Thread_init(&io_thread);
 
     for (m = 0; m < ntimes; m++) {
         /* go through all others_req and check which will be satisfied
@@ -462,7 +472,7 @@ static void ADIOI_Exch_and_write(ADIO_File fd, void *buf, MPI_Datatype
             }
         }
 
-        ADIOI_W_Exchange_data(fd, buf, write_buf, flat_buf, offset_list,
+        ADIOI_W_Exchange_data(fd, buf, write_buf, &stage, flat_buf, offset_list,
                               len_list, send_size, recv_size, off, size, count,
                               start_pos, partial_recv,
                               sent_to_proc, nprocs, myrank,
@@ -470,10 +480,8 @@ static void ADIOI_Exch_and_write(ADIO_File fd, void *buf, MPI_Datatype
                               min_st_offset, fd_size, fd_start, fd_end,
                               others_req, send_buf_idx, curr_to_proc,
                               done_to_proc, &hole, m, buftype_extent, buf_idx, error_code);
-        if (*error_code != MPI_SUCCESS) {
-            ADIOI_IO_Thread_wait(&io_thread);
-            return;
-        }
+        if (*error_code != MPI_SUCCESS)
+            goto fn_exit;
 
         flag = 0;
         for (i = 0; i < nprocs; i++)
@@ -481,14 +489,14 @@ static void ADIOI_Exch_and_write(ADIO_File fd, void *buf, MPI_Datatype
                 flag = 1;
 
         if (flag) {
-            if (romio_pthreadio == 1)
-                *error_code = ADIOI_IO_Thread_write(&io_thread, fd, &write_buf, &write_buf2,
-                                                    size, off);
-            else
+            if (romio_pthreadio) {
+                *error_code = ADIOI_IO_Thread_start(&io_thread, fd, write_buf, size, off);
+                write_buf = write_bufs[++nwrites % nwrite_bufs];
+            } else
                 ADIO_WriteContig(fd, write_buf, size, MPI_BYTE, ADIO_EXPLICIT_OFFSET,
                                  off, &status, error_code);
             if (*error_code != MPI_SUCCESS)
-                return;
+                goto fn_exit;
         }
 
         off += size;
@@ -496,13 +504,13 @@ static void ADIOI_Exch_and_write(ADIO_File fd, void *buf, MPI_Datatype
     }
     *error_code = ADIOI_IO_Thread_wait(&io_thread);
     if (*error_code != MPI_SUCCESS)
-        return;
+        goto fn_exit;
 
     for (i = 0; i < nprocs; i++)
         count[i] = recv_size[i] = 0;
     for (m = ntimes; m < max_ntimes; m++) {
         /* nothing to recv, but check for send. */
-        ADIOI_W_Exchange_data(fd, buf, write_buf, flat_buf, offset_list,
+        ADIOI_W_Exchange_data(fd, buf, write_buf, &stage, flat_buf, offset_list,
                               len_list, send_size, recv_size, off, size, count,
                               start_pos, partial_recv,
                               sent_to_proc, nprocs, myrank,
@@ -512,9 +520,15 @@ static void ADIOI_Exch_and_write(ADIO_File fd, void *buf, MPI_Datatype
                               curr_to_proc, done_to_proc, &hole, m,
                               buftype_extent, buf_idx, error_code);
         if (*error_code != MPI_SUCCESS)
-            return;
+            goto fn_exit;
     }
 
+  fn_exit:
+    /* nothing may still be writing from the buffers when they are freed */
+    ADIOI_IO_Thread_wait(&io_thread);
+    for (i = 2; i < nwrite_bufs; i++)
+        ADIOI_Free(write_bufs[i]);
+    ADIOI_Stage_free(&stage);
     ADIOI_Free(curr_offlen_ptr);
 }
 
@@ -523,6 +537,7 @@ static void ADIOI_Exch_and_write(ADIO_File fd, void *buf, MPI_Datatype
  * in the case of error.
  */
 static void ADIOI_W_Exchange_data(ADIO_File fd, void *buf, char *write_buf,
+                                  ADIOI_Stage * stage,
                                   ADIOI_Flatlist_node * flat_buf, ADIO_Offset
                                   * offset_list, ADIO_Offset * len_list, MPI_Count * send_size,
                                   MPI_Count * recv_size, ADIO_Offset off, MPI_Count size,
@@ -539,8 +554,8 @@ static void ADIOI_W_Exchange_data(ADIO_File fd, void *buf, char *write_buf,
                                   MPI_Count * done_to_proc, int *hole, int iter,
                                   MPI_Aint buftype_extent, MPI_Aint * buf_idx, int *error_code)
 {
-    int i, j, nprocs_recv, nprocs_send, err;
-    MPI_Count *tmp_len;
+    int i, j, nprocs_recv, nprocs_send, err, staged, ntypes;
+    MPI_Count *tmp_len, sum_recv;
     char **send_buf = NULL;
     MPI_Request *requests, *send_req;
     MPI_Datatype *recv_types;
@@ -560,16 +575,24 @@ static void ADIOI_W_Exchange_data(ADIO_File fd, void *buf, char *write_buf,
     nprocs_send = 0;
     nprocs_recv = 0;
     sum = 0;
+    sum_recv = 0;
     for (i = 0; i < nprocs; i++) {
         sum += count[i];
+        sum_recv += recv_size[i];
         if (recv_size[i])
             nprocs_recv++;
         if (send_size[i])
             nprocs_send++;
     }
 
+    /* receive into the staging buffer and scatter with threads only if some
+     * sender's data is in more than one piece; otherwise MPI receives it
+     * straight into place */
+    staged = ADIOI_Stage_use(fd, stage, sum, nprocs_recv, sum_recv);
+    ntypes = staged ? 0 : nprocs_recv;
+
     recv_types = (MPI_Datatype *)
-        ADIOI_Malloc((nprocs_recv + 1) * sizeof(MPI_Datatype));
+        ADIOI_Malloc((ntypes + 1) * sizeof(MPI_Datatype));
 /* +1 to avoid a 0-size malloc */
 
     tmp_len = ADIOI_Malloc(nprocs * sizeof(*tmp_len));
@@ -582,13 +605,15 @@ static void ADIOI_W_Exchange_data(ADIO_File fd, void *buf, char *write_buf,
                 tmp_len[i] = others_req[i].lens[k];
                 others_req[i].lens[k] = partial_recv[i];
             }
-            ADIOI_Type_create_hindexed_x(count[i],
-                                         &(others_req[i].lens[start_pos[i]]),
-                                         &(others_req[i].mem_ptrs[start_pos[i]]),
-                                         MPI_BYTE, recv_types + j);
-            /* absolute displacements; use MPI_BOTTOM in recv */
-            MPI_Type_commit(recv_types + j);
-            j++;
+            if (!staged) {
+                ADIOI_Type_create_hindexed_x(count[i],
+                                             &(others_req[i].lens[start_pos[i]]),
+                                             &(others_req[i].mem_ptrs[start_pos[i]]),
+                                             MPI_BYTE, recv_types + j);
+                /* absolute displacements; use MPI_BOTTOM in recv */
+                MPI_Type_commit(recv_types + j);
+                j++;
+            }
         }
     }
 
@@ -667,14 +692,8 @@ static void ADIOI_W_Exchange_data(ADIO_File fd, void *buf, char *write_buf,
         /* +1 to avoid a 0-size malloc */
 
         /* post receives */
-        j = 0;
-        for (i = 0; i < nprocs; i++) {
-            if (recv_size[i]) {
-                MPI_Irecv(MPI_BOTTOM, 1, recv_types[j], i, ADIOI_COLL_TAG(i, iter),
-                          fd->comm, requests + j);
-                j++;
-            }
-        }
+        ADIOI_Stage_irecv(fd, stage, staged, recv_types, recv_size, nprocs, nprocs_recv, iter,
+                          requests);
         send_req = requests + nprocs_recv;
     }
 
@@ -726,7 +745,7 @@ static void ADIOI_W_Exchange_data(ADIO_File fd, void *buf, char *write_buf,
         }
     }
 
-    for (i = 0; i < nprocs_recv; i++)
+    for (i = 0; i < ntypes; i++)
         MPI_Type_free(recv_types + i);
     ADIOI_Free(recv_types);
 
@@ -761,6 +780,9 @@ static void ADIOI_W_Exchange_data(ADIO_File fd, void *buf, char *write_buf,
     else
         MPI_Waitall(nprocs_send + nprocs_recv, requests, statuses);
 #endif
+
+    if (staged)
+        ADIOI_Stage_scatter(stage, others_req, count, start_pos, partial_recv);
 
 #ifdef AGGREGATION_PROFILE
     MPE_Log_event(5033, 0, NULL);

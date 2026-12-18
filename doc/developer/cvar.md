@@ -6,7 +6,7 @@
 - [CH4 Device Layer](#ch4-device-layer) (92)
 - [CH3 Device Layer](#ch3-device-layer) (25)
 - [Process Management](#process-management) (7)
-- [ROMIO (MPI-IO)](#romio-mpi-io) (7)
+- [ROMIO (MPI-IO)](#romio-mpi-io) (8)
 - [Debugging and Development](#debugging-and-development) (15)
 - [Other](#other) (26)
 
@@ -3499,12 +3499,23 @@ Used in functions: `ad_get_env_vars`, which copies it to `romio_tunegather` for 
 
 ### MPIR_CVAR_ROMIO_PTHREADIO
 
-Enables a background write thread in two-phase collective writes: a pthread writes one round while the main thread aggregates the data of the next. Useful for large files that need several rounds (more than `cb_buffer_size` of data per aggregator). The user must ensure there is hardware resource for the thread to run. Also read from the legacy ROMIO environment variable `ROMIO_PTHREADIO`.
+Enables background write threads in two-phase collective writes: pthreads write earlier rounds while the main thread aggregates the data of the next. Useful for large files that need several rounds (more than `cb_buffer_size` of data per aggregator). The user must ensure there is hardware resource for the threads to run. Also read from the legacy ROMIO environment variable `ROMIO_PTHREADIO`.
 
-* false - default, writes are done by the main thread.
-* true - writes are done by a background thread.
+* 0 - default, writes are done by the main thread.
+* 1 - one write in flight: a background thread writes one round while the next is aggregated.
+* N > 1 - up to N writes in flight (at most 16), each from its own collective buffer, so an aggregator needs N + 1 buffers. Supported by the generic and Lustre drivers; the GPFS, one-sided and p2p paths keep one write in flight.
 
-Used in functions: `ad_get_env_vars`, which copies it to `romio_pthreadio` for `ADIOI_Exch_and_write`, `ADIOI_LUSTRE_Exch_and_write`, `ADIOI_OneSidedWriteAggregation`, `ADIOI_OneSidedReadAggregation`, `ADIOI_P2PContigWriteAggregation`, `ADIOI_P2PContigReadAggregation`
+Used in functions: `ad_get_env_vars`, which copies it to `romio_pthreadio` for `ADIOI_IO_Thread_init`, `ADIOI_Exch_and_write`, `ADIOI_LUSTRE_Exch_and_write`, `ADIOI_OneSidedWriteAggregation`, `ADIOI_OneSidedReadAggregation`, `ADIOI_P2PContigWriteAggregation`, `ADIOI_P2PContigReadAggregation`
+
+### MPIR_CVAR_ROMIO_PTHREADIO_SCATTER
+
+With `MPIR_CVAR_ROMIO_PTHREADIO` > 0, sets how the data received by an aggregator in the exchange of two-phase collective writes is placed into the collective buffer. When a sender's data is in several pieces, it is received contiguously into a staging buffer and the pieces are copied into place by this many threads, instead of being unpacked by MPI in the aggregator's main thread. Used by the generic and Lustre drivers. The user must ensure there is hardware resource for the threads to run. Also read from the ROMIO environment variable `ROMIO_PTHREADIO_SCATTER`.
+
+* 0 - disabled, the received data is unpacked by MPI as without this variable.
+* 2 - default, two threads copy the received data.
+* N - N threads copy the received data (at most 16).
+
+Used in functions: `ad_get_env_vars`, which copies it to `romio_pthreadio_scatter` for `ADIOI_Stage_init`, `ADIOI_Stage_scatter`
 
 ## Debugging and Development
 
