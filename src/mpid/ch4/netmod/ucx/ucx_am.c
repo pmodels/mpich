@@ -46,7 +46,7 @@ void MPIDI_UCX_am_isend_callback(void *request, ucs_status_t status)
 
     MPIR_FUNC_ENTER;
 
-    MPIR_gpu_free_host(MPIDI_UCX_AM_SEND_REQUEST(req, pack_buffer));
+    MPL_free(MPIDI_UCX_AM_SEND_REQUEST(req, pack_buffer));
     MPIDI_UCX_AM_SEND_REQUEST(req, pack_buffer) = NULL;
     ret = MPIDIG_global.origin_cbs[handler_id] (req);
     MPIR_Assertp(ret == 0);
@@ -72,6 +72,19 @@ void MPIDI_UCX_am_send_callback(void *request, ucs_status_t status)
 }
 
 #ifdef HAVE_UCP_AM_NBX
+/* complete a pending send started by ucp_am_send_nbx in MPIDI_NM_am_isend */
+static void am_isend_complete(MPIR_Request * req)
+{
+    int handler_id = MPIDI_UCX_AM_SEND_REQUEST(req, handler_id);
+    int ret;
+
+    MPIDI_UCX_AM_REQUEST(req, is_in_send) = false;
+    MPL_free(MPIDI_UCX_AM_SEND_REQUEST(req, pack_buffer));
+    MPIDI_UCX_AM_SEND_REQUEST(req, pack_buffer) = NULL;
+    ret = MPIDIG_global.origin_cbs[handler_id] (req);
+    MPIR_Assertp(ret == 0);
+}
+
 /* Called when recv buffer is posted */
 int MPIDI_UCX_do_am_recv(MPIR_Request * rreq)
 {
@@ -95,9 +108,11 @@ int MPIDI_UCX_do_am_recv(MPIR_Request * rreq)
     MPIDI_UCX_ucp_request_t *ucp_request;
     size_t received_length;
     ucp_request_param_t param = {
-        .op_attr_mask = UCP_OP_ATTR_FIELD_CALLBACK | UCP_OP_ATTR_FIELD_RECV_INFO,
+        .op_attr_mask =
+            UCP_OP_ATTR_FIELD_CALLBACK | UCP_OP_ATTR_FIELD_RECV_INFO | UCP_OP_ATTR_FIELD_USER_DATA,
         .cb.recv_am = &MPIDI_UCX_am_recv_callback_nbx,
         .recv_info.length = &received_length,
+        .user_data = rreq,
     };
     void *data_desc = MPIDI_UCX_AM_RECV_REQUEST(rreq, data_desc);
     /* note: use in_data_sz to match promised data size */
@@ -105,11 +120,7 @@ int MPIDI_UCX_do_am_recv(MPIR_Request * rreq)
                                        data_desc, recv_buf, in_data_sz, &param);
     if (ucp_request == NULL) {
         /* completed immediately */
-        MPIDI_UCX_ucp_request_t tmp_ucp_request;
-        tmp_ucp_request.req = rreq;
-        MPIDI_UCX_am_recv_callback_nbx(&tmp_ucp_request, UCS_OK, received_length, NULL);
-    } else {
-        ucp_request->req = rreq;
+        MPIDI_UCX_am_recv_callback_nbx(NULL, UCS_OK, received_length, rreq);
     }
 
     return MPI_SUCCESS;
@@ -147,6 +158,13 @@ ucs_status_t MPIDI_UCX_am_nbx_handler(void *arg, const void *header, size_t head
             /* ignoring data */
             return UCS_OK;
         } else {
+            if (MPIDI_UCX_AM_REQUEST(rreq, is_in_send)) {
+                /* rreq is also the request of a pending send (e.g. RMA GET
+                 * reusing its request for GET_ACK). The reply means the send
+                 * has been delivered, so complete it now before u.recv
+                 * overwrites u.send. The send callback will skip it. */
+                am_isend_complete(rreq);
+            }
             MPIDI_UCX_AM_RECV_REQUEST(rreq, data_desc) = data;
             MPIDI_UCX_AM_RECV_REQUEST(rreq, data_sz) = length;
             if (MPIDIG_recv_initialized(rreq)) {
@@ -166,8 +184,7 @@ void MPIDI_UCX_am_recv_callback_nbx(void *request, ucs_status_t status, size_t l
                                     void *user_data)
 {
     int ret;
-    MPIDI_UCX_ucp_request_t *ucp_request = (MPIDI_UCX_ucp_request_t *) request;
-    MPIR_Request *rreq = ucp_request->req;
+    MPIR_Request *rreq = user_data;
 
     /* FIXME: proper error handling */
     MPIR_Assert(status == UCS_OK);
@@ -181,24 +198,20 @@ void MPIDI_UCX_am_recv_callback_nbx(void *request, ucs_status_t status, size_t l
     }
     ret = MPIDIG_REQUEST(rreq, req->target_cmpl_cb) (rreq);
     MPIR_Assertp(ret == 0);
-    ucp_request->req = NULL;
-    ucp_request_release(ucp_request);
+    if (request) {
+        ucp_request_release(request);
+    }
 }
 
 void MPIDI_UCX_am_isend_callback_nbx(void *request, ucs_status_t status, void *user_data)
 {
-    /* note: only difference from MPIDI_UCX_am_isend_callback is we need
-     * MPL_free in stead of MPIR_gpu_free_host
-     */
-    MPIDI_UCX_ucp_request_t *ucp_request = (MPIDI_UCX_ucp_request_t *) request;
-    MPIR_Request *req = ucp_request->req;
-    int handler_id = MPIDI_UCX_AM_SEND_REQUEST(req, handler_id);
-    int ret;
+    MPIR_Request *req = user_data;
 
-    MPL_free(MPIDI_UCX_AM_SEND_REQUEST(req, pack_buffer));
-    MPIDI_UCX_AM_SEND_REQUEST(req, pack_buffer) = NULL;
-    ret = MPIDIG_global.origin_cbs[handler_id] (req);
-    MPIR_Assertp(ret == 0);
-    ucp_request->req = NULL;
+    /* skip if the send was already completed when its reply arrived */
+    if (MPIDI_UCX_AM_REQUEST(req, is_in_send)) {
+        am_isend_complete(req);
+    }
+    /* release the reference added in MPIDI_NM_am_isend */
+    MPIDI_CH4_REQUEST_FREE(req);
 }
 #endif

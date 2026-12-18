@@ -143,42 +143,33 @@ int MPL_hex_decode(const char *src, void *dest, int dest_size, int *decoded_size
 {
     unsigned char *destp = dest;
 
+    *decoded_size = 0;
     int n = 0;
     while (true) {
         if (src[0] == '[') {
             /* [cnt] for consecutive 0's */
             src++;
-            int cnt = atoi(src);
-            n += cnt;
-            if (n > dest_size) {
+            if (!isdigit((unsigned char) *src)) {
                 return MPL_ERR_FAIL;
             }
-            if (dest_size >= cnt) {
-                for (int i = 0; i < cnt; i++) {
-                    destp[i] = 0;
-                }
+            char *end;
+            long cnt = strtol(src, &end, 10);
+            if (*end != ']' || cnt > dest_size - n) {
+                return MPL_ERR_FAIL;
             }
+            memset(destp, 0, cnt);
             destp += cnt;
-
-            while (isdigit(*src)) {
-                src++;
-            }
-            if (*src == ']') {
-                src++;
-            } else {
-                /* error */
-                return 0;
-            }
+            n += cnt;
+            src = end + 1;
         } else if (isxdigit(src[0]) && isxdigit(src[1])) {
             /* 2 hex digits for a single byte */
+            if (n >= dest_size) {
+                return MPL_ERR_FAIL;
+            }
             *destp = (char) (hex(src[0]) << 4) + hex(src[1]);
             src += 2;
             destp++;
-
             n++;
-            if (n > dest_size) {
-                return MPL_ERR_FAIL;
-            }
         } else {
             break;
         }

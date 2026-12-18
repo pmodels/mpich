@@ -359,9 +359,10 @@ void MPIDIU_upidhash_free(void)
 }
 #endif
 
-/* A common util for exchange business card over PMI. */
+/* A common util for exchange business card over PMI. Each name in roots_names has a slot of
+ * roots_namelen bytes, which may be longer than addrnamelen. */
 int MPIDIU_bc_exchange_node_roots(MPIR_Comm * comm, const char *addrname, int addrnamelen,
-                                  void *roots_names)
+                                  void *roots_names, int roots_namelen)
 {
     int mpi_errno = MPI_SUCCESS;
     MPIR_CHKLMEM_DECL();
@@ -374,7 +375,7 @@ int MPIDIU_bc_exchange_node_roots(MPIR_Comm * comm, const char *addrname, int ad
     if (MPIR_CVAR_PMI_DISABLE_GROUP) {
         /* use MPIR_pmi_allgather, all processes need participate in a PMI barrier */
         MPIR_Assert(comm->local_size == MPIR_Process.size);
-        mpi_errno = MPIR_pmi_allgather(addrname, addrnamelen, roots_names, addrnamelen,
+        mpi_errno = MPIR_pmi_allgather(addrname, addrnamelen, roots_names, roots_namelen,
                                        MPIR_PMI_DOMAIN_NODE_ROOTS);
         MPIR_ERR_CHECK(mpi_errno);
     } else {
@@ -389,7 +390,7 @@ int MPIDIU_bc_exchange_node_roots(MPIR_Comm * comm, const char *addrname, int ad
                 procs[i] = MPIDIU_get_grank(i, node_roots_comm);
             }
             mpi_errno = MPIR_pmi_allgather_group("BC", addrname, addrnamelen,
-                                                 roots_names, addrnamelen, procs, external_size,
+                                                 roots_names, roots_namelen, procs, external_size,
                                                  comm->stringtag);
             MPIR_ERR_CHECK(mpi_errno);
         }

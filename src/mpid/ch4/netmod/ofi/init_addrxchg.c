@@ -39,7 +39,8 @@ int MPIDI_OFI_comm_addr_exchange(MPIR_Comm * comm)
         MPIR_CHKLMEM_MALLOC(roots_names, external_size * addrnamelen);
     }
 
-    mpi_errno = MPIDIU_bc_exchange_node_roots(comm, addrname, addrnamelen, roots_names);
+    mpi_errno = MPIDIU_bc_exchange_node_roots(comm, addrname, addrnamelen, roots_names,
+                                              addrnamelen);
     MPIR_ERR_CHECK(mpi_errno);
 
     /* Node roots insert av and activate node_roots_comm */

@@ -293,7 +293,7 @@ int MPIDI_POSIX_mpi_release_gather_comm_init(MPIR_Comm * comm_ptr,
 
             /* Check if it is allowed to create more shm on this node */
             if ((tmp_shm_counter + memory_to_be_allocated) >
-                (MPIR_CVAR_COLL_SHM_LIMIT_PER_NODE * 1024)) {
+                ((MPI_Aint) MPIR_CVAR_COLL_SHM_LIMIT_PER_NODE * 1024)) {
                 /* cannot create more shm, fallback to MPIR level algorithms, and broadcast the decision to other ranks */
                 if (MPIR_CVAR_COLLECTIVE_FALLBACK == MPIR_CVAR_COLLECTIVE_FALLBACK_print) {
                     fprintf(stderr,
