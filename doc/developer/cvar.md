@@ -3080,6 +3080,16 @@ Sets the maximum host-to-device receive-copy size for using the GPU fast-copy pa
 
 Used in functions: `do_localcopy_gpu`
 
+### MPIR_CVAR_GPU_FAST_COPY_MMAP_MAX_SIZE
+
+Sets the largest GPU allocation, as the whole buffer range in bytes, that the GPU handle cache (`MPIDU_gpu_cache`) maps to host for the CPU fast copy of small transfers. It is checked when a caller asks for the cached host mmap of a device buffer: the GPU IPC shmmod and the POSIX RMA put/get for small copies, the CH4 OFI netmod for small staging copies, and circ_graph for small chunk copies. A larger allocation is not mapped; the caller keeps the device pointer and its copy goes through the GPU copy engine. When active, this CVAR keeps small copies to or from very large allocations (e.g. multi-GB RMA windows) off the CPU fast-copy path.
+
+* 33554432 - default, map allocations of up to 32 MB.
+* nonnegative integer - map allocations of up to this many bytes.
+* negative integer - no limit.
+
+Used in functions: `local_mmap` (`MPIDU_gpu_cache_local_mmap`, `MPIDU_gpu_cache_local_mmap_acquire`)
+
 ### MPIR_CVAR_GPU_HOST_ENGINE_COPY_MIN_SIZE
 
 Sets the minimum size for copying between buffers that are not device memory with a GPU copy engine instead of a CPU memcpy. It is used by GPU localcopy, in ZE builds only, for contiguous copies where neither buffer is device memory and at least one is registered host memory (e.g. allocated with `zeMemAllocHost` or SYCL `malloc_host`) or managed memory (e.g. allocated with `zeMemAllocShared`). Such copies include the CH4 OFI pipeline staging copies of these buffers. The copy runs on the device of the managed buffer, or on the first local device if neither buffer is managed, with the engine type the caller requests. One CPU core copies at about 6 GB/s, so a copy engine (18-24 GB/s on Aurora) is faster for large copies. After a copy engine has accessed managed memory, CPU reads of it were measured about 27% slower until the CPU writes it again.

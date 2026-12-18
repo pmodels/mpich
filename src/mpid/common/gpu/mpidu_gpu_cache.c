@@ -21,6 +21,18 @@ cvars:
         MPIR_CVAR_GPU_HANDLE_CACHE_SIZE is 0, the handles are not cached, except where
         the ZE drmfd shareable handle requires it.
 
+    - name        : MPIR_CVAR_GPU_FAST_COPY_MMAP_MAX_SIZE
+      category    : GPU
+      type        : int
+      default     : 33554432
+      class       : none
+      verbosity   : MPI_T_VERBOSITY_USER_BASIC
+      scope       : MPI_T_SCOPE_ALL_EQ
+      description : >-
+        The largest GPU allocation (whole buffer range, in bytes) that is mapped to host for
+        the CPU fast copy of small transfers. Copies involving a larger allocation are not
+        mapped and go through the GPU copy engine instead. A negative value means no limit.
+
 === END_MPI_T_CVAR_INFO_BLOCK ===
 */
 
@@ -198,6 +210,11 @@ static int local_mmap(void *dev_ptr, MPL_pointer_attr_t * attr, void **host_ptr_
     uintptr_t len;
     int mpl_err = MPL_gpu_get_buffer_bounds(dev_ptr, &pbase, &len);
     MPIR_ERR_CHKANDJUMP(mpl_err != MPL_SUCCESS, mpi_errno, MPI_ERR_OTHER, "**gpu_get_buffer_info");
+    if (MPIR_CVAR_GPU_FAST_COPY_MMAP_MAX_SIZE >= 0 &&
+        len > (uintptr_t) MPIR_CVAR_GPU_FAST_COPY_MMAP_MAX_SIZE) {
+        /* too large to map; the caller's copy goes through the GPU engine */
+        goto fn_exit;
+    }
 
     uint64_t tag = (uint64_t) MPL_gpu_get_buffer_id(pbase);
     struct MPIDU_gpu_cache_entry *entry;
