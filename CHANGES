@@ -34,6 +34,10 @@
 
 # Added --enable-fortran-call-pmpi configure option to control Fortran PMPI binding.
 
+# MPI_Type_size, MPI_Type_size_c and MPI_Type_size_x return MPI_UNDEFINED for an
+  optional predefined datatype that is not supported, e.g. MPI_REAL without
+  Fortran, as the MPI-5.0 ABI chapter specifies.
+
 ## Collectives
 
 # Redesigned collective algorithm selection (CSEL):
@@ -86,12 +90,21 @@
 
 # MPIR_CVAR_CH4_GLOBAL_PROGRESS accepts the values normal, low, and high.
 
+# The default IPC thresholds are 8K for XPMEM (MPIR_CVAR_CH4_IPC_XPMEM_P2P_THRESHOLD)
+  and 16K for CMA (MPIR_CVAR_CH4_IPC_CMA_P2P_THRESHOLD), so XPMEM is used from
+  the eager limit up when it is available.
+
+# The embedded UCX is updated to v1.23.0.
+
 ## Build, documentation, and removals
 
 # Added --disable-bash option. Compiler wrapper scripts (mpicc, mpicxx, mpifort)
   are now generated from .def templates.
 
 # Allow external libmpl via --with-mpl-prefix.
+
+# Release tarballs are built by a GitHub workflow and carry signed build
+  provenance, which can be checked with gh attestation verify.
 
 # Converted man pages from doctext to asciidoc format. Man pages include
   semantic descriptions, and man and html pages are added for the Fortran
@@ -108,6 +121,9 @@
 
 # CH3: added MPIR_CVAR_SOCKET_BUFFER_SIZE. MPIR_CVAR_INTERFACE_HOSTNAME is the
   primary name of the network interface CVAR.
+
+# CH4/OFI: the sockets and tcp providers bind to MPIR_CVAR_INTERFACE_HOSTNAME
+  when it is set, as ch3 does.
 
 # Software conversion of long double for the external32 data representation.
 
