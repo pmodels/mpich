@@ -840,8 +840,11 @@ void MTest_init_visibility_gpu()
             int local_rank_id = -1;
             const char *local_rank_id_str = 0;
 
-            /* Get the MPI local rank ID */
+            /* Get the MPI local rank ID, set by Hydra or PALS */
             local_rank_id_str = getenv("MPI_LOCALRANKID");
+            if (!local_rank_id_str || !*local_rank_id_str) {
+                local_rank_id_str = getenv("PALS_LOCAL_RANKID");
+            }
             if (local_rank_id_str && *local_rank_id_str) {
                 local_rank_id = atoi(local_rank_id_str);
             }
