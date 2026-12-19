@@ -1,4 +1,84 @@
 ===============================================================================
+                               Changes in 5.0.3
+===============================================================================
+
+# Fix wrong data with Fortran 2008 array sections that have gaps, and with
+  sections of more than INT_MAX elements
+
+# Fix MPI_Isendrecv and MPI_Isendrecv_replace not returning the receive status
+
+# Fix MPI_Isendrecv_replace with noncontiguous datatypes
+
+# Fix MPI_Get_elements with pairtypes and mixed types inside derived datatypes,
+  including a division by zero
+
+# Fix receiving MPI_PACKED messages that split a basic element between segments
+
+# Fix RMA hang or access to the wrong window after freeing the communicator used
+  to create a live window
+
+# Fix RMA timeouts with multiple VCIs. A window now uses the VCI of the
+  communicator it is created from; to use different VCIs for different windows,
+  create them from different communicators
+
+# Fix deadlock in MPI_Comm_idup with multiple VCIs. Communicators created by
+  MPI_Comm_idup no longer use multiple VCIs
+
+# Fix MPI_Win_flush_local returning before earlier operations complete with UCX
+
+# Fix double free and crashes in active message RMA with UCX
+
+# Fix reading past the end of the UCX worker address in MPI_Init
+
+# Fix OFI rendezvous transfers being counted as completed RMA operations, which
+  could let a fence or flush return early
+
+# Fix hang in MPI_Iprobe when multiple threads probe the same large message
+  with OFI
+
+# Fix MPI_Init failure with low XPMEM thresholds
+
+# Fix MPI_Init crash from shared memory size overflow with many processes per
+  node and multiple VCIs
+
+# Fix integer overflows in address exchange, release_gather, and the collective
+  buffer alias check
+
+# Fix double free in nonblocking collectives with async progress and
+  user-defined operations
+
+# Fix hang in GPU copies with Level Zero
+
+# Fix ch3:sock ignoring MPIR_CVAR_INTERFACE_HOSTNAME
+
+# Fix MPI_Comm_connect and MPI_Comm_accept between singleton processes
+
+# Fix spawned processes joining the wrong process group in Hydra
+
+# Fix Hydra process binding where setting the memory policy is not permitted,
+  e.g. in containers. Memory binding is now set only when requested
+
+# Fix handling of malformed, long, and multi-line PMI messages in Hydra and PMI
+
+# Fix double free of the hwloc topology in MPI_Finalize with PMIx
+
+# Fix out-of-bounds reads when parsing malformed port names
+
+# Fix hang in ROMIO collective writes on Lustre when a write fails on some ranks
+
+# Fix ROMIO strided reads at large offsets with data sieving disabled
+
+# Fix ROMIO status count for noncontiguous reads past the end of file
+
+# Fix error path cleanup in the ROMIO DAOS driver
+
+# Reduce PMIx startup time at scale by avoiding unnecessary server queries
+
+# Improve performance of single-threaded progress and of completed requests
+
+# Show GPU support in the feature list of mpichversion
+
+===============================================================================
                                Changes in 5.0.2
 ===============================================================================
 

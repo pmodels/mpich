@@ -17,7 +17,7 @@
 # The release workflow requires a release tag to be this prefix followed by the
 # version below. Keep the format of this line.
 # Release tag prefix: v
-m4_define([MPICH_VERSION_m4],[5.0.2])dnl
+m4_define([MPICH_VERSION_m4],[5.0.3])dnl
 m4_define([MPICH_RELEASE_DATE_m4],[unreleased development copy])dnl
 
 # For libtool ABI versioning rules see:
@@ -40,7 +40,7 @@ m4_define([MPICH_RELEASE_DATE_m4],[unreleased development copy])dnl
 
 # Always use [0:0:0] here. For a stable release, maint/release.pl replaces it in
 # the tarballs with the release so version below. Keep the format of this line.
-# Release so version: 18:2:6
+# Release so version: 18:3:6
 m4_define([libmpi_so_version_m4],[0:0:0])dnl
 
 # libmpi_abi.so version
