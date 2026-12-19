@@ -2657,7 +2657,12 @@ def dump_validation(func, t):
     elif RE.match(r'mpit_(enum|cvar|pvar)_handle', kind, re.I):
         T = RE.m.group(1).upper()
         G.err_codes['MPI_T_ERR_INVALID_HANDLE'] = 1
-        G.out.append("MPIT_ERRTEST_%s_HANDLE(%s);" % (T, name))
+        if RE.match(r'mpi_t_pvar_(start|stop|reset)$', func_name, re.IGNORECASE):
+            dump_if_open("%s != MPI_T_PVAR_ALL_HANDLES" % name)
+            G.out.append("MPIT_ERRTEST_%s_HANDLE(%s);" % (T, name))
+            dump_if_close()
+        else:
+            G.out.append("MPIT_ERRTEST_%s_HANDLE(%s);" % (T, name))
     elif kind == "mpit_enum_item":
         # note: name is "enum_, index_"
         G.err_codes['MPI_T_ERR_INVALID_ITEM'] = 1
@@ -2921,7 +2926,7 @@ def dump_validate_userbuffer_coll(func, kind, buf, ct, dt, disp):
             if t2 == "v":
                 cond = "sendtype == recvtype && %scount != 0 && %scounts[comm_rank] !=0" % (a, b)
 
-            buf2 = "(char *) %sbuf + comm_rank * %scount * %stype_size" % (b, b, b)
+            buf2 = "(char *) %sbuf + (MPI_Aint) comm_rank * %scount * %stype_size" % (b, b, b)
             if t2 == "v":
                 buf2 = "(char *) %sbuf + displs[comm_rank] * %stype_size" % (b, b)
 
@@ -2940,7 +2945,13 @@ def dump_validate_userbuffer_coll(func, kind, buf, ct, dt, disp):
         G.out.append("}")
 
 def dump_validate_datatype(func, dt):
-    G.out.append("MPIR_ERRTEST_DATATYPE(%s, \"datatype\", mpi_errno);" % dt)
+    if RE.match(r'mpi_type_size', func['name'], re.IGNORECASE):
+        # not an error, returns MPI_UNDEFINED (see early_return in datatype_api.txt)
+        dump_if_open("!MPIR_DATATYPE_IS_UNSUPPORTED(%s)" % dt)
+        G.out.append("MPIR_ERRTEST_DATATYPE(%s, \"datatype\", mpi_errno);" % dt)
+        dump_if_close()
+    else:
+        G.out.append("MPIR_ERRTEST_DATATYPE(%s, \"datatype\", mpi_errno);" % dt)
     G.out.append("if (!HANDLE_IS_BUILTIN(%s)) {" % dt)
     G.out.append("    MPIR_Datatype *datatype_ptr ATTRIBUTE((unused)) = NULL;")
     G.out.append("    MPIR_Datatype_get_ptr(%s, datatype_ptr);" % dt)

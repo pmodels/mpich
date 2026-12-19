@@ -67,8 +67,8 @@ int main(int argc, char **argv)
     }
 
     float *x, *y, *d_x, *d_y;
-    x = (float*)malloc(N*sizeof(float));
-    y = (float*)malloc(N*sizeof(float));
+    cudaMallocHost(&x, N*sizeof(float));
+    cudaMallocHost(&y, N*sizeof(float));
 
     cudaMalloc(&d_x, N*sizeof(float));
     cudaMalloc(&d_y, N*sizeof(float));
@@ -128,6 +128,12 @@ int main(int argc, char **argv)
         /* req won't reset to MPI_REQUEST_NULL, but user shouldn't use it afterward */
         mpi_errno = MPIX_Wait_enqueue(&req, MPI_STATUS_IGNORE);
         assert(mpi_errno == MPI_SUCCESS);
+
+        if (need_progress_thread) {
+            /* the progress thread issues and completes the enqueued operations; let them
+             * complete before it is stopped */
+            cudaStreamSynchronize(stream);
+        }
     } else if (rank == 1) {
         /* reset d_x, d_y */
         for (int i = 0; i < N; i++) {
@@ -160,8 +166,8 @@ int main(int argc, char **argv)
 
     cudaFree(d_x);
     cudaFree(d_y);
-    free(x);
-    free(y);
+    cudaFreeHost(x);
+    cudaFreeHost(y);
 
     cudaStreamDestroy(stream);
     MPI_Finalize();

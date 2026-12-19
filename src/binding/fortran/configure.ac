@@ -68,6 +68,12 @@ if test "$FROM_MPICH" != "yes" ; then
     esac
 fi
 
+# On the MPI ABI, name the library libmpifort_abi and the wrapper mpifort_abi,
+# so that the binding can be installed next to one on the MPICH ABI.
+AC_ARG_ENABLE(mpifort-abi,
+        AS_HELP_STRING([--enable-mpifort-abi], [On the MPI ABI, build libmpifort_abi and mpifort_abi
+                        instead of libmpifort and mpifort]),,
+        enable_mpifort_abi=no)
 
 # $mpi_h is needed for python scripts gen_binding_{f77,f90,f08}.py
 mpi_h=
@@ -80,10 +86,16 @@ if test -z "$MPIFCLIBNAME" ; then
 fi
 export MPIFCLIBNAME
 AC_SUBST(MPIFCLIBNAME)
+AC_ARG_VAR([MPIFCABILIBNAME],[can be used to override the name of the MPI fortran library on the MPI ABI with --enable-mpifort-abi (default: "mpifort_abi")])
+if test -z "$MPIFCABILIBNAME" ; then
+    MPIFCABILIBNAME="mpifort_abi" ;
+fi
 
 # Find a C compiler.
 # We also need to do this before the F77 and FC test to ensure that we
 # find the C preprocessor reliably.
+# suppress default "-g -O2" from AC_PROG_CC; --enable-fast sets the optimization
+: ${CFLAGS=""}
 AC_PROG_CC
 AM_PROG_CC_C_O
 
@@ -190,6 +202,16 @@ fi
 AC_SUBST([mpi_libs])
 # for mpifort wrapper script
 AC_SUBST([mpi_dependency_libs])
+
+# libmpifort_abi has the version of libmpi_abi, i.e. libmpifort_abi.so.1
+use_mpifort_abi=no
+if test "$enable_mpifort_abi" = "yes" -a "$WITH_MPI" = "abi" ; then
+    use_mpifort_abi=yes
+    MPIFCLIBNAME=$MPIFCABILIBNAME
+    if test "$enable_versioning" = "yes" ; then
+        ABIVERSIONFLAGS="-version-info libmpi_abi_so_version_m4"
+    fi
+fi
 
 # for mpifort -static-mpi: the static archives of mpi_dependency_libs. When
 # built with MPICH, they are installed in the same libdir as mpifort.
@@ -337,16 +359,92 @@ if test "$enable_g" = "yes"; then
 fi
 
 if test "$enable_g" = "dbg" ; then
+    PAC_APPEND_FLAG([-g],[CFLAGS])
     PAC_APPEND_FLAG([-g],[FCFLAGS])
     PAC_APPEND_FLAG([-g],[WRAPPER_FCFLAGS])
 elif test "$enable_g" = "asan" ; then
+    PAC_APPEND_FLAG([-O1 -g -fsanitize=address -fno-omit-frame-pointer],[CFLAGS])
     PAC_APPEND_FLAG([-O1 -g -fsanitize=address -fno-omit-frame-pointer],[FCFLAGS])
     PAC_APPEND_FLAG([-O1 -g -fsanitize=address -fno-omit-frame-pointer],[WRAPPER_FCFLAGS])
     PAC_APPEND_FLAG([-fsanitize=address],[LDFLAGS])
 elif test "$enable_g" = "ubsan" ; then
+    PAC_APPEND_FLAG([-O1 -g -fsanitize=undefined -fno-omit-frame-pointer],[CFLAGS])
     PAC_APPEND_FLAG([-O1 -g -fsanitize=undefined -fno-omit-frame-pointer],[FCFLAGS])
     PAC_APPEND_FLAG([-O1 -g -fsanitize=undefined -fno-omit-frame-pointer],[WRAPPER_FCFLAGS])
     PAC_APPEND_FLAG([-fsanitize=undefined],[LDFLAGS])
+fi
+
+dnl --enable-fast will affect the flags. The top-level configure parses it too,
+dnl but resets the flags to the user's before configuring the Fortran binding.
+AC_ARG_ENABLE(fast,
+[  --enable-fast=option - Control the optimization of the Fortran binding.
+                         option is a list of comma separated names including
+        O<n>    - Add compiler flag -O<n> (default is -O2)
+        ndebug  - Add -DNDEBUG to CFLAGS
+        all|yes - same as "O2,ndebug"
+        none|no - same as "O0"
+        Other options of the top-level configure are ignored.
+],,enable_fast=O2)
+
+AC_ARG_ENABLE(check-compiler-flags,
+    AS_HELP_STRING([--enable-check-compiler-flags], [check that the compiler accepts
+                   the --enable-fast flags. Default is on.]),,
+    enable_check_compiler_flags=yes)
+
+save_IFS="$IFS"
+IFS=","
+for option in $enable_fast ; do
+    case "$option" in
+        O*)
+        enable_fast_opts=$option
+        ;;
+        ndebug)
+        enable_fast_ndebug=yes
+        ;;
+        all|yes)
+        enable_fast_ndebug=yes
+        enable_fast_opts=O2
+        ;;
+        none|no)
+        enable_fast_ndebug=no
+        enable_fast_opts=O0
+        ;;
+    esac
+done
+IFS="$save_IFS"
+
+if test -n "$enable_fast_opts" ; then
+    MPI_DEFAULT_COPTS="-$enable_fast_opts"
+    MPI_DEFAULT_FCOPTS="-$enable_fast_opts"
+fi
+
+if test "$enable_fast_ndebug" = "yes" ; then
+    CFLAGS="$CFLAGS -DNDEBUG"
+fi
+
+# Check if $MPI_DEFAULT_COPTS is valid with $CC
+if test -n "$MPI_DEFAULT_COPTS" ; then
+    if test "$enable_check_compiler_flags" = "yes" ; then
+        PAC_C_CHECK_COMPILER_OPTION( [$MPI_DEFAULT_COPTS], [
+        CFLAGS="$CFLAGS $MPI_DEFAULT_COPTS"
+                                   ] )
+    else
+        CFLAGS="$CFLAGS $MPI_DEFAULT_COPTS"
+    fi
+fi
+
+# Check if $MPI_DEFAULT_FCOPTS is valid with $FC. F77 is the same compiler,
+# so apply it to both FCFLAGS and FFLAGS.
+if test -n "$MPI_DEFAULT_FCOPTS" ; then
+    if test "$enable_check_compiler_flags" = "yes" ; then
+        PAC_FC_CHECK_COMPILER_OPTION( [$MPI_DEFAULT_FCOPTS], [
+        FCFLAGS="$FCFLAGS $MPI_DEFAULT_FCOPTS"
+        FFLAGS="$FFLAGS $MPI_DEFAULT_FCOPTS"
+                                    ] )
+    else
+        FCFLAGS="$FCFLAGS $MPI_DEFAULT_FCOPTS"
+        FFLAGS="$FFLAGS $MPI_DEFAULT_FCOPTS"
+    fi
 fi
 
 AC_ARG_ENABLE([two-level-namespace],
@@ -522,19 +620,6 @@ AC_ARG_ENABLE(multi-aliases,
 PAC_FC_EXT
 FCEXT=$ac_fc_srcext
 AC_SUBST(FCEXT)
-
-if test "$enable_f77" = yes ; then
-    # Check if $MPI_DEFAULT_FOPTS is valid with $F77
-    if test -n "$MPI_DEFAULT_FOPTS" ; then
-        if test "$enable_check_compiler_flags" = "yes" ; then
-            PAC_F77_CHECK_COMPILER_OPTION( [$MPI_DEFAULT_FOPTS], [
-            FFLAGS="$FFLAGS $MPI_DEFAULT_FOPTS"
-                                         ] )
-        else
-            FFLAGS="$FFLAGS $MPI_DEFAULT_FOPTS"
-        fi
-    fi
-fi
 
 #
 # We need to know the name mangling for Fortran before testing for FC
@@ -1050,17 +1135,6 @@ AC_SUBST(FCINC)
 FCINCFLAG=-I
 AC_SUBST(FCINCFLAG)
 
-# Check if $MPI_DEFAULT_FCOPTS is valid with $F90
-if test -n "$MPI_DEFAULT_FCOPTS" ; then
-    if test "$enable_check_compiler_flags" = "yes" ; then
-        PAC_FC_CHECK_COMPILER_OPTION( [$MPI_DEFAULT_FCOPTS], [
-        FCFLAGS="$FCFLAGS $MPI_DEFAULT_FCOPTS"
-                                    ] )
-    else
-        FCFLAGS="$FCFLAGS $MPI_DEFAULT_FCOPTS"
-    fi
-fi
-
 # Most systems allow the Fortran compiler to process .F and .F90 files
 # using the C preprocessor.  However, some systems either do not
 # allow this or have serious bugs (OSF Fortran compilers have a bug
@@ -1167,7 +1241,11 @@ fi
 AC_SUBST(MPIFORT_NAME)
 AC_SUBST(MPIF90_NAME)
 AC_SUBST(MPIF77_NAME)
-PAC_GET_EXENAME("mpifort", MPIFORT_NAME)
+if test "$use_mpifort_abi" = "yes" ; then
+    PAC_GET_EXENAME("mpifort_abi", MPIFORT_NAME)
+else
+    PAC_GET_EXENAME("mpifort", MPIFORT_NAME)
+fi
 PAC_GET_EXENAME("mpif90", MPIF90_NAME)
 PAC_GET_EXENAME("mpif77", MPIF77_NAME)
 
@@ -1280,8 +1358,9 @@ fi
 AC_SUBST(PC_REQUIRES_MPI)
 
 # ---------------------------------------------
-AM_CONDITIONAL([INSTALL_MPIF90],[true])
-AM_CONDITIONAL([INSTALL_MPIF77],[true])
+# mpif90 and mpif77 would link to mpifort_abi under the MPICH ABI names
+AM_CONDITIONAL([INSTALL_MPIF90],[test "$use_mpifort_abi" != "yes"])
+AM_CONDITIONAL([INSTALL_MPIF77],[test "$use_mpifort_abi" != "yes"])
 
 PAC_CHECK_BASH
 AM_CONDITIONAL([BUILD_BASH_SCRIPTS], [test "x$pac_cv_bash_works" = xyes])

@@ -382,7 +382,7 @@ int MPID_Init(int requested, int *provided)
     if (MPIDI_CH4_MT_MODEL == MPIDI_CH4_MT_LOCKLESS) {
         for (int i = 0; i < MPIR_REQUEST_NUM_POOLS; i++) {
             int err;
-            MPID_Thread_mutex_create(&(MPIR_THREAD_VCI_HANDLE_POOL_MUTEXES[i]), &err);
+            MPID_Thread_mutex_create(&MPIR_THREAD_VCI_HANDLE_POOL_MUTEXES[i].m, &err);
             MPIR_Assert(err == 0);
         }
     }

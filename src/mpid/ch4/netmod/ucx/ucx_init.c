@@ -132,9 +132,11 @@ int MPIDI_UCX_comm_addr_exchange(MPIR_Comm * comm)
 
     MPIR_Assert(comm->attr & MPIR_COMM_ATTR__HIERARCHY);
 
+    /* Addresses differ in length; each gets a slot of the maximum size */
     char *addrname = (void *) MPIDI_UCX_global.ctx[0].if_address;
-    int addrnamelen = MPID_MAX_BC_SIZE; /* 4096 */
-    MPIR_Assert(MPIDI_UCX_global.ctx[0].addrname_len <= addrnamelen);
+    int addrnamelen = MPIDI_UCX_global.ctx[0].addrname_len;
+    int slotlen = MPID_MAX_BC_SIZE;     /* 4096 */
+    MPIR_Assert(addrnamelen <= slotlen);
 
     int local_rank = comm->local_rank;
     int external_size = comm->num_external;
@@ -147,17 +149,17 @@ int MPIDI_UCX_comm_addr_exchange(MPIR_Comm * comm)
     /* PMI allgather over node roots and av_insert to activate node_roots_comm */
     char *roots_names = NULL;
     if (local_rank == 0) {
-        MPIR_CHKLMEM_MALLOC(roots_names, external_size * addrnamelen);
+        MPIR_CHKLMEM_MALLOC(roots_names, external_size * slotlen);
     }
 
-    mpi_errno = MPIDIU_bc_exchange_node_roots(comm, addrname, addrnamelen, roots_names);
+    mpi_errno = MPIDIU_bc_exchange_node_roots(comm, addrname, addrnamelen, roots_names, slotlen);
     MPIR_ERR_CHECK(mpi_errno);
 
     if (local_rank == 0) {
         /* insert av and activate node_roots_comm */
         MPIR_Comm *node_roots_comm = MPIR_Comm_get_node_roots_comm(comm);
         for (int i = 0; i < external_size; i++) {
-            char *p = (char *) roots_names + i * addrnamelen;
+            char *p = (char *) roots_names + i * slotlen;
             MPIDI_av_entry_t *av = MPIDIU_comm_rank_to_av(node_roots_comm, i);
             MPIR_Lpid lpid = MPIR_comm_rank_to_lpid(node_roots_comm, i);
             UCX_AV_INSERT(av, lpid, p);
@@ -176,7 +178,7 @@ int MPIDI_UCX_comm_addr_exchange(MPIR_Comm * comm)
         int rank;
         char name[];
     };
-    int rankname_len = sizeof(int) + addrnamelen;
+    MPI_Aint rankname_len = sizeof(int) + slotlen;
 
     struct rankname *my_rankname, *all_ranknames;
     MPIR_CHKLMEM_MALLOC(my_rankname, rankname_len);
@@ -184,6 +186,7 @@ int MPIDI_UCX_comm_addr_exchange(MPIR_Comm * comm)
 
     my_rankname->rank = comm->rank;
     memcpy(my_rankname->name, addrname, addrnamelen);
+    memset(my_rankname->name + addrnamelen, 0, slotlen - addrnamelen);
 
     /* Use an smp algorithm explicitly that only require a working node_comm and node_roots_comm. */
     mpi_errno = MPIR_Allgather_intra_smp_no_order(my_rankname, rankname_len, MPIR_BYTE_INTERNAL,
@@ -301,6 +304,48 @@ int MPIDI_UCX_init_local(int *tag_bits)
     goto fn_exit;
 }
 
+static void drain_recv_cb(void *request, ucs_status_t status,
+                          const ucp_tag_recv_info_t * info, void *user_data)
+{
+    bool *done = user_data;
+    *done = true;
+}
+
+/* Receive and discard the dynamic-process messages that no accept matched, e.g. the connect
+ * messages of a client that timed out. Otherwise UCX warns about them when the worker is
+ * destroyed. All of them carry MPIDI_UCX_DYNPROC in the protocol bits, on vci 0. */
+static void drain_dynamic_messages(void)
+{
+    ucp_worker_h worker = MPIDI_UCX_global.ctx[0].worker;
+    uint64_t protocol_mask = MPIDI_UCX_TAG_AM | MPIDI_UCX_DYNPROC;
+
+    ucp_worker_progress(worker);
+    while (true) {
+        ucp_tag_recv_info_t info;
+        ucp_tag_message_h msg = ucp_tag_probe_nb(worker, MPIDI_UCX_DYNPROC, protocol_mask,
+                                                 1 /* remove */ , &info);
+        if (msg == NULL) {
+            break;
+        }
+
+        void *buf = MPL_malloc(info.length > 0 ? info.length : 1, MPL_MEM_OTHER);
+        bool done = false;
+        ucp_request_param_t param = {
+            .op_attr_mask = UCP_OP_ATTR_FIELD_CALLBACK | UCP_OP_ATTR_FIELD_USER_DATA,
+            .cb.recv = drain_recv_cb,
+            .user_data = &done,
+        };
+        ucs_status_ptr_t req = ucp_tag_msg_recv_nbx(worker, buf, info.length, msg, &param);
+        if (UCS_PTR_IS_PTR(req)) {
+            while (!done) {
+                ucp_worker_progress(worker);
+            }
+            ucp_request_release(req);
+        }
+        MPL_free(buf);
+    }
+}
+
 int MPIDI_UCX_mpi_finalize_hook(void)
 {
     int mpi_errno = MPI_SUCCESS;
@@ -316,6 +361,9 @@ int MPIDI_UCX_mpi_finalize_hook(void)
         mpi_errno = MPIR_pmi_barrier();
         MPIR_ERR_CHECK(mpi_errno);
     }
+
+    /* after the barrier, so that no peer in this job is still sending a connect */
+    drain_dynamic_messages();
 
     int p = 0;
     for (int i = 0; i < MPIR_Process.size; i++) {

@@ -545,9 +545,7 @@ static int optbalance(int n, int idx, int nd, int ndivs, const int divs[],
 
 
 /* FIXME: The error checking should really be part of MPI_Dims_create,
-   not part of MPIR_Dims_create_impl.  That slightly changes the
-   semantics of Dims_create provided by the device, but only by
-   removing the need to check for errors */
+   not part of MPIR_Dims_create_impl. */
 
 
 int MPIR_Dims_create_impl(int nnodes, int ndims, int dims[])
@@ -566,11 +564,6 @@ int MPIR_Dims_create_impl(int nnodes, int ndims, int dims[])
     if (MPIR_DIMS_initPCVars) {
         MPIR_Dims_create_init();
         MPIR_DIMS_initPCVars = 0;
-    }
-
-    if (MPIR_Process.dimsCreate != NULL) {
-        mpi_errno = MPIR_Process.dimsCreate(nnodes, ndims, dims);
-        goto fn_exit;
     }
 
     /* Find the number of unspecified dimensions in dims and the product

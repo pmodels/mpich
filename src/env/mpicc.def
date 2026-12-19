@@ -520,6 +520,7 @@ subcode: set_final_vars
         if [ "$mpi_abi" = no ] ; then
             mpi_libs_shared="-l@MPILIBNAME@ @LPMPILIBNAME@"
             mpi_libs_static="$libdir/lib@MPILIBNAME@.a @LPMPILIBNAME@"
+            fortran_lib="@MPIFCLIBNAME@"
             $(if:cc=cxx)
                 # the C++ binding is only built on the MPICH ABI
                 mpi_libs_shared="@LMPICXXLIBNAME@ $mpi_libs_shared"
@@ -528,6 +529,7 @@ subcode: set_final_vars
             final_cppflags="-DMPI_ABI ${final_cppflags}"
             mpi_libs_shared="-l@MPIABILIBNAME@ @LPMPIABILIBNAME@"
             mpi_libs_static="$libdir/lib@MPIABILIBNAME@.a @LPMPIABILIBNAME@"
+            fortran_lib="@MPICC_ABI_FCLIBNAME@"
         fi
 
         if test "$need_mpix" = "yes" ; then
@@ -540,9 +542,14 @@ subcode: set_final_vars
 
         if test "$need_fortran" = "yes" ; then
             final_cppflags="${final_cppflags} -DMPI_FORTRAN"
-            mpi_libs_shared="$no_as_needed-l@MPIFCLIBNAME@ $mpi_libs_shared"
-            if test -e "$libdir/lib@MPIFCLIBNAME@.a" ; then
-                mpi_libs_static="$libdir/lib@MPIFCLIBNAME@.a $mpi_libs_static"
+            \x23 -u pulls MPIX_Init_fortran from libmpifort.a, see the weak reference in mpir_init.c
+            fortran_init_ldflags=""
+            if test -n "@WRAPPER_LD_UNDEFINED@" ; then
+                fortran_init_ldflags="@WRAPPER_LD_UNDEFINED@MPIX_Init_fortran"
+            fi
+            mpi_libs_shared="$fortran_init_ldflags $no_as_needed-l$fortran_lib $mpi_libs_shared"
+            if test -e "$libdir/lib$fortran_lib.a" ; then
+                mpi_libs_static="$fortran_init_ldflags $libdir/lib$fortran_lib.a $mpi_libs_static"
             fi
         fi
     $(else)

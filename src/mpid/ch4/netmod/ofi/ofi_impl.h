@@ -162,9 +162,9 @@ int MPIDI_OFI_mr_cache_finalize(void);
 #define MPIDI_OFI_VCI_PROGRESS(vci_)                                    \
     do {                                                                \
         int made_progress = 0; \
-        MPID_THREAD_CS_ENTER(VCI, MPIDI_VCI_LOCK(vci_));                \
+        MPID_THREAD_VCI_ENTER(vci_);                                    \
         mpi_errno = MPIDI_NM_progress(vci_, &made_progress); \
-        MPID_THREAD_CS_EXIT(VCI, MPIDI_VCI_LOCK(vci_));                 \
+        MPID_THREAD_VCI_EXIT(vci_);                                     \
         MPIR_ERR_CHECK(mpi_errno);                                      \
         MPID_THREAD_CS_YIELD(GLOBAL, MPIR_THREAD_GLOBAL_ALLFUNC_MUTEX); \
     } while (0)
@@ -172,29 +172,29 @@ int MPIDI_OFI_mr_cache_finalize(void);
 #define MPIDI_OFI_VCI_PROGRESS_WHILE(vci_, cond)                            \
     do {                                                                    \
         int made_progress = 0; \
-        MPID_THREAD_CS_ENTER(VCI, MPIDI_VCI_LOCK(vci_));                    \
+        MPID_THREAD_VCI_ENTER(vci_);                                        \
         while (cond) {                                                      \
             mpi_errno = MPIDI_NM_progress(vci_, &made_progress);                        \
             if (mpi_errno) {                                                \
-                MPID_THREAD_CS_EXIT(VCI, MPIDI_VCI_LOCK(vci_));             \
+                MPID_THREAD_VCI_EXIT(vci_);                                 \
                 MPIR_ERR_POP(mpi_errno);                                    \
             }                                                               \
             MPID_THREAD_CS_YIELD(GLOBAL, MPIR_THREAD_GLOBAL_ALLFUNC_MUTEX); \
         }                                                                   \
-        MPID_THREAD_CS_EXIT(VCI, MPIDI_VCI_LOCK(vci_));                     \
+        MPID_THREAD_VCI_EXIT(vci_);                                         \
     } while (0)
 
 #define MPIDI_OFI_THREAD_CS_ENTER_VCI_OPTIONAL(vci_)            \
     do {                                                        \
         if (!MPIDI_VCI_IS_EXPLICIT(vci_) && MPIDI_CH4_MT_MODEL != MPIDI_CH4_MT_LOCKLESS) {      \
-            MPID_THREAD_CS_ENTER(VCI, MPIDI_VCI_LOCK(vci_));    \
+            MPID_THREAD_VCI_ENTER(vci_);                        \
         }                                                       \
     } while (0)
 
 #define MPIDI_OFI_THREAD_CS_EXIT_VCI_OPTIONAL(vci_)         \
     do {                                                    \
         if (!MPIDI_VCI_IS_EXPLICIT(vci_) && MPIDI_CH4_MT_MODEL != MPIDI_CH4_MT_LOCKLESS) {  \
-            MPID_THREAD_CS_EXIT(VCI, MPIDI_VCI_LOCK(vci_)); \
+            MPID_THREAD_VCI_EXIT(vci_);                     \
         }                                                   \
     } while (0)
 
@@ -815,7 +815,7 @@ MPL_STATIC_INLINE_PREFIX void MPIDI_OFI_register_am_bufs(void)
     if (!MPIDI_OFI_global.am_bufs_registered) {
         for (int i = 0; i < MPIDI_OFI_global.num_vcis; i++) {
             MPIR_gpu_register_host(MPIDI_OFI_global.per_vci[i].am_bufs,
-                                   MPIDI_OFI_AM_BUFF_SZ * MPIDI_OFI_NUM_AM_BUFFERS);
+                                   (MPI_Aint) MPIDI_OFI_AM_BUFF_SZ * MPIDI_OFI_NUM_AM_BUFFERS);
         }
         MPIDI_OFI_global.am_bufs_registered = true;
     }

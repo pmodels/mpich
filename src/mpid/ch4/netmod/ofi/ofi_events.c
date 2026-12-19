@@ -557,6 +557,12 @@ int MPIDI_OFI_handle_cq_error(int vci, int nic, ssize_t ret)
             if (ret_cqerr == -FI_EAGAIN)
                 break;
 
+            /* e.err should be a positive FI_E* code, but the shm provider before
+             * libfabric 2.0 stores the negative return code, e.g. -FI_ETRUNC */
+            if (e.err < 0) {
+                e.err = -e.err;
+            }
+
             switch (e.err) {
                 case FI_ETRUNC:
                     req = MPIDI_OFI_context_to_request(e.op_context);

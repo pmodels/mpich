@@ -81,7 +81,7 @@ static int init_transport(void *slab, int vci_src, int vci_dst)
     goto fn_exit;
 }
 
-int MPIDI_POSIX_iqueue_shm_size(int local_size)
+MPI_Aint MPIDI_POSIX_iqueue_shm_size(int local_size)
 {
     /* only calculate it once to ensure consistency */
     if (MPIDI_POSIX_eager_iqueue_global.slab_size == 0) {
@@ -89,11 +89,11 @@ int MPIDI_POSIX_iqueue_shm_size(int local_size)
         int cell_size = MPIR_CVAR_CH4_SHM_POSIX_IQUEUE_CELL_SIZE;
         int num_cells = MPIR_CVAR_CH4_SHM_POSIX_IQUEUE_NUM_CELLS;
 
-        int pool_size =
+        MPI_Aint pool_size =
             MPIDU_genq_shmem_pool_size(cell_size, num_cells, local_size, num_free_queue);
-        int terminal_size = local_size * sizeof(MPIDU_genq_shmem_queue_u);
+        MPI_Aint terminal_size = local_size * sizeof(MPIDU_genq_shmem_queue_u);
 
-        int slab_size = pool_size + terminal_size;
+        MPI_Aint slab_size = pool_size + terminal_size;
 
         MPIDI_POSIX_eager_iqueue_global.terminal_offset = pool_size;
         MPIDI_POSIX_eager_iqueue_global.slab_size = slab_size;
@@ -102,9 +102,9 @@ int MPIDI_POSIX_iqueue_shm_size(int local_size)
     return MPIDI_POSIX_eager_iqueue_global.slab_size;
 }
 
-int MPIDI_POSIX_iqueue_shm_vci_size(int local_size, int max_vci)
+MPI_Aint MPIDI_POSIX_iqueue_shm_vci_size(int local_size, int max_vci)
 {
-    int slab_size = MPIDI_POSIX_iqueue_shm_size(local_size);
+    MPI_Aint slab_size = MPIDI_POSIX_iqueue_shm_size(local_size);
     return slab_size * max_vci * max_vci;
 }
 

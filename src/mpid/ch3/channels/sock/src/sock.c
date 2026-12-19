@@ -2235,7 +2235,9 @@ int MPIDI_CH3I_Sock_accept(struct MPIDI_CH3I_Sock *listener,
 
     /* --BEGIN ERROR HANDLING-- */
     if (fd == -1) {
-        if (errno == EAGAIN || errno == EWOULDBLOCK) {
+        /* a connection reset before accept is not an error of the listener */
+        if (errno == EAGAIN || errno == EWOULDBLOCK || errno == ECONNABORTED ||
+            errno == EPROTO || errno == EINTR) {
             mpi_errno = MPIR_Err_create_code(mpi_errno, MPIR_ERR_RECOVERABLE,
                                              __func__, __LINE__, MPIDI_CH3I_SOCK_ERR_NO_NEW_SOCK,
                                              "**sock|nosock", NULL);
@@ -2251,7 +2253,7 @@ int MPIDI_CH3I_Sock_accept(struct MPIDI_CH3I_Sock *listener,
                                              pollinfo->fd);
         } else {
             mpi_errno = MPIR_Err_create_code(MPI_SUCCESS, MPIR_ERR_RECOVERABLE,
-                                             __func__, __LINE__, MPIDI_CH3I_SOCK_ERR_NO_NEW_SOCK,
+                                             __func__, __LINE__, MPIDI_CH3I_SOCK_ERR_FAIL,
                                              "**sock|poll|accept", "**sock|poll|accept %d %s",
                                              errno,
                                              MPIR_Strerror(errno, strerrbuf, MPIR_STRERROR_BUF_SIZE));
@@ -2289,8 +2291,11 @@ int MPIDI_CH3I_Sock_accept(struct MPIDI_CH3I_Sock *listener,
     rc = setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
     /* --BEGIN ERROR HANDLING-- */
     if (rc != 0) {
+        /* the connection was reset (macOS reports EINVAL) */
+        int errclass = (errno == ECONNRESET || errno == EINVAL) ?
+            MPIDI_CH3I_SOCK_ERR_NO_NEW_SOCK : MPIDI_CH3I_SOCK_ERR_FAIL;
         mpi_errno = MPIR_Err_create_code(MPI_SUCCESS, MPIR_ERR_RECOVERABLE,
-                                         __func__, __LINE__, MPIDI_CH3I_SOCK_ERR_FAIL,
+                                         __func__, __LINE__, errclass,
                                          "**sock|poll|nodelay", "**sock|poll|nodelay %d %s",
                                          errno, MPIR_Strerror(errno, strerrbuf, MPIR_STRERROR_BUF_SIZE));
         goto fn_fail;

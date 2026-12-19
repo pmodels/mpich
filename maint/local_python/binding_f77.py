@@ -61,7 +61,11 @@ def dump_f77_c_func(func, is_cptr=False):
                 else:
                     dump_array_in(p['name'], c_type, "outdegree")
             elif re.match(r'mpi_.*(gatherv|scatterv|alltoall[vw]|reduce_scatter)', func['name'], re.IGNORECASE):
-                dump_array_in(p['name'], c_type, "comm_size")
+                # avoid touching input arrays for alltoall[vw] MPI_IN_PLACE
+                if_guard = None
+                if re.match(r'mpi_i?alltoall[vw]', func['name'], re.IGNORECASE) and re.match(r'(sendcounts|sdispls|sendtypes)$', p['name']):
+                    if_guard = "sendbuf != MPI_IN_PLACE"
+                dump_array_in(p['name'], c_type, "comm_size", if_guard)
             else:
                 raise Exception("Unhandled: %s - %s, length=%s" % (func['name'], p['name'], p['length']))
         else:
@@ -256,8 +260,10 @@ def dump_f77_c_func(func, is_cptr=False):
     # arrays, e.g. MPI_Request array_of_reqs[]
     # NOTE: we also handle MPI_UNWEIGHTED, MPI_WEIGHTS_EMPTY
 
-    def dump_array_in(v, c_type, count):
-        dump_array(v, c_type, count, count, True, False)
+    # if_guard: C condition under which the input array is significant. Otherwise it is
+    # not read and NULL is passed to C.
+    def dump_array_in(v, c_type, count, if_guard=None):
+        dump_array(v, c_type, count, count, True, False, if_guard=if_guard)
 
     def dump_array_out(v, c_type, count):
         dump_array(v, c_type, count, count, False, True)
@@ -268,14 +274,24 @@ def dump_f77_c_func(func, is_cptr=False):
     def dump_array_special_out(v, c_type, count):
         dump_array(v, c_type, count, count, False, True, True)
 
-    def dump_array(v, c_type, incount, outcount, is_in=True, is_out=False, has_special=False):
+    def dump_array(v, c_type, incount, outcount, is_in=True, is_out=False, has_special=False, if_guard=None):
         c_param_list.append("MPI_Fint *%s" % v)
+
+        def dump_if_guard_begin(code_list):
+            if if_guard:
+                code_list.append("if (%s) {" % if_guard)
+                code_list.append("INDENT")
+        def dump_if_guard_end(code_list):
+            if if_guard:
+                code_list.append("DEDENT")
+                code_list.append("}")
 
         def dump_handle_conversion():
             c_arg_list_A.append("%s_i" % v)
             c_arg_list_B.append("%s_i" % v)
-            code_list_common.append("%s *%s_i;" % (c_type, v))
+            code_list_common.append("%s *%s_i%s;" % (c_type, v, " = NULL" if if_guard else ""))
 
+            dump_if_guard_begin(code_list_common)
             code_list_common.append("%s_i = malloc(sizeof(%s) * %s);" % (v, c_type, incount))
             if is_in:
                 code_list_common.append("for (int i = 0; i < %s; i++) {" % incount)
@@ -294,6 +310,7 @@ def dump_f77_c_func(func, is_cptr=False):
                 end_list_common.append("}")
                 end_list_common.append("free(%s_i);" % v)
                 return
+            dump_if_guard_end(code_list_common)
 
             if is_out:
                 end_list_common.append("for (int i = 0; i < %s; i++) {" % outcount)
@@ -307,15 +324,17 @@ def dump_f77_c_func(func, is_cptr=False):
 
         def dump_FINT_not_INT_pre():
             c_arg_list_B.append("%s_i" % v)
-            code_list_B.append("%s *%s_i;" % (c_type, v))
+            code_list_B.append("%s *%s_i%s;" % (c_type, v, " = NULL" if if_guard else ""))
             dump_check_special(False)
 
             dump_check_special_begin(code_list_B)
+            dump_if_guard_begin(code_list_B)
             code_list_B.append("%s_i = malloc(sizeof(%s) * %s);" % (v, c_type, incount))
             if is_in:
                 code_list_B.append("for (int i = 0; i < %s; i++) {" % incount)
                 code_list_B.append("    %s_i[i] = (%s) %s[i];" % (v, c_type, v))
                 code_list_B.append("}")
+            dump_if_guard_end(code_list_B)
             dump_check_special_end(code_list_B)
         def dump_FINT_not_INT_post():
             dump_check_special_begin(end_list_B)

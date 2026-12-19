@@ -63,6 +63,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_UCX_send(const void *buf,
         .op_attr_mask = UCP_OP_ATTR_FIELD_CALLBACK,
         .cb.send = MPIDI_UCX_send_cmpl_cb,
     };
+    MPIDI_UCX_set_memory_type(&param);
 
     ep = MPIDI_UCX_AV_TO_EP(addr, vci_src, vci_dst);
     ucx_tag = MPIDI_UCX_init_tag(comm->context_id + context_offset, comm->rank, tag);

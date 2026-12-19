@@ -118,8 +118,32 @@ cvars:
 === END_MPI_T_CVAR_INFO_BLOCK ===
 */
 
-/* Used to dlsym MPIX_Init_fortran */
+/* MPI_Init registers the Fortran named types by calling MPIX_Init_fortran when
+ * libmpifort is linked in. On ELF we take a weak reference, which is bound to
+ * libmpifort.so at load time or to libmpifort.a at link time, and stays NULL
+ * without libmpifort; mpicc -mpi-fortran passes "-u MPIX_Init_fortran" so that
+ * the linker pulls it out of libmpifort.a. Elsewhere we look it up with dlsym,
+ * which cannot find it in a static libmpifort. */
+#if defined(__ELF__)
+extern void MPIX_Init_fortran(void) __attribute__ ((weak));
+#define MPII_INIT_FORTRAN() \
+    do { \
+        if (MPIX_Init_fortran) { \
+            MPIX_Init_fortran(); \
+        } \
+    } while (0)
+#elif defined(HAVE_DLOPEN)
 typedef void (*init_func_t) (void);
+#define MPII_INIT_FORTRAN() \
+    do { \
+        init_func_t func = (init_func_t) dlsym(RTLD_DEFAULT, "MPIX_Init_fortran"); \
+        if (func) { \
+            func(); \
+        } \
+    } while (0)
+#else
+#define MPII_INIT_FORTRAN() do { } while (0)
+#endif
 
 /* MPIR_world_model_state tracks so we only init and finalize once in world model */
 MPL_atomic_int_t MPIR_world_model_state = MPL_ATOMIC_INT_T_INITIALIZER(0);
@@ -175,6 +199,8 @@ int MPII_Init_thread(int *argc, char ***argv, int user_required, int *provided,
     int mpi_errno = MPI_SUCCESS;
     int required = user_required;
     bool is_world_model = (p_session_ptr == NULL);
+    bool finalize_pmi_on_fail = false;
+    bool uncount_on_fail = false;
     int err;
 
     MPL_initlock_lock(&MPIR_init_lock);
@@ -185,6 +211,7 @@ int MPII_Init_thread(int *argc, char ***argv, int user_required, int *provided,
     }
 
     init_counter++;
+    uncount_on_fail = true;
     if (init_counter > 1) {
         goto fn_exit;
     }
@@ -227,6 +254,7 @@ int MPII_Init_thread(int *argc, char ***argv, int user_required, int *provided,
     MPII_init_request();
     mpi_errno = MPIR_pmi_init();
     MPIR_ERR_CHECK(mpi_errno);
+    finalize_pmi_on_fail = true;
     MPII_hwtopo_init();
     MPII_nettopo_init();
     MPII_init_windows();
@@ -368,12 +396,11 @@ int MPII_Init_thread(int *argc, char ***argv, int user_required, int *provided,
     MPIR_ThreadInfo.isThreaded = (MPIR_ThreadInfo.thread_provided == MPI_THREAD_MULTIPLE);
 #endif
 
-#ifdef HAVE_DLOPEN
-    init_func_t func = (init_func_t) dlsym(RTLD_DEFAULT, "MPIX_Init_fortran");
-    if (func) {
-        func();
-    }
-#endif
+    MPII_INIT_FORTRAN();
+
+    /* The components stay initialized even if the steps below fail */
+    finalize_pmi_on_fail = false;
+    uncount_on_fail = false;
 
   fn_exit:
     if (MPIR_CVAR_FINALIZE_ATEXIT && init_counter == 1) {
@@ -406,6 +433,13 @@ int MPII_Init_thread(int *argc, char ***argv, int user_required, int *provided,
     return mpi_errno;
 
   fn_fail:
+    /* The error is returned to the user, so let the exit hook end the PMI connection normally */
+    if (finalize_pmi_on_fail) {
+        MPIR_pmi_finalize();
+    }
+    if (uncount_on_fail) {
+        init_counter--;
+    }
     MPL_initlock_unlock(&MPIR_init_lock);
     return mpi_errno;
 }

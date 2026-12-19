@@ -7,9 +7,13 @@
 
 #ifdef ENABLE_NCCL
 
-#define CUDA_ERR_CHECK(ret)             \
-    if (unlikely((ret) != cudaSuccess)) \
-    goto fn_fail
+#define CUDA_ERR_CHECK(ret) \
+    MPIR_ERR_CHKANDJUMP1((ret) != cudaSuccess, mpi_errno, MPI_ERR_OTHER, "**cudacall", \
+                         "**cudacall %s", cudaGetErrorString(ret))
+
+#define NCCL_ERR_CHECK(ret) \
+    MPIR_ERR_CHKANDJUMP1((ret) != ncclSuccess, mpi_errno, MPI_ERR_OTHER, "**ncclcall", \
+                         "**ncclcall %s", ncclGetErrorString(ret))
 
 /*
  * Static helper functions
@@ -20,6 +24,7 @@ static int MPIR_NCCLcomm_init(MPIR_Comm * comm_ptr, int rank)
     int mpi_errno = MPI_SUCCESS;
     int comm_size = comm_ptr->local_size;
     cudaError_t ret;
+    ncclResult_t n_ret;
 
     MPIR_NCCLcomm *ncclcomm;
     ncclcomm = MPL_malloc(sizeof(MPIR_NCCLcomm), MPL_MEM_OTHER);
@@ -35,8 +40,8 @@ static int MPIR_NCCLcomm_init(MPIR_Comm * comm_ptr, int rank)
 
     ret = cudaStreamCreate(&(ncclcomm->stream));
     CUDA_ERR_CHECK(ret);
-    ret = ncclCommInitRank(&(ncclcomm->ncclcomm), comm_size, ncclcomm->id, rank);
-    CUDA_ERR_CHECK(ret);
+    n_ret = ncclCommInitRank(&(ncclcomm->ncclcomm), comm_size, ncclcomm->id, rank);
+    NCCL_ERR_CHECK(n_ret);
 
     comm_ptr->cclcomm->ncclcomm = ncclcomm;
 
@@ -173,16 +178,9 @@ static int MPIR_NCCL_get_datatype(MPI_Datatype dtype, ncclDataType_t * nccl_dtyp
  * External functions
  */
 
-int MPIR_NCCL_check_requirements_red_op(const void *sendbuf, void *recvbuf, MPI_Datatype datatype,
-                                        MPI_Op op)
+bool MPIR_NCCL_check_op_datatype(MPI_Datatype datatype, MPI_Op op)
 {
-    /* NCCL requires a supported red op and datatype, and both bufs must be on GPU */
-    if (!MPIR_NCCL_red_op_is_supported(op) || !MPIR_NCCL_datatype_is_supported(datatype) ||
-        !MPIR_CCL_check_both_gpu_bufs(sendbuf, recvbuf)) {
-        return 0;
-    }
-
-    return 1;
+    return MPIR_NCCL_red_op_is_supported(op) && MPIR_NCCL_datatype_is_supported(datatype);
 }
 
 int MPIR_NCCL_Allreduce(const void *sendbuf, void *recvbuf, MPI_Aint count, MPI_Datatype datatype,
@@ -190,6 +188,7 @@ int MPIR_NCCL_Allreduce(const void *sendbuf, void *recvbuf, MPI_Aint count, MPI_
 {
     int mpi_errno = MPI_SUCCESS;
     cudaError_t ret;
+    ncclResult_t n_ret;
 
     ncclRedOp_t ncclOp;
     mpi_errno = MPIR_NCCL_get_red_op(op, &ncclOp);
@@ -217,9 +216,9 @@ int MPIR_NCCL_Allreduce(const void *sendbuf, void *recvbuf, MPI_Aint count, MPI_
     }
 
     /* Finally make the NCCL call */
-    ret = ncclAllReduce(sendbuf, recvbuf, count, ncclDatatype, ncclOp, ncclcomm->ncclcomm,
-                        ncclcomm->stream);
-    CUDA_ERR_CHECK(ret);
+    n_ret = ncclAllReduce(sendbuf, recvbuf, count, ncclDatatype, ncclOp, ncclcomm->ncclcomm,
+                          ncclcomm->stream);
+    NCCL_ERR_CHECK(n_ret);
 
     /* Ensure the communication completes */
     ret = cudaStreamSynchronize(ncclcomm->stream);
@@ -235,14 +234,15 @@ int MPIR_NCCLcomm_free(MPIR_Comm * comm)
 {
     int mpi_errno = MPI_SUCCESS;
     cudaError_t ret;
+    ncclResult_t n_ret;
 
     MPIR_Assert(comm->cclcomm->ncclcomm);
     MPIR_CCLcomm *cclcomm = comm->cclcomm;
 
     ret = cudaStreamSynchronize(cclcomm->ncclcomm->stream);
     CUDA_ERR_CHECK(ret);
-    ret = ncclCommDestroy(cclcomm->ncclcomm->ncclcomm);
-    CUDA_ERR_CHECK(ret);
+    n_ret = ncclCommDestroy(cclcomm->ncclcomm->ncclcomm);
+    NCCL_ERR_CHECK(n_ret);
     ret = cudaStreamDestroy(cclcomm->ncclcomm->stream);
     CUDA_ERR_CHECK(ret);
 

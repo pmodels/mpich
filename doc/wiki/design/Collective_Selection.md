@@ -305,7 +305,7 @@ parameter's CVAR in `cvar_params`:
 |---|---|---|
 | `int` | an integer | `"k": 4`, `"chunk_size": 8192` |
 | `boolean` | `true` or `false`, or `1` or `0` (MPI_T reports a boolean CVAR as an `int`) | `"is_non_blocking": true` |
-| `enum` | one of the CVAR's value names, as a string | `"tree_type": "knomial_1"`, `"ccl": "nccl"` |
+| `enum` | one of the CVAR's value names, as a string | `"tree_type": "knomial_1"` |
 
 ```json
 "algorithm=MPIR_Bcast_intra_tree": { "tree_type": "kary", "k": 4, "is_non_blocking": false }

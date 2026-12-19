@@ -419,7 +419,7 @@ do { \
         mpi_errno = MPIDI_progress_test_vci(vci);   \
         MPIR_ERR_CHECK(mpi_errno); \
         MPID_THREAD_CS_YIELD(GLOBAL, MPIR_THREAD_GLOBAL_ALLFUNC_MUTEX); \
-        MPID_THREAD_CS_YIELD(VCI, MPIDI_VCI_LOCK(vci));                 \
+        MPID_THREAD_VCI_YIELD(vci);                                     \
         DEBUG_PROGRESS_CHECK; \
     } \
 } while (0)
@@ -431,7 +431,7 @@ do { \
         mpi_errno = MPIDI_progress_test_vci(vci); \
         MPIR_ERR_CHECK(mpi_errno); \
         MPID_THREAD_CS_YIELD(GLOBAL, MPIR_THREAD_GLOBAL_ALLFUNC_MUTEX); \
-        MPID_THREAD_CS_YIELD(VCI, MPIDI_VCI_LOCK(vci));                 \
+        MPID_THREAD_VCI_YIELD(vci);                                     \
         DEBUG_PROGRESS_CHECK; \
     } while (cond); \
 } while (0)

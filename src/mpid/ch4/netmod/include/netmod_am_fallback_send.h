@@ -21,13 +21,12 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_mpi_isend(const void *buf,
     bool syncflag = MPIR_PT2PT_ATTR_GET_SYNCFLAG(attr);
 
     int vci_src, vci_dst;
-    vci_src = 0;
-    vci_dst = 0;
+    MPIDI_EXPLICIT_VCIS(comm, attr, comm->rank, rank, vci_src, vci_dst);
 
-    MPID_THREAD_CS_ENTER(VCI, MPIDI_VCI_LOCK(vci_src));
+    MPID_THREAD_VCI_ENTER(vci_src);
     mpi_errno = MPIDIG_mpi_isend(buf, count, datatype, rank, tag, comm, context_offset, addr,
                                  vci_src, vci_dst, request, syncflag, coll_attr);
-    MPID_THREAD_CS_EXIT(VCI, MPIDI_VCI_LOCK(vci_src));
+    MPID_THREAD_VCI_EXIT(vci_src);
 
     return mpi_errno;
 }

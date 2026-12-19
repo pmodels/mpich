@@ -157,7 +157,7 @@ static int rndvread_read_poll(MPIX_Async_thing thing)
     MPIDI_OFI_rndvread_t *p = &MPIDI_OFI_AMREQ_READ(rreq);
 
     /* CS required for genq pool and gpu imemcpy */
-    MPID_THREAD_CS_ENTER(VCI, MPIDI_VCI_LOCK(p->vci_local));
+    MPID_THREAD_VCI_ENTER(p->vci_local);
 
     int num_nics = MPIDI_OFI_global.num_nics;
     while (p->u.recv.cur_chunk_index < p->u.recv.chunks_per_nic * num_nics) {
@@ -202,7 +202,7 @@ static int rndvread_read_poll(MPIX_Async_thing thing)
     ret = MPIX_ASYNC_DONE;
 
   fn_exit:
-    MPID_THREAD_CS_EXIT(VCI, MPIDI_VCI_LOCK(p->vci_local));
+    MPID_THREAD_VCI_EXIT(p->vci_local);
     return ret;
   fn_fail:
     ret = MPIX_ASYNC_NOPROGRESS;
@@ -240,6 +240,9 @@ static int recv_issue_read(MPIR_Request * parent_request, int event_id,
     int ctx_idx = MPIDI_OFI_get_ctx_index(vci_local, nic);
     fi_addr_t addr = MPIDI_OFI_av_to_phys(av, vci_local, nic, vci_remote, nic);
 
+    /* The tx context has the rma completion counter bound, and windows that share it compare
+     * it with the issued counter. Count this read as issued, as the am rdma read does. */
+    MPIDI_OFI_cntr_incr(vci_local, nic);
     MPIDI_OFI_CALL_RETRY(fi_read(MPIDI_OFI_global.ctx[ctx_idx].tx,
                                  buf, data_sz, NULL,
                                  addr, remote_disp, rkey, (void *) &r->context),
@@ -325,13 +328,13 @@ static void recv_copy_complete(MPIR_Request * rreq, void *chunk_buf, MPI_Aint ch
 {
     MPIDI_OFI_rndvread_t *p = &MPIDI_OFI_AMREQ_READ(rreq);
 
-    MPID_THREAD_CS_ENTER(VCI, MPIDI_VCI_LOCK(p->vci_local));
+    MPID_THREAD_VCI_ENTER(p->vci_local);
     MPIDU_genq_private_pool_free_cell(MPIDI_OFI_global.per_vci[p->vci_local].pipeline_pool,
                                       chunk_buf);
 
     p->u.recv.u.copy_infly--;
     check_recv_complete(rreq);
-    MPID_THREAD_CS_EXIT(VCI, MPIDI_VCI_LOCK(p->vci_local));
+    MPID_THREAD_VCI_EXIT(p->vci_local);
 }
 
 static int check_recv_complete(MPIR_Request * rreq)

@@ -3,6 +3,7 @@ coll
 comm
 datatype
 group
+mpi_t
 pt2pt
 session
 topo

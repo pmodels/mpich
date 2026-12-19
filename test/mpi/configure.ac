@@ -1937,6 +1937,7 @@ AC_CONFIG_FILES(maint/testmerge \
           errors/datatype/Makefile \
           errors/faults/Makefile \
           errors/group/Makefile \
+          errors/mpi_t/Makefile \
           errors/pt2pt/Makefile \
           errors/rma/Makefile \
           errors/session/Makefile \

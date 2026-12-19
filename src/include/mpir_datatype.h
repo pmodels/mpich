@@ -165,6 +165,12 @@ extern int MPIR_fortran_false;
         } \
     } while (0)
 
+/* A builtin datatype that is not available, e.g. an optional Fortran type without compiler support */
+#define MPIR_DATATYPE_IS_UNSUPPORTED(type) \
+    (HANDLE_IS_BUILTIN(type) && \
+     MPIR_Internal_types[(type) & 0xff].dtype == (type) && \
+     MPIR_Internal_types[(type) & 0xff].internal_type == MPI_DATATYPE_NULL)
+
 /* Swap input builtin datatype or one of the MPI_Type_create_f90_xxx type with an equivalent internal type */
 #define MPIR_DATATYPE_REPLACE_BUILTIN_FOR_OP(type, op) \
     do { \

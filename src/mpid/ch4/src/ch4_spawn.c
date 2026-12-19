@@ -127,29 +127,32 @@ static void free_port_name_tag(int tag)
     MPIR_FUNC_EXIT;
 }
 
+/* Tags are handed out round-robin, so that a closed port's tag is not reused right away: a
+ * connect message that no accept matched on the old port could otherwise match an accept on the
+ * new one. */
+static int next_port_name_tag;
+
 static int get_port_name_tag(int *port_name_tag)
 {
-    unsigned i, j;
     int mpi_errno = MPI_SUCCESS;
 
     MPIR_FUNC_ENTER;
     MPID_THREAD_CS_ENTER(VCI, MPIDIU_THREAD_DYNPROC_MUTEX);
 
-    for (i = 0; i < MPIR_MAX_CONTEXT_MASK; i++)
-        if (port_name_tag_mask[i] != ~0)
-            break;
-
-    if (i < MPIR_MAX_CONTEXT_MASK) {
-        for (j = 0; j < (8 * sizeof(int)); j++) {
-            if ((port_name_tag_mask[i] | PORT_MASK_BIT(j)) != port_name_tag_mask[i]) {
-                port_name_tag_mask[i] |= PORT_MASK_BIT(j);
-                *port_name_tag = ((i * 8 * sizeof(int)) + j);
-                goto fn_exit;
-            }
+    int bits = 8 * sizeof(int);
+    int num_tags = MPIR_MAX_CONTEXT_MASK * bits;
+    for (int k = 0; k < num_tags; k++) {
+        int tag = (next_port_name_tag + k) % num_tags;
+        int idx = tag / bits;
+        int rem_tag = tag % bits;
+        if (!(port_name_tag_mask[idx] & PORT_MASK_BIT(rem_tag))) {
+            port_name_tag_mask[idx] |= PORT_MASK_BIT(rem_tag);
+            next_port_name_tag = (tag + 1) % num_tags;
+            *port_name_tag = tag;
+            goto fn_exit;
         }
-    } else {
-        goto fn_fail;
     }
+    goto fn_fail;
 
   fn_exit:
     MPID_THREAD_CS_EXIT(VCI, MPIDIU_THREAD_DYNPROC_MUTEX);
@@ -211,9 +214,9 @@ int MPID_Open_port(MPIR_Info * info_ptr, char *port_name, int len)
     mpi_errno = get_port_name_tag(&tag);
     MPIR_ERR_CHECK(mpi_errno);
 
-    MPID_THREAD_CS_ENTER(VCI, MPIDI_VCI_LOCK(0));
+    MPID_THREAD_VCI_ENTER(0);
     mpi_errno = MPIDI_NM_get_local_upids(MPIR_Process.comm_self, &addrname_size, &addrname);
-    MPID_THREAD_CS_EXIT(VCI, MPIDI_VCI_LOCK(0));
+    MPID_THREAD_VCI_EXIT(0);
     MPIR_ERR_CHECK(mpi_errno);
 
     int err;
@@ -236,11 +239,14 @@ int MPID_Close_port(const char *port_name)
     int mpi_errno;
     MPIR_FUNC_ENTER;
 
-    int tag;
+    /* get_tag_from_port leaves the tag unset for an empty port name */
+    int tag = -1;
     mpi_errno = get_tag_from_port(port_name, &tag);
     MPIR_ERR_CHECK(mpi_errno);
 
-    free_port_name_tag(tag);
+    if (tag >= 0) {
+        free_port_name_tag(tag);
+    }
 
   fn_exit:
     MPIR_FUNC_EXIT;
@@ -267,7 +273,7 @@ static int establish_peer_conn(char *remote_addrname, int remote_addrname_len, i
      *       in e.g. ofi_spawn.c and ucx_spawn.c. So only those functions are allowed
      *       inside the CS.
      */
-    MPID_THREAD_CS_ENTER(VCI, MPIDI_VCI_LOCK(0));
+    MPID_THREAD_VCI_ENTER(0);
 
     if (is_sender) {
         /* insert remote address */
@@ -302,7 +308,7 @@ static int establish_peer_conn(char *remote_addrname, int remote_addrname_len, i
 
   fn_exit:
     *remote_lpid_out = remote_lpid;
-    MPID_THREAD_CS_EXIT(VCI, MPIDI_VCI_LOCK(0));
+    MPID_THREAD_VCI_EXIT(0);
     return mpi_errno;
   fn_fail:
     goto fn_exit;
@@ -376,11 +382,11 @@ static int dynamic_intercomm_create(const char *port_name, MPIR_Info * info, int
 
     if (comm_ptr->rank == root && peer_comm) {
         /* destroy peer_comm */
-        MPID_THREAD_CS_ENTER(VCI, MPIDI_VCI_LOCK(0));
+        MPID_THREAD_VCI_ENTER(0);
         MPIDIU_free_dynamic_lpid(remote_lpid);
         MPIR_Group_release(peer_comm->remote_group);
         MPIR_Handle_obj_free(&MPIR_Comm_mem, peer_comm);
-        MPID_THREAD_CS_EXIT(VCI, MPIDI_VCI_LOCK(0));
+        MPID_THREAD_VCI_EXIT(0);
     }
 
     return mpi_errno;

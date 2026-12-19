@@ -8,7 +8,8 @@
 
 #include "csel_json.h"
 
-typedef struct MPIR_Csel_node {
+/* MPIR_Csel_node_s is typedef'ed in mpir_coll.h */
+struct MPIR_Csel_node {
     MPIR_Csel_node_type_e type;
     union {
         struct {
@@ -28,7 +29,7 @@ typedef struct MPIR_Csel_node {
     } u;
     struct MPIR_Csel_node *success;
     struct MPIR_Csel_node *failure;
-} MPIR_Csel_node_s;
+};
 
 extern MPIR_Coll_algo_fn *MPIR_Coll_algo_table;
 extern const int *const MPIR_Coll_cvar_table[];
@@ -370,6 +371,24 @@ MPL_STATIC_INLINE_PREFIX bool MPIR_Csel_is_gpu_local(MPIR_Csel_coll_sig_s * coll
 MPL_STATIC_INLINE_PREFIX bool MPIR_Csel_is_gpu_coll(MPIR_Csel_coll_sig_s * coll_sig)
 {
     return coll_sig->flags & MPIR_COLL_SIG_FLAG__GPU_COLL;
+}
+
+/* the CCL the ccl algorithm would use is built in and supports the op and datatype */
+MPL_STATIC_INLINE_PREFIX bool MPIR_Csel_ccl_supported(MPIR_Csel_coll_sig_s * coll_sig)
+{
+#ifdef ENABLE_CCLCOMM
+    switch (coll_sig->coll_type) {
+          COLL_TYPE_ALL_CASE(ALLREDUCE):
+            return MPIR_CCL_allreduce_is_supported(coll_sig->u.allreduce.datatype,
+                                                   coll_sig->u.allreduce.op);
+        default:
+            fprintf(stderr, "ccl_supported not defined for coll_type %d\n", coll_sig->coll_type);
+            MPIR_Assert(0);
+            return false;
+    }
+#else
+    return false;
+#endif
 }
 
 #include "coll_autogen.h"

@@ -11,9 +11,14 @@
 /* Note that these must be smaller than the PktGeneric type and 
    their MPIDI_CH3_Pkt_type_t values are arbitrary (but must be
    consistent) */
-/* FIXME - We need a little security here to avoid having a random port scan 
-   crash the process.  Perhaps a "secret" value for each process could be 
-   published in the key-val space and subsequently sent in the open pkt. */
+/* Anything can connect to the listener port, e.g. a port scanner. An accepted
+   connection is not tied to a peer until its first packet is a valid OPEN_REQ
+   naming a known process group and rank, or a CONN_ACCEPT. Until then, a read
+   error or an unexpected packet closes the connection (MPIDI_CH3_Sockconn_reject)
+   instead of failing the job.
+
+   This is not authentication: a process that knows the process group id can
+   still connect. */
 typedef struct
 {
     MPIDI_CH3_Pkt_type_t type;
@@ -477,6 +482,12 @@ int MPIDI_CH3_Sockconn_handle_accept_event( void )
     mpi_errno = MPIDI_CH3I_Sock_accept(MPIDI_CH3I_listener_conn->sock,
 				  MPIDI_CH3I_sock_set, conn, &conn->sock);
     if (mpi_errno != MPI_SUCCESS) {
+        if (MPIR_ERR_GET_CLASS(mpi_errno) == MPIDI_CH3I_SOCK_ERR_NO_NEW_SOCK) {
+            /* the connection was gone before it could be accepted */
+            connection_destroy(conn);
+            mpi_errno = MPI_SUCCESS;
+            goto fn_exit;
+        }
 	MPIR_ERR_SETANDJUMP(mpi_errno,MPI_ERR_OTHER, "**ch3|sock|accept");
     }
     
@@ -630,6 +641,36 @@ int MPIDI_CH3_Sockconn_handle_close_event( MPIDI_CH3I_Connection_t * conn )
     goto fn_exit;
 }
 
+int MPIDI_CH3_Sockconn_reject( MPIDI_CH3I_Connection_t * conn )
+{
+    int mpi_errno = MPI_SUCCESS;
+
+    MPIR_FUNC_ENTER;
+
+    MPIR_Assert(conn->vc == NULL);
+    MPL_DBG_CONNSTATECHANGE_MSG(conn->vc,conn,CONN_STATE_CLOSING,
+                                "because the connection failed the handshake");
+    conn->state = CONN_STATE_CLOSING;
+    mpi_errno = MPIDI_CH3I_Sock_post_close(conn->sock);
+
+    MPIR_FUNC_EXIT;
+    return mpi_errno;
+}
+
+/* Whether pkt can be the first packet on an accepted connection */
+static bool is_valid_first_pkt(MPIDI_CH3_Pkt_t * pkt)
+{
+    if (pkt->type == MPIDI_CH3I_PKT_SC_CONN_ACCEPT) {
+        return true;
+    } else if (pkt->type == MPIDI_CH3I_PKT_SC_OPEN_REQ) {
+        MPIDI_CH3I_Pkt_sc_open_req_t *openpkt = (MPIDI_CH3I_Pkt_sc_open_req_t *) &pkt->type;
+        return openpkt->pg_id_len > 0 && openpkt->pg_id_len <= MPIDI_MAX_KVS_VALUE_LEN &&
+            openpkt->pg_rank >= 0;
+    } else {
+        return false;
+    }
+}
+
 /* Cycle through the connection setup states */
 /* FIXME: separate out the accept and connect sides to make it easier
    to follow the logic */
@@ -640,6 +681,12 @@ int MPIDI_CH3_Sockconn_handle_conn_event( MPIDI_CH3I_Connection_t * conn )
     MPIR_FUNC_ENTER;
 
     /* FIXME: Is there an assumption about conn->state? */
+
+    if (conn->state == CONN_STATE_OPEN_LRECV_PKT && !is_valid_first_pkt(&conn->pkt)) {
+        mpi_errno = MPIDI_CH3_Sockconn_reject(conn);
+        MPIR_ERR_CHECK(mpi_errno);
+        goto fn_exit;
+    }
 
     if (conn->pkt.type == MPIDI_CH3I_PKT_SC_OPEN_REQ) {
 	MPIDI_CH3I_Pkt_sc_open_req_t *openpkt = 
@@ -791,11 +838,16 @@ int MPIDI_CH3_Sockconn_handle_connopen_event( MPIDI_CH3I_Connection_t * conn )
     MPIR_FUNC_ENTER;
 
     /* Look up pg based on conn->pg_id */
-    mpi_errno = MPIDI_PG_Find(conn->pg_id, &pg);
-    if (pg == NULL) {
-	MPIR_ERR_SETANDJUMP1(mpi_errno,MPI_ERR_OTHER,
-			     "**pglookup", 
-			     "**pglookup %s", conn->pg_id);
+    if (conn->pg_id[openpkt->pg_id_len - 1] == '\0') {
+        mpi_errno = MPIDI_PG_Find(conn->pg_id, &pg);
+        MPIR_ERR_CHECK(mpi_errno);
+    } else {
+        pg = NULL;
+    }
+    if (pg == NULL || openpkt->pg_rank >= pg->size) {
+        mpi_errno = MPIDI_CH3_Sockconn_reject(conn);
+        MPIR_ERR_CHECK(mpi_errno);
+        goto fn_exit;
     }
     
     /* We require that the packet be the open_req type */

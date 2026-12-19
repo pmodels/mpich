@@ -94,6 +94,10 @@ int MPIR_T_env_init(void)
     MPIR_T_enum_env_init();
     MPIR_T_cat_env_init();
     mpi_errno = MPIR_T_cvar_env_init();
+#if defined(HAVE_ERROR_CHECKING) && HAVE_ERROR_CHECKING == MPID_ERROR_LEVEL_RUNTIME
+    /* MPI_T functions can be called before MPI_Init */
+    MPIR_Process.do_error_checks = MPIR_CVAR_ERROR_CHECKING;
+#endif
     MPIR_T_pvar_env_init();
     if (MPIR_CVAR_DEBUG_SUMMARY && config_filename) {
         printf("Global config file: %s\n", config_filename);

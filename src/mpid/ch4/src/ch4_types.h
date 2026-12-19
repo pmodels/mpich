@@ -247,7 +247,7 @@ typedef struct {
 
 #define MAX_CH4_MUTEXES 8
 
-extern MPID_Thread_mutex_t MPIR_THREAD_VCI_HANDLE_POOL_MUTEXES[REQUEST_POOL_MAX];
+extern MPIR_padded_mutex_t MPIR_THREAD_VCI_HANDLE_POOL_MUTEXES[REQUEST_POOL_MAX];
 
 /* per-VCI structure -- using union to force minimum size */
 typedef struct MPIDI_per_vci {
@@ -265,7 +265,6 @@ typedef struct MPIDI_per_vci {
 } MPIDI_per_vci_t;
 
 #define MPIDI_VCI(i) MPIDI_global.per_vci[i]
-#define MPIDI_VCI_LOCK(i) MPIR_THREAD_VCI_REQUEST_POOL_MUTEXES[i]
 
 typedef struct MPIDI_CH4_Global_t {
     int pname_set;

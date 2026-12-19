@@ -397,6 +397,7 @@
 /datatype/typecommit
 /datatype/typefree
 /datatype/type_large
+/datatype/type_size_undefined
 /datatype/typelb
 /datatype/typename
 /datatype/typename_oldapi
@@ -521,6 +522,8 @@
 /errors/io/file_errhdl
 /errors/io/fileerrret
 /errors/io/openerr
+/errors/mpi_t/pvar_bad_index
+/errors/mpi_t/pvar_null_handle
 /errors/pt2pt/errinstatta
 /errors/pt2pt/errinstatts
 /errors/pt2pt/errinstatwa
@@ -1222,6 +1225,7 @@
 /mpi_t/mpi_t_str
 /mpi_t/mpit_isendirecv
 /mpi_t/mpit_vars
+/mpi_t/pvar_all_handles
 /mpi_t/qmpi_test
 /part/multipart
 /part/no_start
@@ -1340,6 +1344,7 @@
 /rma/contig_displ
 /rma/derived_acc_flush_local
 /rma/epochtest
+/rma/fence_rndv
 /rma/fence_shm
 /rma/fetchandadd
 /rma/fetchandadd_am

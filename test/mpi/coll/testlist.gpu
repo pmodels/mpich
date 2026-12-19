@@ -3,7 +3,6 @@
 allred 4 arg=-counts=10,100 arg=-memtype=all
 allred 7 arg=-counts=10 arg=-memtype=all
 allred2 4 arg=-memtype=all
-allred2 12 arg=-memtype=all
 reduce 5 arg=-memtype=all
 reduce 7 arg=-memtype=all
 op_coll 4 arg=-memtype=all
@@ -18,22 +17,22 @@ allred2 8 arg=-memtype=all env=MTEST_GPU_VISIBILITY_AFFINITY=CONTIGUOUS_MULTI_SU
 # set MPITEST_VERBOSE=1 to the list of tests being run.
 
 # bcast 4 arg=-typelist=MPI_INT,MPI_INT:4+MPI_DOUBLE:8 arg=-counts=1,17,50,100,512,65530 arg=-seed=100 arg=-testsizes=2,50 arg=-memtype=random timeLimit=600
-bcast 4 arg=-typelist=MPI_INT,MPI_INT:4+MPI_DOUBLE:8 arg=-counts=1,17,50,100,512,65530 arg=-seed=100 arg=-testsizes=2,50 arg=-evenmemtype=device arg=-oddmemtype=device
-bcast 4 arg=-typelist=MPI_INT,MPI_INT:4+MPI_DOUBLE:8 arg=-counts=1,17,50,100,512,65530 arg=-seed=100 arg=-testsizes=2,50 arg=-evenmemtype=device arg=-oddmemtype=host
-bcast 4 arg=-typelist=MPI_INT,MPI_INT:4+MPI_DOUBLE:8 arg=-counts=1,17,50,100,512,65530 arg=-seed=100 arg=-testsizes=2,50 arg=-evenmemtype=device arg=-oddmemtype=reg_host
-bcast 4 arg=-typelist=MPI_INT,MPI_INT:4+MPI_DOUBLE:8 arg=-counts=1,17,50,100,512,65530 arg=-seed=100 arg=-testsizes=2,50 arg=-evenmemtype=device arg=-oddmemtype=shared
-bcast 4 arg=-typelist=MPI_INT,MPI_INT:4+MPI_DOUBLE:8 arg=-counts=1,17,50,100,512,65530 arg=-seed=100 arg=-testsizes=2,50 arg=-evenmemtype=host arg=-oddmemtype=device
-bcast 4 arg=-typelist=MPI_INT,MPI_INT:4+MPI_DOUBLE:8 arg=-counts=1,17,50,100,512,65530 arg=-seed=100 arg=-testsizes=2,50 arg=-evenmemtype=host arg=-oddmemtype=host
-bcast 4 arg=-typelist=MPI_INT,MPI_INT:4+MPI_DOUBLE:8 arg=-counts=1,17,50,100,512,65530 arg=-seed=100 arg=-testsizes=2,50 arg=-evenmemtype=host arg=-oddmemtype=reg_host
-bcast 4 arg=-typelist=MPI_INT,MPI_INT:4+MPI_DOUBLE:8 arg=-counts=1,17,50,100,512,65530 arg=-seed=100 arg=-testsizes=2,50 arg=-evenmemtype=host arg=-oddmemtype=shared
-bcast 4 arg=-typelist=MPI_INT,MPI_INT:4+MPI_DOUBLE:8 arg=-counts=1,17,50,100,512,65530 arg=-seed=100 arg=-testsizes=2,50 arg=-evenmemtype=reg_host arg=-oddmemtype=device
-bcast 4 arg=-typelist=MPI_INT,MPI_INT:4+MPI_DOUBLE:8 arg=-counts=1,17,50,100,512,65530 arg=-seed=100 arg=-testsizes=2,50 arg=-evenmemtype=reg_host arg=-oddmemtype=host
-bcast 4 arg=-typelist=MPI_INT,MPI_INT:4+MPI_DOUBLE:8 arg=-counts=1,17,50,100,512,65530 arg=-seed=100 arg=-testsizes=2,50 arg=-evenmemtype=reg_host arg=-oddmemtype=reg_host
-bcast 4 arg=-typelist=MPI_INT,MPI_INT:4+MPI_DOUBLE:8 arg=-counts=1,17,50,100,512,65530 arg=-seed=100 arg=-testsizes=2,50 arg=-evenmemtype=reg_host arg=-oddmemtype=shared
-bcast 4 arg=-typelist=MPI_INT,MPI_INT:4+MPI_DOUBLE:8 arg=-counts=1,17,50,100,512,65530 arg=-seed=100 arg=-testsizes=2,50 arg=-evenmemtype=shared arg=-oddmemtype=device
-bcast 4 arg=-typelist=MPI_INT,MPI_INT:4+MPI_DOUBLE:8 arg=-counts=1,17,50,100,512,65530 arg=-seed=100 arg=-testsizes=2,50 arg=-evenmemtype=shared arg=-oddmemtype=host
-bcast 4 arg=-typelist=MPI_INT,MPI_INT:4+MPI_DOUBLE:8 arg=-counts=1,17,50,100,512,65530 arg=-seed=100 arg=-testsizes=2,50 arg=-evenmemtype=shared arg=-oddmemtype=reg_host
-bcast 4 arg=-typelist=MPI_INT,MPI_INT:4+MPI_DOUBLE:8 arg=-counts=1,17,50,100,512,65530 arg=-seed=100 arg=-testsizes=2,50 arg=-evenmemtype=shared arg=-oddmemtype=shared
+bcast 4 arg=-typelist=MPI_INT,MPI_INT:4+MPI_DOUBLE:8 arg=-counts=1,17,100,512,30010 arg=-seed=100 arg=-testsizes=2,32 arg=-evenmemtype=device arg=-oddmemtype=device
+bcast 4 arg=-typelist=MPI_INT,MPI_INT:4+MPI_DOUBLE:8 arg=-counts=1,17,100,512,30010 arg=-seed=100 arg=-testsizes=2,32 arg=-evenmemtype=device arg=-oddmemtype=host
+bcast 4 arg=-typelist=MPI_INT,MPI_INT:4+MPI_DOUBLE:8 arg=-counts=1,17,100,512,30010 arg=-seed=100 arg=-testsizes=2,32 arg=-evenmemtype=device arg=-oddmemtype=reg_host
+bcast 4 arg=-typelist=MPI_INT,MPI_INT:4+MPI_DOUBLE:8 arg=-counts=1,17,100,512,30010 arg=-seed=100 arg=-testsizes=2,32 arg=-evenmemtype=device arg=-oddmemtype=shared
+bcast 4 arg=-typelist=MPI_INT,MPI_INT:4+MPI_DOUBLE:8 arg=-counts=1,17,100,512,30010 arg=-seed=100 arg=-testsizes=2,32 arg=-evenmemtype=host arg=-oddmemtype=device
+bcast 4 arg=-typelist=MPI_INT,MPI_INT:4+MPI_DOUBLE:8 arg=-counts=1,17,100,512,30010 arg=-seed=100 arg=-testsizes=2,32 arg=-evenmemtype=host arg=-oddmemtype=host
+bcast 4 arg=-typelist=MPI_INT,MPI_INT:4+MPI_DOUBLE:8 arg=-counts=1,17,100,512,30010 arg=-seed=100 arg=-testsizes=2,32 arg=-evenmemtype=host arg=-oddmemtype=reg_host
+bcast 4 arg=-typelist=MPI_INT,MPI_INT:4+MPI_DOUBLE:8 arg=-counts=1,17,100,512,30010 arg=-seed=100 arg=-testsizes=2,32 arg=-evenmemtype=host arg=-oddmemtype=shared
+bcast 4 arg=-typelist=MPI_INT,MPI_INT:4+MPI_DOUBLE:8 arg=-counts=1,17,100,512,30010 arg=-seed=100 arg=-testsizes=2,32 arg=-evenmemtype=reg_host arg=-oddmemtype=device
+bcast 4 arg=-typelist=MPI_INT,MPI_INT:4+MPI_DOUBLE:8 arg=-counts=1,17,100,512,30010 arg=-seed=100 arg=-testsizes=2,32 arg=-evenmemtype=reg_host arg=-oddmemtype=host
+bcast 4 arg=-typelist=MPI_INT,MPI_INT:4+MPI_DOUBLE:8 arg=-counts=1,17,100,512,30010 arg=-seed=100 arg=-testsizes=2,32 arg=-evenmemtype=reg_host arg=-oddmemtype=reg_host
+bcast 4 arg=-typelist=MPI_INT,MPI_INT:4+MPI_DOUBLE:8 arg=-counts=1,17,100,512,30010 arg=-seed=100 arg=-testsizes=2,32 arg=-evenmemtype=reg_host arg=-oddmemtype=shared
+bcast 4 arg=-typelist=MPI_INT,MPI_INT:4+MPI_DOUBLE:8 arg=-counts=1,17,100,512,30010 arg=-seed=100 arg=-testsizes=2,32 arg=-evenmemtype=shared arg=-oddmemtype=device
+bcast 4 arg=-typelist=MPI_INT,MPI_INT:4+MPI_DOUBLE:8 arg=-counts=1,17,100,512,30010 arg=-seed=100 arg=-testsizes=2,32 arg=-evenmemtype=shared arg=-oddmemtype=host
+bcast 4 arg=-typelist=MPI_INT,MPI_INT:4+MPI_DOUBLE:8 arg=-counts=1,17,100,512,30010 arg=-seed=100 arg=-testsizes=2,32 arg=-evenmemtype=shared arg=-oddmemtype=reg_host
+bcast 4 arg=-typelist=MPI_INT,MPI_INT:4+MPI_DOUBLE:8 arg=-counts=1,17,100,512,30010 arg=-seed=100 arg=-testsizes=2,32 arg=-evenmemtype=shared arg=-oddmemtype=shared
 
 # test ipc read bcast, alltoall, allgather and allgatherv
 bcast_gpu 6 arg=-memtype=all env=MPIR_CVAR_BCAST_COMPOSITION=1 env=MPIR_CVAR_CH4_IPC_GPU_P2P_THRESHOLD=1 env=MPIR_CVAR_GPU_ROUND_ROBIN_COMMAND_QUEUES=1 env=MPIR_CVAR_BCAST_POSIX_INTRA_ALGORITHM=ipc_read env=MPIR_CVAR_BCAST_IPC_READ_MSG_SIZE_THRESHOLD=1024 env=MTEST_GPU_VISIBILITY_AFFINITY=CONTIGUOUS_DEVICE

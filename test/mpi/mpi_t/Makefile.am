@@ -15,7 +15,8 @@ noinst_PROGRAMS =     \
     mpit_isendirecv \
     mpit_vars   \
     cvarwrite   \
-    getindex
+    getindex    \
+    pvar_all_handles
 
 if NOT_STRICTMPI
 noinst_PROGRAMS += \

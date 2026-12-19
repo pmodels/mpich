@@ -139,13 +139,13 @@ Used in functions: `MPIDI_Allreduce_intra_composition_delta`
 
 ### MPIR_CVAR_ALLREDUCE_CCL
 
-Selects the collective communication library backend used by the CCL allreduce wrapper. It is used only when the CCL allreduce algorithm is selected, such as by forcing `MPIR_CVAR_ALLREDUCE_INTRA_ALGORITHM` to `ccl` or by collective tuning selection. When the selected backend is unavailable or cannot handle the reduction arguments, the wrapper falls back to the internally selected Allreduce algorithm.
+Selects the collective communication library backend used by the CCL allreduce algorithm. It is used only when the CCL allreduce algorithm is selected, such as by forcing `MPIR_CVAR_ALLREDUCE_INTRA_ALGORITHM` to `ccl` or by collective tuning selection. The algorithm is available only when the selected backend is built in, all buffers are device memory under `MPIR_CVAR_ENABLE_GPU_COLL`, and the backend supports the operation and datatype; otherwise a forced selection follows `MPIR_CVAR_COLLECTIVE_FALLBACK`.
 
-* auto - default, selects an available CCL backend for the CCL allreduce wrapper.
-* nccl - selects NCCL for the CCL allreduce wrapper.
-* rccl - selects RCCL for the CCL allreduce wrapper.
+* auto - default, NCCL if built in, otherwise RCCL.
+* nccl - selects NCCL for the CCL allreduce algorithm.
+* rccl - selects RCCL for the CCL allreduce algorithm.
 
-Used in functions: `get_ccl_from_string`, `MPIR_Allreduce_intra_ccl`
+Used in functions: `MPIR_CCL_allreduce_backend`
 
 ### MPIR_CVAR_ALLREDUCE_COMPOSITION
 
@@ -2113,7 +2113,7 @@ Used in functions: `MPIDI_OFI_do_put`, `MPIDI_OFI_do_get`, `MPIDI_UCX_recv`, `do
 
 Sets the minimum send message size, in bytes, for selecting the CMA-based single-copy protocol for intranode communication. It is used only when MPICH is built with the CMA shared-memory submodule and `MPIR_CVAR_CH4_CMA_ENABLE` is enabled; datatypes whose contiguous-block count exceeds the CMA iovec limit are not selected for CMA. When active, this CVAR sets the point-to-point size threshold for eligible CMA-based IPC transfers.
 
-* 8192 - default, select CMA-based single-copy IPC transfers for eligible messages of at least 8192 bytes.
+* 16384 - default, select CMA-based single-copy IPC transfers for eligible messages of at least 16384 bytes.
 * integer - select CMA-based single-copy IPC transfers for eligible messages whose size is greater than or equal to the specified byte threshold.
 
 Used in functions: `MPIDI_CMA_get_ipc_attr`
@@ -2175,7 +2175,7 @@ Used in functions: `MPIDI_IPCI_is_repeat_addr`
 
 Sets the minimum send message size, in bytes, for selecting the XPMEM-based single-copy protocol for intranode communication. It is used only when MPICH is built with the XPMEM shared-memory submodule and `MPIR_CVAR_CH4_XPMEM_ENABLE` is enabled; selection also requires the message size not to exceed `MPIR_CVAR_CH4_IPC_XPMEM_P2P_UPPER_THRESHOLD` when that upper threshold is active, and requires repeated-address detection for the buffer. When active, this CVAR sets the point-to-point size threshold for eligible XPMEM-based IPC transfers.
 
-* 65536 - default, select XPMEM-based single-copy IPC transfers for eligible messages of at least 65536 bytes.
+* 8192 - default, select XPMEM-based single-copy IPC transfers for eligible messages of at least 8192 bytes.
 * integer - select XPMEM-based single-copy IPC transfers for eligible messages whose size is greater than or equal to the specified byte threshold.
 
 Used in functions: `MPIDI_XPMEM_get_ipc_attr`
@@ -3123,14 +3123,14 @@ Used in functions: `win_init`
 
 ### MPIR_CVAR_INTERFACE_HOSTNAME
 
-Specifies the hostname or IP address advertised for this process when the CH3 nemesis TCP netmod or the CH3 sock channel builds its business card, so other processes use that address when connecting to it. In nemesis TCP it is used only when `MPIR_CVAR_NEMESIS_TCP_NETWORK_IFACE` is not set; setting both is an error. If this CVAR is not set, nemesis TCP falls back to the PMI hostname, then a per-rank interface hostname environment variable, and then local processor/interface lookup; the sock channel skips the PMI hostname step. When active, this CVAR sets the advertised host description and socket address used for TCP connections to this process.
+Specifies the hostname or IP address advertised for this process when the CH3 nemesis TCP netmod or the CH3 sock channel builds its business card, so other processes use that address when connecting to it. In nemesis TCP it is used only when `MPIR_CVAR_NEMESIS_TCP_NETWORK_IFACE` is not set; setting both is an error. If this CVAR is not set, nemesis TCP falls back to the PMI hostname, then a per-rank interface hostname environment variable, and then local processor/interface lookup; the sock channel skips the PMI hostname step. When active, this CVAR sets the advertised host description and socket address used for TCP connections to this process. In CH4 OFI with the sockets or tcp provider, it is passed to `fi_getinfo` as the source node with `FI_SOURCE`, so the provider binds to that address instead of its first non-loopback interface (for example, `127.0.0.1` keeps a single-node run on the loopback interface); other providers ignore it.
 
 * NULL - default, do not set an advertised hostname or IP address through this CVAR.
 * string - hostname or IP address to advertise for connections to this process.
 
 Alternate name: MPIR_CVAR_CH3_INTERFACE_HOSTNAME
 
-Used in functions: `GetSockInterfaceAddr`, `MPID_nem_tcp_get_business_card`, `MPIDU_CH3U_GetSockInterfaceAddr`, `MPIDI_CH3I_Sock_get_host_description`
+Used in functions: `GetSockInterfaceAddr`, `MPID_nem_tcp_get_business_card`, `MPIDU_CH3U_GetSockInterfaceAddr`, `MPIDI_CH3I_Sock_get_host_description`, `get_src_node`
 
 ### MPIR_CVAR_NEMESIS_ENABLE_CKPOINT
 
@@ -3550,7 +3550,7 @@ Used in functions: `MPID_nem_lmt_RndvSend`, `pkt_CTS_handler`, `MPIR_Request_is_
 
 Controls whether MPICH initializes GPU support, enables GPU pointer detection and GPU-aware helper paths, reports supported GPU memory kinds, initializes Yaksa with GPU support, enables CH4 IPC GPU setup when the GPU SHM module is built, and requests OFI HMEM capability when OFI HMEM is enabled. During initialization, MPICH may set this CVAR to disabled if no GPU devices are found. Compile-time GPU support and per-thread GPU disable state can also prevent GPU helper paths from being used.
 
-* 0 - Disables MPICH GPU support and treats buffers as host memory for internal GPU queries.
+* 0 - Disables MPICH GPU support and treats buffers as host memory for internal GPU queries. Memory allocated by a GPU runtime, including host memory such as Level Zero host USM (`zeMemAllocHost`, `sycl::malloc_host`), is then unsupported as an MPI buffer: it can fail in the intranode single-copy paths (CMA, XPMEM) and in the netmod.
 * 1 - default, enables MPICH GPU support when GPU support is available and devices are present.
 
 Used in functions: `MPII_init_gpu`, `MPII_finalize_gpu`, `MPIR_get_supported_memory_kinds`, `init_gpu_kinds`, `MPIDI_IPC_comm_bootstrap`, `MPID_Init`, `MPIDI_OFI_init_hints`, `MPIR_Typerep_init`, `MPIR_GPU_query_support_impl`, `MPIDI_GPU_init_local`
@@ -3575,12 +3575,12 @@ Used in functions: `MPIDU_Thread_yield`
 
 ### MPIR_CVAR_ERROR_CHECKING
 
-Controls whether MPICH performs runtime error checks, typically to validate inputs to MPI routines. It is used during local process attribute initialization to set `MPIR_Process.do_error_checks`, and it does not rely on any other CVAR being enabled. This CVAR is effective only when MPICH is configured with runtime error-checking control; builds without error checking disable these checks, and builds with non-runtime error checking enable them unconditionally. When active, this CVAR enables runtime MPI error checking.
+Controls whether MPICH performs runtime error checks, typically to validate inputs to MPI routines. It is used to set `MPIR_Process.do_error_checks`, first during MPI_T initialization, so that `MPI_T` functions check their arguments before `MPI_Init`, and again in `MPI_Init` in case a tool has changed the CVAR in between. It does not rely on any other CVAR being enabled. This CVAR is effective only when MPICH is configured with runtime error-checking control; builds without error checking disable these checks, and builds with non-runtime error checking enable them unconditionally. When active, this CVAR enables runtime MPI error checking.
 
 * true - default, enable runtime MPI error checking when MPICH is configured for runtime error-checking control.
 * false - disable runtime MPI error checking when MPICH is configured for runtime error-checking control.
 
-Used in functions: `MPII_init_local_proc_attrs`
+Used in functions: `MPIR_T_env_init`, `MPII_init_local_proc_attrs`
 
 ### MPIR_CVAR_GPU_HANDLE_CACHE_SIZE
 
