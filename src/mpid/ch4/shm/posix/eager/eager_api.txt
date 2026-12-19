@@ -1,6 +1,6 @@
 # noinline
-int shm_size(int local_size);
-int shm_vci_size(int local_size, int max_vci);
+MPI_Aint shm_size(int local_size);
+MPI_Aint shm_vci_size(int local_size, int max_vci);
 int init(void *slab, int rank, int size);
 int set_vcis(void *slab, MPIR_Comm * comm, int num_vcis);
 int finalize(void);

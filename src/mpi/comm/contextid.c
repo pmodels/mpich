@@ -621,6 +621,10 @@ static int sched_cb_commit_comm(MPIR_Comm * comm, int tag, void *state)
     int mpi_errno = MPI_SUCCESS;
     struct gcn_state *st = state;
 
+    /* We can't safely call blocking bcast(new_comm->seq). Disable vcis_enabled.
+     * Effectively we require blocking communicator creation to use multiple VCIs.
+     */
+    st->new_comm->vcis_enabled = false;
     mpi_errno = MPIR_Comm_commit(st->new_comm);
     MPIR_ERR_CHECK(mpi_errno);
 

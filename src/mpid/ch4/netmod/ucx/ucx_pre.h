@@ -59,6 +59,7 @@ typedef union {
 } MPIDI_UCX_request_t;
 
 typedef struct {
+    bool is_in_send;
     union {
         struct {
             int handler_id;
@@ -73,6 +74,7 @@ typedef struct {
     } u;
 } MPIDI_UCX_am_request_t;
 
+#define MPIDI_UCX_AM_REQUEST(req,field) ((req)->dev.ch4.am.netmod_am.ucx.field)
 #define MPIDI_UCX_AM_SEND_REQUEST(req,field) ((req)->dev.ch4.am.netmod_am.ucx.u.send.field)
 #define MPIDI_UCX_AM_RECV_REQUEST(req,field) ((req)->dev.ch4.am.netmod_am.ucx.u.recv.field)
 
@@ -90,14 +92,16 @@ typedef struct MPIDI_UCX_win_info {
     uint32_t disp;
 } MPIDI_UCX_win_info_t;
 
+/* Completion state of the RMA ops issued to a target since the last flush,
+ * ordered by how much is outstanding */
 typedef enum {
-    MPIDI_UCX_WIN_SYNC_UNSET = 0,
-    MPIDI_UCX_WIN_SYNC_FLUSH_LOCAL = 1, /* need both local and remote flush */
-    MPIDI_UCX_WIN_SYNC_FLUSH = 2        /* need only remote flush */
-} MPIDI_UCX_win_sync_flag_t;
+    MPIDI_UCX_WIN_ALL_CLEAR = 0,        /* nothing outstanding */
+    MPIDI_UCX_WIN_LOCAL_CLEAR = 1,      /* locally complete, remote completion pending */
+    MPIDI_UCX_WIN_ALL_PENDING = 2       /* local and remote completion pending */
+} MPIDI_UCX_win_sync_state_t;
 
 typedef struct MPIDI_UCX_win_target_sync {
-    MPIDI_UCX_win_sync_flag_t need_sync;        /* flag for op completion */
+    MPIDI_UCX_win_sync_state_t sync_state;
 } MPIDI_UCX_win_target_sync_t;
 
 typedef struct {
