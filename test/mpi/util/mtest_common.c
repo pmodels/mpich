@@ -833,7 +833,7 @@ void MTest_init_visibility_gpu()
         /* Get max subdevice ID */
         subdev_str = getenv("MTEST_GPU_VISIBILITY_SUBDEVICE_COUNT");
         if (subdev_str && *subdev_str) {
-            subdevice_count = atoi(dev_str);
+            subdevice_count = atoi(subdev_str);
         }
 
         if (device_count > 0) {
