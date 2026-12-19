@@ -88,6 +88,10 @@
   for fast GPU memcpy in put/get RMA paths. The GPU IPC handle cache is
   shared across CH4 and used by OFI for small GPU staging copies.
 
+# Dynamic windows no longer register the whole address space with OFI. RMA on
+  memory attached to a dynamic window now uses active messages, unless the
+  window is created with the "coll_attach" info hint.
+
 # MPIR_CVAR_CH4_GLOBAL_PROGRESS accepts the values normal, low, and high.
 
 # The default IPC thresholds are 8K for XPMEM (MPIR_CVAR_CH4_IPC_XPMEM_P2P_THRESHOLD)
