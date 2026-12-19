@@ -476,6 +476,46 @@ int MPL_gpu_get_current_dev_bdf(int *domain, int *bus, int *dev, int *func)
     goto fn_exit;
 }
 
+int MPL_gpu_get_buffer_bounds_and_id(const void *ptr, MPL_pointer_attr_t * attr,
+                                     void **pbase, uintptr_t * len, MPL_gpu_buffer_id_t * id)
+{
+    int mpl_err = MPL_SUCCESS;
+    CUresult curet;
+
+    /* query on the pointer's device, as MPL_gpu_get_buffer_bounds does */
+    int device_save;
+    cudaGetDevice(&device_save);
+    if (attr->device != device_save) {
+        cudaSetDevice(attr->device);
+    }
+
+    /* one call costs about the same as cuMemGetAddressRange alone */
+    CUpointer_attribute attrs[3] = {
+        CU_POINTER_ATTRIBUTE_BUFFER_ID, CU_POINTER_ATTRIBUTE_RANGE_START_ADDR,
+        CU_POINTER_ATTRIBUTE_RANGE_SIZE
+    };
+    unsigned long long buffer_id = 0;
+    CUdeviceptr start = 0;
+    size_t size = 0;
+    void *data[3] = { &buffer_id, &start, &size };
+    curet = cuPointerGetAttributes(3, attrs, data, (CUdeviceptr) ptr);
+
+    if (attr->device != device_save) {
+        cudaSetDevice(device_save);
+    }
+    CU_ERR_CHECK(curet);
+
+    *pbase = (void *) start;
+    *len = size;
+    *id = (MPL_gpu_buffer_id_t) buffer_id;
+
+  fn_exit:
+    return mpl_err;
+  fn_fail:
+    mpl_err = MPL_ERR_GPU_INTERNAL;
+    goto fn_exit;
+}
+
 int MPL_gpu_get_buffer_bounds(const void *ptr, void **pbase, uintptr_t * len)
 {
     int mpl_err = MPL_SUCCESS;

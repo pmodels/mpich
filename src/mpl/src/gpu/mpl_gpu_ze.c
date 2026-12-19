@@ -1737,6 +1737,15 @@ int MPL_gpu_get_dev_id_from_attr(MPL_pointer_attr_t * attr)
     return dev_id;
 }
 
+int MPL_gpu_get_buffer_bounds_and_id(const void *ptr, MPL_pointer_attr_t * attr,
+                                     void **pbase, uintptr_t * len, MPL_gpu_buffer_id_t * id)
+{
+    int mpl_err = MPL_gpu_get_buffer_bounds(ptr, pbase, len);
+    /* zeMemGetAllocProperties in MPL_gpu_query_pointer_attr filled in the allocation's id */
+    *id = attr->device_attr.prop.id;
+    return mpl_err;
+}
+
 int MPL_gpu_get_buffer_bounds(const void *ptr, void **pbase, uintptr_t * len)
 {
     int mpl_err = MPL_SUCCESS;

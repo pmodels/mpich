@@ -448,6 +448,34 @@ int MPL_gpu_get_current_dev_bdf(int *domain, int *bus, int *dev, int *func)
     return MPL_ERR_GPU_INTERNAL;
 }
 
+int MPL_gpu_get_buffer_bounds_and_id(const void *ptr, MPL_pointer_attr_t * attr,
+                                     void **pbase, uintptr_t * len, MPL_gpu_buffer_id_t * id)
+{
+    int mpl_err = MPL_SUCCESS;
+    hipError_t ret;
+
+    hipPointer_attribute attrs[3] = {
+        HIP_POINTER_ATTRIBUTE_BUFFER_ID, HIP_POINTER_ATTRIBUTE_RANGE_START_ADDR,
+        HIP_POINTER_ATTRIBUTE_RANGE_SIZE
+    };
+    unsigned long long buffer_id = 0;
+    hipDeviceptr_t start = 0;
+    size_t size = 0;
+    void *data[3] = { &buffer_id, &start, &size };
+    ret = hipDrvPointerGetAttributes(3, attrs, data, (hipDeviceptr_t) ptr);
+    HIP_ERR_CHECK(ret);
+
+    *pbase = (void *) start;
+    *len = size;
+    *id = (MPL_gpu_buffer_id_t) buffer_id;
+
+  fn_exit:
+    return mpl_err;
+  fn_fail:
+    mpl_err = MPL_ERR_GPU_INTERNAL;
+    goto fn_exit;
+}
+
 int MPL_gpu_get_buffer_bounds(const void *ptr, void **pbase, uintptr_t * len)
 {
     int mpl_err = MPL_SUCCESS;

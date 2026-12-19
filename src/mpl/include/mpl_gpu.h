@@ -144,6 +144,11 @@ int MPL_gpu_local_to_global_dev_id(int local_dev_id);
 
 int MPL_gpu_get_dev_id_from_attr(MPL_pointer_attr_t * attr);
 int MPL_gpu_get_buffer_bounds(const void *ptr, void **pbase, uintptr_t * len);
+/* The base, length and buffer ID of the allocation that contains ptr. attr holds ptr's
+ * attributes from MPL_gpu_query_pointer_attr. The buffer ID is unique to the allocation,
+ * so it tells a new allocation from a freed one at the same address. */
+int MPL_gpu_get_buffer_bounds_and_id(const void *ptr, MPL_pointer_attr_t * attr,
+                                     void **pbase, uintptr_t * len, MPL_gpu_buffer_id_t * id);
 int MPL_gpu_get_root_device(int dev_id);
 int MPL_gpu_get_current_dev_bdf(int *domain, int *bus, int *dev, int *func);
 

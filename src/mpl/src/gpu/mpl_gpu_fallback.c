@@ -122,6 +122,13 @@ int MPL_gpu_local_to_global_dev_id(int local_dev_id)
     return -1;
 }
 
+int MPL_gpu_get_buffer_bounds_and_id(const void *ptr, MPL_pointer_attr_t * attr,
+                                     void **pbase, uintptr_t * len, MPL_gpu_buffer_id_t * id)
+{
+    *id = 0;
+    return MPL_SUCCESS;
+}
+
 int MPL_gpu_get_buffer_bounds(const void *ptr, void **pbase, uintptr_t * len)
 {
     return MPL_SUCCESS;
