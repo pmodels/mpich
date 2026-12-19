@@ -35,24 +35,34 @@ MPL_dbg_class MPIDI_IPCI_DBG_GENERAL;
 
 bool MPIDI_IPCI_is_ready = false;
 
-int MPIDI_IPCI_is_repeat_addr(const void *addr)
+/* Count how often the buffer at addr is sent. buffer_id identifies the allocation (0 for
+ * host memory): a new allocation at an address that was freed starts over, since the
+ * address alone would make it look like a repeat. */
+int MPIDI_IPCI_is_repeat_addr(const void *addr, uint64_t buffer_id)
 {
     if (!MPIR_CVAR_CH4_IPC_MAP_REPEAT_ADDR) {
         return 0;
     }
 #define MAX_REPEAT_ADDRS 50     /* a bit arbitrary - TODO: make it tunable */
     static const void *repeat_addr[MAX_REPEAT_ADDRS] = { 0 };
+    static uint64_t repeat_addr_id[MAX_REPEAT_ADDRS];
     static int repeat_addr_count[MAX_REPEAT_ADDRS];
     static int addr_idx = 0;
 
     for (int i = 0; i < MAX_REPEAT_ADDRS; i++) {
         if (addr == repeat_addr[i]) {
+            if (repeat_addr_id[i] != buffer_id) {
+                repeat_addr_id[i] = buffer_id;
+                repeat_addr_count[i] = 0;
+                return 0;
+            }
             repeat_addr_count[i]++;
             return repeat_addr_count[i];
         }
     }
 
     repeat_addr[addr_idx] = addr;
+    repeat_addr_id[addr_idx] = buffer_id;
     repeat_addr_count[addr_idx] = 0;
     addr_idx = (addr_idx + 1) % MAX_REPEAT_ADDRS;
     return 0;

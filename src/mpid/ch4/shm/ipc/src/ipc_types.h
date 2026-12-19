@@ -51,7 +51,7 @@ extern bool MPIDI_IPCI_is_ready;
 
 #define MPIDI_IPCI_REQUEST(req, field)      ((req)->dev.ch4.am.shm_am.ipc.field)
 
-int MPIDI_IPCI_is_repeat_addr(const void *addr);
+int MPIDI_IPCI_is_repeat_addr(const void *addr, uint64_t buffer_id);
 
 /* Sub-layer post headers pre-declare functions that cross sub-layer boundaries.
  * Include them here so any file that depends on IPC types also gets the
