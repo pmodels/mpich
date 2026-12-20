@@ -417,9 +417,8 @@ static void create_dt_map(struct fid_ep *ep)
     dtsize[FI_LONG_DOUBLE] = sizeof(long double);
     dtsize[FI_LONG_DOUBLE_COMPLEX] = sizeof(long double complex);
 
-    /* when atomics are disabled and atomics capability are not
-     * enabled call of fi_atomic*** may crash */
-    MPIR_Assert(MPIDI_OFI_ENABLE_ATOMICS);
+    /* without the atomics capability, call of fi_atomic*** may crash */
+    MPIR_Assert(MPIDI_OFI_global.settings.have_atomics);
 
     memset(MPIDI_OFI_global.win_op_table, 0, sizeof(MPIDI_OFI_global.win_op_table));
 
@@ -454,8 +453,8 @@ static void create_dt_map(struct fid_ep *ep)
 
 void MPIDI_OFI_index_datatypes(struct fid_ep *ep)
 {
-    /* do not generate map when atomics are not enabled */
-    if (MPIDI_OFI_ENABLE_ATOMICS) {
+    /* do not generate map when the provider has no atomics */
+    if (MPIDI_OFI_global.settings.have_atomics) {
         create_dt_map(ep);
     }
 }
