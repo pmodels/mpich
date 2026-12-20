@@ -184,6 +184,9 @@ static int find_provider(struct fi_info **prov_out)
         mpi_errno = MPIDI_OFI_init_hints(hints);
         hints->fabric_attr->prov_name = MPL_strdup(provname);
         hints->caps = prov->caps;
+        /* atomics are only a preference, ask for the ordering that the provider has */
+        uint64_t atomic_order = (prov->caps & FI_ATOMICS) ? prov->tx_attr->msg_order : 0;
+        hints->tx_attr->msg_order &= atomic_order | ~MPIDI_OFI_ATOMIC_ORDER_FLAGS;
 
         const char *src_node = get_src_node(provname);
         uint64_t getinfo_flags = src_node ? FI_SOURCE : 0;
@@ -215,6 +218,13 @@ static int find_provider(struct fi_info **prov_out)
         const char *src_node = get_src_node(MPIDI_OFI_PROV_NAME);
         ret = fi_getinfo(required_version, src_node, NULL, src_node ? FI_SOURCE : 0ULL, hints,
                          &prov_list);
+        if ((ret || prov_list == NULL) && !MPIDI_OFI_ENABLE_TRIGGERED) {
+            /* atomics are only a preference, unless needed by triggered ops */
+            hints->caps &= ~FI_ATOMICS;
+            hints->tx_attr->msg_order &= ~MPIDI_OFI_ATOMIC_ORDER_FLAGS;
+            ret = fi_getinfo(required_version, src_node, NULL, src_node ? FI_SOURCE : 0ULL, hints,
+                             &prov_list);
+        }
         MPIR_ERR_CHKANDJUMP(prov_list == NULL, mpi_errno, MPI_ERR_OTHER, "**ofid_getinfo");
 
         int set_number = MPIDI_OFI_get_set_number(prov_list->fabric_attr->prov_name);
