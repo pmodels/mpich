@@ -66,8 +66,6 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_gpu_rma_enabled(const void *ptr)
 
 MPL_STATIC_INLINE_PREFIX void MPIDI_OFI_query_acc_atomic_support(MPI_Datatype dt, int query_type,
                                                                  MPI_Op op,
-                                                                 MPIR_Win * win,
-                                                                 MPIDI_winattr_t winattr,
                                                                  enum fi_datatype *fi_dt,
                                                                  enum fi_op *fi_op,
                                                                  MPI_Aint * count,
@@ -104,29 +102,6 @@ MPL_STATIC_INLINE_PREFIX void MPIDI_OFI_query_acc_atomic_support(MPI_Datatype dt
                         query_type == MPIDI_OFI_QUERY_COMPARE_ATOMIC_COUNT);
             break;
     }
-
-    /* If same_op_no_op is set, we also check other processes' atomic status.
-     * We have to always fallback to AM unless all possible reduce and cswap
-     * operations are supported by provider. This is because the noop process
-     * does not know what the same_op is on the other processes, which might be
-     * unsupported (e.g., maxloc). Thus, the noop process has to always use AM, and
-     * other processes have to also only use AM in order to ensure atomicity with
-     * atomic get. The user can use which_accumulate_ops hint to specify used reduce
-     * and cswap operations.
-     * We calculate the max count of all specified ops for each datatype at window
-     * creation or info set. dtypes_max_count[dt_index] is the provider allowed
-     * count for all possible ops. It is 0 if any of the op is not supported and
-     * is a positive value if all ops are supported.
-     * Current <datatype, op> can become hw atomic only when both local op and all
-     * possible remote op are atomic. */
-
-    /* We use the minimal max_count of local op and any possible remote op as the limit
-     * to validate dt_size in later check. We assume the limit should be symmetric on
-     * all processes as long as the hint correctly contains the local op.*/
-    MPIR_Assert(*count >= (size_t) MPIDI_OFI_WIN(win).acc_hint->dtypes_max_count[dt_index]);
-
-    if (winattr & MPIDI_WINATTR_ACCU_SAME_OP_NO_OP)
-        *count = (size_t) MPIDI_OFI_WIN(win).acc_hint->dtypes_max_count[dt_index];
 
     MPL_DBG_MSG_FMT(MPIDI_CH4_DBG_GENERAL, VERBOSE,
                     (MPL_DBG_FDEST, "Query atomics support: max_count 0x%lx, dtsize 0x%lx", *count,
@@ -625,19 +600,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_mpi_compare_and_swap(const void *origin_ad
     int vci = MPIDI_WIN(win, am_vci);
     int vci_target = MPIDI_WIN_TARGET_VCI(win, target_rank);
 
-    if (
-#ifndef MPIDI_CH4_DIRECT_NETMOD
-           /* We have to disable network-based atomics in auto mode.
-            * Because concurrent atomics may be performed by CPU (e.g., op
-            * over shared memory, or op issues to process-self.
-            * If ACCU_NO_SHM is set, then all above ops are issued
-            * via network thus we can safely use network-based atomics. */
-           !(winattr & MPIDI_WINATTR_ACCU_NO_SHM) ||
-#endif
-           !MPIDI_OFI_ENABLE_RMA || !MPIDI_OFI_ENABLE_ATOMICS ||
-           !(winattr & MPIDI_WINATTR_NM_REACHABLE) ||
-           !MPIDI_OFI_gpu_rma_enabled(origin_addr) ||
-           !MPIDI_OFI_gpu_rma_enabled(compare_addr) || !MPIDI_OFI_gpu_rma_enabled(result_addr)) {
+    if (!(winattr & MPIDI_WINATTR_NM_NATIVE_ATOMICS)) {
         MPIDI_OFI_register_am_bufs();
         mpi_errno =
             MPIDIG_mpi_compare_and_swap(origin_addr, compare_addr, result_addr, datatype,
@@ -653,30 +616,31 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_mpi_compare_and_swap(const void *origin_ad
     if (bytes == 0)
         goto fn_exit;
 
+    MPIDI_OFI_CHECK_ATOMICS(MPIDI_OFI_gpu_rma_enabled(origin_addr) &&
+                            MPIDI_OFI_gpu_rma_enabled(compare_addr) &&
+                            MPIDI_OFI_gpu_rma_enabled(result_addr),
+                            "the NIC cannot access a buffer");
+
     /* prepare remote addr and mr key.
-     * Continue native path only when all segments are in the same registered memory region */
+     * All segments must be in the same registered memory region */
     bool target_mr_found;
     MPIDI_OFI_target_mr_t target_mr;
-    target_mr_found = MPIDI_OFI_prepare_target_mr(target_rank, target_disp, bytes, 0,
-                                                  win, winattr, &target_mr);
-    if (unlikely(!target_mr_found))
-        goto am_fallback;
+    target_mr_found = (winattr & MPIDI_WINATTR_NM_REACHABLE) &&
+        MPIDI_OFI_prepare_target_mr(target_rank, target_disp, bytes, 0, win, winattr, &target_mr);
+    MPIDI_OFI_CHECK_ATOMICS(target_mr_found, "the target memory is not registered");
 
     buffer = MPIR_get_contig_ptr(origin_addr, true_lb);
     rbuffer = MPIR_get_contig_ptr(result_addr, true_lb);
 
     MPIDI_OFI_query_acc_atomic_support(datatype, MPIDI_OFI_QUERY_COMPARE_ATOMIC_COUNT, MPI_OP_NULL,
-                                       win, winattr, &fi_dt, &fi_op, &max_count, &dt_size);
-    if (max_count == 0)
-        goto am_fallback;
+                                       &fi_dt, &fi_op, &max_count, &dt_size);
+    MPIDI_OFI_CHECK_ATOMICS(max_count > 0, "the provider does not support the op and datatype");
 
     max_size = MPIDI_OFI_check_acc_order_size(win, dt_size);
     /* It's impossible to transfer data if buffer size is smaller than basic datatype size.
      *  TODO: we assume all processes should use the same max_size and dt_size, true ? */
-    if (max_size < dt_size)
-        goto am_fallback;
-    /* Ensure completion of outstanding AMs for atomicity. */
-    MPIDIG_wait_am_acc(win, target_rank);
+    MPIDI_OFI_CHECK_ATOMICS(max_size >= dt_size,
+                            "the provider does not support the accumulate_ordering for the size");
 
     originv.addr = (void *) buffer;
     originv.count = 1;
@@ -717,14 +681,6 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_mpi_compare_and_swap(const void *origin_ad
     return mpi_errno;
   fn_fail:
     goto fn_exit;
-  am_fallback:
-    /* Wait for OFI case to complete for atomicity.
-     * For now, there is no FI flag to track atomic only ops, we use RMA level cntr. */
-    MPID_THREAD_VCI_ENTER(vci);
-    MPIDI_OFI_win_do_progress(win, vci);
-    MPID_THREAD_VCI_EXIT(vci);
-    return MPIDIG_mpi_compare_and_swap(origin_addr, compare_addr, result_addr, datatype,
-                                       target_rank, target_disp, win);
 }
 
 MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_do_accumulate(const void *origin_addr,
@@ -756,102 +712,83 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_do_accumulate(const void *origin_addr,
     if (origin_bytes == 0)
         goto null_op_exit;
 
+    MPIDI_OFI_CHECK_ATOMICS(MPIDI_OFI_gpu_rma_enabled(origin_addr),
+                            "the NIC cannot access the buffer");
+    MPIDI_OFI_CHECK_ATOMICS(origin_contig && target_contig, "a datatype is not contiguous");
+
     int vci = MPIDI_WIN(win, am_vci);
     int vci_target = MPIDI_WIN_TARGET_VCI(win, target_rank);
 
     /* prepare remote addr and mr key.
-     * Continue native path only when all segments are in the same registered memory region */
+     * All segments must be in the same registered memory region */
     bool target_mr_found;
     MPIDI_OFI_target_mr_t target_mr;
-    target_mr_found = MPIDI_OFI_prepare_target_mr(target_rank,
-                                                  target_disp, target_extent, target_true_lb,
-                                                  win, winattr, &target_mr);
-    if (unlikely(!target_mr_found))
-        goto am_fallback;
+    target_mr_found = (winattr & MPIDI_WINATTR_NM_REACHABLE) &&
+        MPIDI_OFI_prepare_target_mr(target_rank,
+                                    target_disp, target_extent, target_true_lb,
+                                    win, winattr, &target_mr);
+    MPIDI_OFI_CHECK_ATOMICS(target_mr_found, "the target memory is not registered");
 
-    /* contiguous messages */
-    if (origin_contig && target_contig) {
-        MPI_Datatype basic_type;
-        enum fi_op fi_op;
-        enum fi_datatype fi_dt;
-        MPI_Aint max_count, max_size, dt_size, basic_count;
+    MPI_Datatype basic_type;
+    enum fi_op fi_op;
+    enum fi_datatype fi_dt;
+    MPI_Aint max_count, max_size, dt_size, basic_count;
 
-        /* accept only same predefined basic datatype */
-        MPIDI_OFI_GET_BASIC_TYPE(target_datatype, basic_type);
-        MPIR_Assert(basic_type != MPI_DATATYPE_NULL);
+    /* accept only same predefined basic datatype */
+    MPIDI_OFI_GET_BASIC_TYPE(target_datatype, basic_type);
+    MPIR_Assert(basic_type != MPI_DATATYPE_NULL);
 
-        /* query atomics max count support */
-        MPIDI_OFI_query_acc_atomic_support(basic_type, MPIDI_OFI_QUERY_ATOMIC_COUNT,
-                                           op, win, winattr, &fi_dt, &fi_op, &max_count, &dt_size);
-        if (max_count == 0)
-            goto am_fallback;
+    /* query atomics max count support */
+    MPIDI_OFI_query_acc_atomic_support(basic_type, MPIDI_OFI_QUERY_ATOMIC_COUNT,
+                                       op, &fi_dt, &fi_op, &max_count, &dt_size);
+    MPIDI_OFI_CHECK_ATOMICS(max_count > 0, "the provider does not support the op and datatype");
 
-        /* query ordering max size support */
-        max_size = MPIDI_OFI_check_acc_order_size(win, max_count * dt_size);
-        max_size = MPL_MIN(max_size, MPIDI_OFI_global.max_msg_size);
-        /* fall back to active message if cannot send all data in one message */
-        if (max_size < target_bytes)
-            goto am_fallback;
-        basic_count = target_bytes / dt_size;
-        MPIR_Assert(target_bytes % dt_size == 0);
+    /* all data must fit in one message */
+    max_size = MPL_MIN(max_count * dt_size, MPIDI_OFI_global.max_msg_size);
+    MPIDI_OFI_CHECK_ATOMICS(max_size >= target_bytes,
+                            "the count is over the limit of the provider");
+    MPIDI_OFI_CHECK_ATOMICS(MPIDI_OFI_check_acc_order_size(win, target_bytes) >= target_bytes,
+                            "the provider does not support the accumulate_ordering for the size");
+    basic_count = target_bytes / dt_size;
+    MPIR_Assert(target_bytes % dt_size == 0);
 
-        /* Ensure completion of outstanding AMs for atomicity. */
-        MPIDIG_wait_am_acc(win, target_rank);
-
-        MPID_THREAD_VCI_ENTER(vci);
-        uint64_t flags;
-        if (sigreq) {
-            MPIDI_OFI_REQUEST_CREATE(*sigreq, MPIR_REQUEST_KIND__RMA, vci);
-            flags = FI_COMPLETION | FI_DELIVERY_COMPLETE;
-        } else {
-            flags = FI_DELIVERY_COMPLETE;
-        }
-
-        struct fi_ioc originv;
-        struct fi_rma_ioc targetv;
-        struct fi_msg_atomic msg;
-
-        originv.addr = MPIR_get_contig_ptr(origin_addr, origin_true_lb);
-        originv.count = basic_count;
-        targetv.addr = target_mr.addr + target_true_lb;
-        targetv.count = basic_count;
-        targetv.key = target_mr.mr_key;
-
-        void *desc = NULL;
-        MPIDI_OFI_gpu_rma_register(originv.addr, dt_size * basic_count, NULL, win, nic_target,
-                                   &desc);
-
-        msg.msg_iov = &originv;
-        msg.desc = &desc;
-        msg.iov_count = 1;
-        msg.addr = MPIDI_OFI_av_to_phys(addr, vci, 0, vci_target, nic_target);
-        msg.rma_iov = &targetv;
-        msg.rma_iov_count = 1;
-        msg.datatype = fi_dt;
-        msg.op = fi_op;
-        msg.context = NULL;
-        msg.data = 0;
-        MPIDI_OFI_INIT_CHUNK_CONTEXT(win, sigreq);
-        MPIDI_OFI_CALL_RETRY(fi_atomicmsg(MPIDI_OFI_WIN(win).ep, &msg, flags), vci, rdma_atomicto);
-        /* Complete signal request to inform completion to user. */
-        MPIDI_OFI_sigreq_complete(sigreq);
-        MPID_THREAD_VCI_EXIT(vci);
-        goto fn_exit;
+    MPID_THREAD_VCI_ENTER(vci);
+    uint64_t flags;
+    if (sigreq) {
+        MPIDI_OFI_REQUEST_CREATE(*sigreq, MPIR_REQUEST_KIND__RMA, vci);
+        flags = FI_COMPLETION | FI_DELIVERY_COMPLETE;
+    } else {
+        flags = FI_DELIVERY_COMPLETE;
     }
 
-  am_fallback:
-    /* Wait for OFI acc to complete for atomicity.
-     * For now, there is no FI flag to track atomic only ops, we use RMA level cntr. */
-    MPID_THREAD_VCI_ENTER(vci);
-    MPIDI_OFI_win_do_progress(win, vci);
+    struct fi_ioc originv;
+    struct fi_rma_ioc targetv;
+    struct fi_msg_atomic msg;
+
+    originv.addr = MPIR_get_contig_ptr(origin_addr, origin_true_lb);
+    originv.count = basic_count;
+    targetv.addr = target_mr.addr + target_true_lb;
+    targetv.count = basic_count;
+    targetv.key = target_mr.mr_key;
+
+    void *desc = NULL;
+    MPIDI_OFI_gpu_rma_register(originv.addr, dt_size * basic_count, NULL, win, nic_target, &desc);
+
+    msg.msg_iov = &originv;
+    msg.desc = &desc;
+    msg.iov_count = 1;
+    msg.addr = MPIDI_OFI_av_to_phys(addr, vci, 0, vci_target, nic_target);
+    msg.rma_iov = &targetv;
+    msg.rma_iov_count = 1;
+    msg.datatype = fi_dt;
+    msg.op = fi_op;
+    msg.context = NULL;
+    msg.data = 0;
+    MPIDI_OFI_INIT_CHUNK_CONTEXT(win, sigreq);
+    MPIDI_OFI_CALL_RETRY(fi_atomicmsg(MPIDI_OFI_WIN(win).ep, &msg, flags), vci, rdma_atomicto);
+    /* Complete signal request to inform completion to user. */
+    MPIDI_OFI_sigreq_complete(sigreq);
     MPID_THREAD_VCI_EXIT(vci);
-    if (sigreq)
-        mpi_errno = MPIDIG_mpi_raccumulate(origin_addr, origin_count, origin_datatype, target_rank,
-                                           target_disp, target_count, target_datatype, op, win,
-                                           sigreq);
-    else
-        mpi_errno = MPIDIG_mpi_accumulate(origin_addr, origin_count, origin_datatype, target_rank,
-                                          target_disp, target_count, target_datatype, op, win);
 
   fn_exit:
     MPIR_FUNC_EXIT;
@@ -897,111 +834,92 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_do_get_accumulate(const void *origin_addr
     if (target_bytes == 0)
         goto null_op_exit;
 
+    /* the origin buffer is not used with MPI_NO_OP */
+    MPIDI_OFI_CHECK_ATOMICS((op == MPI_NO_OP || MPIDI_OFI_gpu_rma_enabled(origin_addr)) &&
+                            MPIDI_OFI_gpu_rma_enabled(result_addr),
+                            "the NIC cannot access a buffer");
+    MPIDI_OFI_CHECK_ATOMICS((op == MPI_NO_OP || origin_contig) && target_contig &&
+                            result_contig, "a datatype is not contiguous");
+
     int vci = MPIDI_WIN(win, am_vci);
     int vci_target = MPIDI_WIN_TARGET_VCI(win, target_rank);
 
-    /* contiguous messages */
-    if (origin_contig && target_contig && result_contig) {
-        /* prepare remote addr and mr key.
-         * Continue native path only when all segments are in the same registered memory region */
-        bool target_mr_found;
-        MPIDI_OFI_target_mr_t target_mr;
-        target_mr_found = MPIDI_OFI_prepare_target_mr(target_rank,
-                                                      target_disp, target_extent, target_true_lb,
-                                                      win, winattr, &target_mr);
-        if (unlikely(!target_mr_found))
-            goto am_fallback;
+    /* prepare remote addr and mr key.
+     * All segments must be in the same registered memory region */
+    bool target_mr_found;
+    MPIDI_OFI_target_mr_t target_mr;
+    target_mr_found = (winattr & MPIDI_WINATTR_NM_REACHABLE) &&
+        MPIDI_OFI_prepare_target_mr(target_rank,
+                                    target_disp, target_extent, target_true_lb,
+                                    win, winattr, &target_mr);
+    MPIDI_OFI_CHECK_ATOMICS(target_mr_found, "the target memory is not registered");
 
-        MPI_Datatype basic_type;
-        enum fi_op fi_op;
-        enum fi_datatype fi_dt;
-        MPI_Aint max_count, max_size, dt_size, basic_count;
+    MPI_Datatype basic_type;
+    enum fi_op fi_op;
+    enum fi_datatype fi_dt;
+    MPI_Aint max_count, max_size, dt_size, basic_count;
 
-        /* accept only same predefined basic datatype */
-        MPIDI_OFI_GET_BASIC_TYPE(target_datatype, basic_type);
-        MPIR_Assert(basic_type != MPI_DATATYPE_NULL);
+    /* accept only same predefined basic datatype */
+    MPIDI_OFI_GET_BASIC_TYPE(target_datatype, basic_type);
+    MPIR_Assert(basic_type != MPI_DATATYPE_NULL);
 
-        /* query atomics max count support */
-        MPIDI_OFI_query_acc_atomic_support(basic_type, MPIDI_OFI_QUERY_FETCH_ATOMIC_COUNT,
-                                           op, win, winattr, &fi_dt, &fi_op, &max_count, &dt_size);
-        if (max_count == 0)
-            goto am_fallback;
+    /* query atomics max count support */
+    MPIDI_OFI_query_acc_atomic_support(basic_type, MPIDI_OFI_QUERY_FETCH_ATOMIC_COUNT,
+                                       op, &fi_dt, &fi_op, &max_count, &dt_size);
+    MPIDI_OFI_CHECK_ATOMICS(max_count > 0, "the provider does not support the op and datatype");
 
-        /* query ordering max size support */
-        max_size = MPIDI_OFI_check_acc_order_size(win, max_count * dt_size);
-        max_size = MPL_MIN(max_size, MPIDI_OFI_global.max_msg_size);
-        /* fall back to active message if cannot send all data in one message */
-        if (max_size < target_bytes)
-            goto am_fallback;
-        basic_count = target_bytes / dt_size;
-        MPIR_Assert(target_bytes % dt_size == 0);
+    /* all data must fit in one message */
+    max_size = MPL_MIN(max_count * dt_size, MPIDI_OFI_global.max_msg_size);
+    MPIDI_OFI_CHECK_ATOMICS(max_size >= target_bytes,
+                            "the count is over the limit of the provider");
+    MPIDI_OFI_CHECK_ATOMICS(MPIDI_OFI_check_acc_order_size(win, target_bytes) >= target_bytes,
+                            "the provider does not support the accumulate_ordering for the size");
+    basic_count = target_bytes / dt_size;
+    MPIR_Assert(target_bytes % dt_size == 0);
 
-        /* Ensure completion of outstanding AMs for atomicity. */
-        MPIDIG_wait_am_acc(win, target_rank);
-
-        MPID_THREAD_VCI_ENTER(vci);
-        uint64_t flags;
-        if (sigreq) {
-            MPIDI_OFI_REQUEST_CREATE(*sigreq, MPIR_REQUEST_KIND__RMA, vci);
-            flags = FI_COMPLETION | FI_DELIVERY_COMPLETE;
-        } else {
-            flags = FI_DELIVERY_COMPLETE;
-        }
-
-        struct fi_ioc originv, resultv;
-        struct fi_rma_ioc targetv;
-        struct fi_msg_atomic msg;
-
-        originv.addr = MPIR_get_contig_ptr(origin_addr, origin_true_lb);
-        originv.count = basic_count;
-        resultv.addr = MPIR_get_contig_ptr(result_addr, result_true_lb);
-        resultv.count = basic_count;
-        targetv.addr = target_mr.addr + target_true_lb;
-        targetv.count = basic_count;
-        targetv.key = target_mr.mr_key;
-
-        void *desc = NULL;
-        MPIDI_OFI_gpu_rma_register(originv.addr, dt_size * basic_count, NULL, win, nic_target,
-                                   &desc);
-        void *result_desc = NULL;
-        MPIDI_OFI_gpu_rma_register(resultv.addr, dt_size * basic_count, NULL, win, nic_target,
-                                   &result_desc);
-
-        msg.msg_iov = &originv;
-        msg.desc = &desc;
-        msg.iov_count = 1;
-        msg.addr = MPIDI_OFI_av_to_phys(addr, vci, 0, vci_target, nic_target);
-        msg.rma_iov = &targetv;
-        msg.rma_iov_count = 1;
-        msg.datatype = fi_dt;
-        msg.op = fi_op;
-        msg.context = NULL;
-        msg.data = 0;
-        MPIDI_OFI_INIT_CHUNK_CONTEXT(win, sigreq);
-        MPIDI_OFI_CALL_RETRY(fi_fetch_atomicmsg(MPIDI_OFI_WIN(win).ep, &msg, &resultv,
-                                                result_desc, 1, flags), vci, rdma_readfrom);
-        /* Complete signal request to inform completion to user. */
-        MPIDI_OFI_sigreq_complete(sigreq);
-        MPID_THREAD_VCI_EXIT(vci);
-        goto fn_exit;
+    MPID_THREAD_VCI_ENTER(vci);
+    uint64_t flags;
+    if (sigreq) {
+        MPIDI_OFI_REQUEST_CREATE(*sigreq, MPIR_REQUEST_KIND__RMA, vci);
+        flags = FI_COMPLETION | FI_DELIVERY_COMPLETE;
+    } else {
+        flags = FI_DELIVERY_COMPLETE;
     }
 
-  am_fallback:
-    /* Wait for OFI getacc to complete for atomicity.
-     * For now, there is no FI flag to track atomic only ops, we use RMA level cntr. */
-    MPID_THREAD_VCI_ENTER(vci);
-    MPIDI_OFI_win_do_progress(win, vci);
+    struct fi_ioc originv, resultv;
+    struct fi_rma_ioc targetv;
+    struct fi_msg_atomic msg;
+
+    originv.addr = MPIR_get_contig_ptr(origin_addr, origin_true_lb);
+    originv.count = basic_count;
+    resultv.addr = MPIR_get_contig_ptr(result_addr, result_true_lb);
+    resultv.count = basic_count;
+    targetv.addr = target_mr.addr + target_true_lb;
+    targetv.count = basic_count;
+    targetv.key = target_mr.mr_key;
+
+    void *desc = NULL;
+    MPIDI_OFI_gpu_rma_register(originv.addr, dt_size * basic_count, NULL, win, nic_target, &desc);
+    void *result_desc = NULL;
+    MPIDI_OFI_gpu_rma_register(resultv.addr, dt_size * basic_count, NULL, win, nic_target,
+                               &result_desc);
+
+    msg.msg_iov = &originv;
+    msg.desc = &desc;
+    msg.iov_count = 1;
+    msg.addr = MPIDI_OFI_av_to_phys(addr, vci, 0, vci_target, nic_target);
+    msg.rma_iov = &targetv;
+    msg.rma_iov_count = 1;
+    msg.datatype = fi_dt;
+    msg.op = fi_op;
+    msg.context = NULL;
+    msg.data = 0;
+    MPIDI_OFI_INIT_CHUNK_CONTEXT(win, sigreq);
+    MPIDI_OFI_CALL_RETRY(fi_fetch_atomicmsg(MPIDI_OFI_WIN(win).ep, &msg, &resultv,
+                                            result_desc, 1, flags), vci, rdma_readfrom);
+    /* Complete signal request to inform completion to user. */
+    MPIDI_OFI_sigreq_complete(sigreq);
     MPID_THREAD_VCI_EXIT(vci);
-    if (sigreq)
-        mpi_errno =
-            MPIDIG_mpi_rget_accumulate(origin_addr, origin_count, origin_datatype, result_addr,
-                                       result_count, result_datatype, target_rank, target_disp,
-                                       target_count, target_datatype, op, win, sigreq);
-    else
-        mpi_errno =
-            MPIDIG_mpi_get_accumulate(origin_addr, origin_count, origin_datatype, result_addr,
-                                      result_count, result_datatype, target_rank, target_disp,
-                                      target_count, target_datatype, op, win);
 
   fn_exit:
     MPIR_FUNC_EXIT;
@@ -1032,17 +950,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_mpi_raccumulate(const void *origin_addr,
     int mpi_errno = MPI_SUCCESS;
     MPIR_FUNC_ENTER;
 
-    if (
-#ifndef MPIDI_CH4_DIRECT_NETMOD
-           /* We have to disable network-based atomics in auto mode.
-            * Because concurrent atomics may be performed by CPU (e.g., op
-            * over shared memory, or op issues to process-self.
-            * If ACCU_NO_SHM is set, then all above ops are issued
-            * via network thus we can safely use network-based atomics. */
-           !(winattr & MPIDI_WINATTR_ACCU_NO_SHM) ||
-#endif
-           !MPIDI_OFI_ENABLE_RMA || !MPIDI_OFI_ENABLE_ATOMICS ||
-           !(winattr & MPIDI_WINATTR_NM_REACHABLE) || !MPIDI_OFI_gpu_rma_enabled(origin_addr)) {
+    if (!(winattr & MPIDI_WINATTR_NM_NATIVE_ATOMICS)) {
         MPIDI_OFI_register_am_bufs();
         mpi_errno =
             MPIDIG_mpi_raccumulate(origin_addr, origin_count, origin_datatype, target_rank,
@@ -1081,18 +989,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_mpi_rget_accumulate(const void *origin_add
     int mpi_errno = MPI_SUCCESS;
     MPIR_FUNC_ENTER;
 
-    if (
-#ifndef MPIDI_CH4_DIRECT_NETMOD
-           /* We have to disable network-based atomics in auto mode.
-            * Because concurrent atomics may be performed by CPU (e.g., op
-            * over shared memory, or op issues to process-self.
-            * If ACCU_NO_SHM is set, then all above ops are issued
-            * via network thus we can safely use network-based atomics. */
-           !(winattr & MPIDI_WINATTR_ACCU_NO_SHM) ||
-#endif
-           !MPIDI_OFI_ENABLE_RMA || !MPIDI_OFI_ENABLE_ATOMICS ||
-           !(winattr & MPIDI_WINATTR_NM_REACHABLE) ||
-           !MPIDI_OFI_gpu_rma_enabled(origin_addr) || !MPIDI_OFI_gpu_rma_enabled(result_addr)) {
+    if (!(winattr & MPIDI_WINATTR_NM_NATIVE_ATOMICS)) {
         MPIDI_OFI_register_am_bufs();
         mpi_errno =
             MPIDIG_mpi_rget_accumulate(origin_addr, origin_count, origin_datatype, result_addr,
@@ -1135,18 +1032,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_mpi_fetch_and_op(const void *origin_addr,
     int vci_target = MPIDI_WIN_TARGET_VCI(win, target_rank);
     int nic_target = MPIDI_OFI_get_pref_nic(win->comm_ptr, target_rank);
 
-    if (
-#ifndef MPIDI_CH4_DIRECT_NETMOD
-           /* We have to disable network-based atomics in auto mode.
-            * Because concurrent atomics may be performed by CPU (e.g., op
-            * over shared memory, or op issues to process-self.
-            * If ACCU_NO_SHM is set, then all above ops are issued
-            * via network thus we can safely use network-based atomics. */
-           !(winattr & MPIDI_WINATTR_ACCU_NO_SHM) ||
-#endif
-           !MPIDI_OFI_ENABLE_RMA || !MPIDI_OFI_ENABLE_ATOMICS ||
-           !(winattr & MPIDI_WINATTR_NM_REACHABLE) ||
-           !MPIDI_OFI_gpu_rma_enabled(origin_addr) || !MPIDI_OFI_gpu_rma_enabled(result_addr)) {
+    if (!(winattr & MPIDI_WINATTR_NM_NATIVE_ATOMICS)) {
         MPIDI_OFI_register_am_bufs();
         mpi_errno =
             MPIDIG_mpi_fetch_and_op(origin_addr, result_addr, datatype, target_rank, target_disp,
@@ -1159,31 +1045,31 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_mpi_fetch_and_op(const void *origin_addr,
     if (bytes == 0)
         goto fn_exit;
 
+    /* the origin buffer is not used with MPI_NO_OP */
+    MPIDI_OFI_CHECK_ATOMICS((op == MPI_NO_OP || MPIDI_OFI_gpu_rma_enabled(origin_addr)) &&
+                            MPIDI_OFI_gpu_rma_enabled(result_addr),
+                            "the NIC cannot access a buffer");
+
     /* prepare remote addr and mr key.
-     * Continue native path only when all segments are in the same registered memory region */
+     * All segments must be in the same registered memory region */
     bool target_mr_found;
     MPIDI_OFI_target_mr_t target_mr;
-    target_mr_found = MPIDI_OFI_prepare_target_mr(target_rank, target_disp, bytes, 0,
-                                                  win, winattr, &target_mr);
-    if (unlikely(!target_mr_found))
-        goto am_fallback;
+    target_mr_found = (winattr & MPIDI_WINATTR_NM_REACHABLE) &&
+        MPIDI_OFI_prepare_target_mr(target_rank, target_disp, bytes, 0, win, winattr, &target_mr);
+    MPIDI_OFI_CHECK_ATOMICS(target_mr_found, "the target memory is not registered");
 
     buffer = (char *) origin_addr;      /* ignore true_lb, which should be always zero */
     rbuffer = (char *) result_addr;
 
     MPIDI_OFI_query_acc_atomic_support(datatype, MPIDI_OFI_QUERY_FETCH_ATOMIC_COUNT,
-                                       op, win, winattr, &fi_dt, &fi_op, &max_count, &dt_size);
-    if (max_count == 0)
-        goto am_fallback;
+                                       op, &fi_dt, &fi_op, &max_count, &dt_size);
+    MPIDI_OFI_CHECK_ATOMICS(max_count > 0, "the provider does not support the op and datatype");
 
     max_size = MPIDI_OFI_check_acc_order_size(win, dt_size);
     /* It's impossible to transfer data if buffer size is smaller than basic datatype size.
      *  TODO: we assume all processes should use the same max_size and dt_size, true ? */
-    if (max_size < dt_size)
-        goto am_fallback;
-
-    /* Ensure completion of outstanding AMs for atomicity. */
-    MPIDIG_wait_am_acc(win, target_rank);
+    MPIDI_OFI_CHECK_ATOMICS(max_size >= dt_size,
+                            "the provider does not support the accumulate_ordering for the size");
 
     originv.addr = (void *) buffer;
     originv.count = 1;
@@ -1220,14 +1106,6 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_mpi_fetch_and_op(const void *origin_addr,
     return mpi_errno;
   fn_fail:
     goto fn_exit;
-  am_fallback:
-    /* Wait for OFI fetch_and_op to complete for atomicity.
-     * For now, there is no FI flag to track atomic only ops, we use RMA level cntr. */
-    MPID_THREAD_VCI_ENTER(vci);
-    MPIDI_OFI_win_do_progress(win, vci);
-    MPID_THREAD_VCI_EXIT(vci);
-    return MPIDIG_mpi_fetch_and_op(origin_addr, result_addr, datatype, target_rank, target_disp, op,
-                                   win);
 }
 
 MPL_STATIC_INLINE_PREFIX int MPIDI_NM_mpi_rget(void *origin_addr,
@@ -1280,18 +1158,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_mpi_get_accumulate(const void *origin_addr
     int mpi_errno;
     MPIR_FUNC_ENTER;
 
-    if (
-#ifndef MPIDI_CH4_DIRECT_NETMOD
-           /* We have to disable network-based atomics in auto mode.
-            * Because concurrent atomics may be performed by CPU (e.g., op
-            * over shared memory, or op issues to process-self.
-            * If ACCU_NO_SHM is set, then all above ops are issued
-            * via network thus we can safely use network-based atomics. */
-           !(winattr & MPIDI_WINATTR_ACCU_NO_SHM) ||
-#endif
-           !MPIDI_OFI_ENABLE_RMA || !MPIDI_OFI_ENABLE_ATOMICS ||
-           !(winattr & MPIDI_WINATTR_NM_REACHABLE) || !MPIDI_OFI_gpu_rma_enabled(origin_addr) ||
-           !MPIDI_OFI_gpu_rma_enabled(result_addr)) {
+    if (!(winattr & MPIDI_WINATTR_NM_NATIVE_ATOMICS)) {
         MPIDI_OFI_register_am_bufs();
         mpi_errno =
             MPIDIG_mpi_get_accumulate(origin_addr, origin_count, origin_datatype, result_addr,
@@ -1323,17 +1190,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_mpi_accumulate(const void *origin_addr,
     int mpi_errno = MPI_SUCCESS;
     MPIR_FUNC_ENTER;
 
-    if (
-#ifndef MPIDI_CH4_DIRECT_NETMOD
-           /* We have to disable network-based atomics in auto mode.
-            * Because concurrent atomics may be performed by CPU (e.g., op
-            * over shared memory, or op issues to process-self.
-            * If ACCU_NO_SHM is set, then all above ops are issued
-            * via network thus we can safely use network-based atomics. */
-           !(winattr & MPIDI_WINATTR_ACCU_NO_SHM) ||
-#endif
-           !MPIDI_OFI_ENABLE_RMA || !MPIDI_OFI_ENABLE_ATOMICS ||
-           !(winattr & MPIDI_WINATTR_NM_REACHABLE) || !MPIDI_OFI_gpu_rma_enabled(origin_addr)) {
+    if (!(winattr & MPIDI_WINATTR_NM_NATIVE_ATOMICS)) {
         MPIDI_OFI_register_am_bufs();
         mpi_errno =
             MPIDIG_mpi_accumulate(origin_addr, origin_count, origin_datatype, target_rank,

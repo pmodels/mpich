@@ -153,11 +153,11 @@ cvars:
 
     - name        : MPIR_CVAR_CH4_OFI_ENABLE_ATOMICS
       category    : CH4_OFI
-      type        : int
-      default     : -1
+      type        : boolean
+      default     : false
       class       : none
       verbosity   : MPI_T_VERBOSITY_USER_BASIC
-      scope       : MPI_T_SCOPE_LOCAL
+      scope       : MPI_T_SCOPE_ALL_EQ
       description : >-
         If true, enable OFI Atomics support.
 

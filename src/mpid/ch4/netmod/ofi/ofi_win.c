@@ -14,6 +14,7 @@ static int win_set_per_win_sync(MPIR_Win * win);
 static int win_init_sep(MPIR_Win * win);
 static int win_init_stx(MPIR_Win * win);
 static int win_init_global(MPIR_Win * win);
+static int win_init_atomics(MPIR_Win * win);
 static int win_init(MPIR_Win * win);
 static void win_init_am(MPIR_Win * win);
 
@@ -221,6 +222,8 @@ static int win_allgather(MPIR_Win * win, void *base, int disp_unit)
         if (rc >= 0 && MPIDI_OFI_WIN(win).mr)
             MPIDI_OFI_CALL(fi_close(&MPIDI_OFI_WIN(win).mr->fid), fi_close);
         MPIDI_OFI_WIN(win).mr = NULL;
+        MPIDI_OFI_CHECK_ATOMICS(!(MPIDI_WIN(win, winattr) & MPIDI_WINATTR_NM_NATIVE_ATOMICS),
+                                "the window memory is not registered");
         goto fn_exit;
     } else {
         MPIDI_WIN(win, winattr) |= MPIDI_WINATTR_NM_REACHABLE;  /* enable NM native RMA */
@@ -320,6 +323,11 @@ static int win_set_per_win_sync(MPIR_Win * win)
 static void win_init_am(MPIR_Win * win)
 {
     MPIR_Assert(MPIDI_WIN(win, am_vci) < MPIDI_OFI_global.num_vcis);
+
+    /* Clear the netmod part before anything can fail, so that win_free_hook knows what to free */
+    MPL_COMPILE_TIME_ASSERT(sizeof(MPIDI_Devwin_t) >= sizeof(MPIDI_OFI_win_t));
+
+    memset(&MPIDI_OFI_WIN(win), 0, sizeof(MPIDI_OFI_win_t));
 }
 
 /*
@@ -604,10 +612,6 @@ static int win_init(MPIR_Win * win)
 
     MPIR_FUNC_ENTER;
 
-    MPL_COMPILE_TIME_ASSERT(sizeof(MPIDI_Devwin_t) >= sizeof(MPIDI_OFI_win_t));
-
-    memset(&MPIDI_OFI_WIN(win), 0, sizeof(MPIDI_OFI_win_t));
-
     MPIDI_OFI_WIN(win).win_id =
         MPIDI_OFI_mr_key_alloc(MPIDI_OFI_COLL_MR_KEY, win->comm_ptr->context_id);
     MPIR_ERR_CHKANDJUMP(MPIDI_OFI_WIN(win).win_id == MPIDI_OFI_INVALID_MR_KEY, mpi_errno,
@@ -640,6 +644,51 @@ static int win_init(MPIR_Win * win)
 
     /* Fall back to use global EP, without per-window sync support. */
     win_init_global(win);
+
+  fn_exit:
+    MPIR_FUNC_EXIT;
+    return mpi_errno;
+  fn_fail:
+    goto fn_exit;
+}
+
+/*
+ * Set up native atomics if the user asks for them, or fail if the window can't have them. Whether the
+ * window memory is registered is checked later, in win_allgather.
+ *
+ * A native atomic and a CPU update of the same location are not atomic to each other. Thus, either
+ * all atomics of a window are native, from all processes and including the ones to the same node and
+ * to self, or none is.
+ */
+static int win_init_atomics(MPIR_Win * win)
+{
+    int mpi_errno = MPI_SUCCESS;
+    bool enabled = MPIR_CVAR_CH4_OFI_ENABLE_ATOMICS;
+    const char *unmet = NULL;
+
+    MPIR_FUNC_ENTER;
+
+    if (!MPIDI_OFI_ENABLE_RMA) {
+        unmet = "native RMA is disabled";
+    } else if (!MPIDI_OFI_global.settings.have_atomics) {
+        unmet = "the provider does not support atomics";
+    } else if ((get_acc_msg_order(win) & ~MPIDI_OFI_global.settings.atomic_order) ||
+               MPIDI_OFI_check_acc_order_size(win, 1) == 0) {
+        /* a max_order_*_size of 0 means no ordering for any size */
+        unmet = "the provider does not support the accumulate_ordering of the window";
+    }
+
+    int local[3] = { enabled, !enabled, !unmet };
+    int all[3];
+    mpi_errno = MPIR_Allreduce_fallback(local, all, 3, MPIR_INT_INTERNAL, MPI_MIN, win->comm_ptr,
+                                        MPIR_COLL_ATTR_SYNC);
+    MPIR_ERR_CHECK(mpi_errno);
+
+    MPIDI_OFI_CHECK_ATOMICS(all[0] || all[1], "the CVAR differs between processes");
+    if (enabled) {
+        MPIDI_OFI_CHECK_ATOMICS(all[2], unmet ? unmet : "another process does not support them");
+        MPIDI_WIN(win, winattr) |= MPIDI_WINATTR_ACCU_NO_SHM | MPIDI_WINATTR_NM_NATIVE_ATOMICS;
+    }
 
   fn_exit:
     MPIR_FUNC_EXIT;
@@ -792,6 +841,9 @@ int MPIDI_OFI_mpi_win_create_hook(MPIR_Win * win)
     MPIR_FUNC_ENTER;
     win_init_am(win);
 
+    mpi_errno = win_init_atomics(win);
+    MPIR_ERR_CHECK(mpi_errno);
+
     /* This hook is called by CH4 generic call after CH4 initialization */
     if (MPIDI_OFI_ENABLE_RMA) {
         mpi_errno = win_init(win);
@@ -817,6 +869,9 @@ int MPIDI_OFI_mpi_win_allocate_hook(MPIR_Win * win)
     MPIR_FUNC_ENTER;
     win_init_am(win);
 
+    mpi_errno = win_init_atomics(win);
+    MPIR_ERR_CHECK(mpi_errno);
+
     /* This hook is called by CH4 generic call after CH4 initialization */
     if (MPIDI_OFI_ENABLE_RMA) {
         mpi_errno = win_init(win);
@@ -839,6 +894,9 @@ int MPIDI_OFI_mpi_win_allocate_shared_hook(MPIR_Win * win)
 
     MPIR_FUNC_ENTER;
     win_init_am(win);
+
+    mpi_errno = win_init_atomics(win);
+    MPIR_ERR_CHECK(mpi_errno);
 
     /* This hook is called by CH4 generic call after CH4 initialization */
     if (MPIDI_OFI_ENABLE_RMA) {
@@ -864,6 +922,9 @@ int MPIDI_OFI_mpi_win_create_dynamic_hook(MPIR_Win * win)
     win_init_am(win);
 
     MPIR_CHKPMEM_DECL();
+
+    mpi_errno = win_init_atomics(win);
+    MPIR_ERR_CHECK(mpi_errno);
 
     /* This hook is called by CH4 generic call after CH4 initialization */
     if (MPIDI_OFI_ENABLE_RMA) {
@@ -1064,7 +1125,8 @@ int MPIDI_OFI_mpi_win_free_hook(MPIR_Win * win)
 
     MPIR_FUNC_ENTER;
 
-    if (MPIDI_OFI_ENABLE_RMA) {
+    /* no endpoint if the creation of the window failed before win_init */
+    if (MPIDI_OFI_ENABLE_RMA && MPIDI_OFI_WIN(win).ep) {
         int vci = MPIDI_WIN(win, am_vci);
         int ctx_idx = MPIDI_OFI_get_ctx_index(vci, nic);
         MPIDI_OFI_mr_key_free(MPIDI_OFI_COLL_MR_KEY, MPIDI_OFI_WIN(win).win_id);

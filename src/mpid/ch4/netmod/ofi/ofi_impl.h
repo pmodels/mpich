@@ -436,6 +436,12 @@ int MPIDI_OFI_pack_get(void *origin_addr, MPI_Aint origin_count,
 int MPIDI_OFI_send_ack(MPIR_Request * rreq, int context_id, void *hdr, int hdr_sz,
                        int vci_local, int vci_remote);
 
+/* With native atomics enabled, what can't be done natively is an error. It can't fall back to active
+ * messages, because native and CPU atomics are not atomic to each other. */
+#define MPIDI_OFI_CHECK_ATOMICS(cond, unmet) \
+    MPIR_ERR_CHKANDJUMP1(!(cond), mpi_errno, MPI_ERR_OTHER, "**ofi_atomics", \
+                         "**ofi_atomics %s", unmet)
+
 /* Common Utility functions used by the
  * C and C++ components
  */
