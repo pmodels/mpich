@@ -878,12 +878,14 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_do_get_accumulate(const void *origin_addr
     MPIR_Assert(target_bytes % dt_size == 0);
 
     MPID_THREAD_VCI_ENTER(vci);
+    /* No FI_DELIVERY_COMPLETE: as with fetch_and_op, the result arrives after the target is updated.
+     * Some providers (cxi with FI_RMA_EVENT) refuse it for fetching atomics. */
     uint64_t flags;
     if (sigreq) {
         MPIDI_OFI_REQUEST_CREATE(*sigreq, MPIR_REQUEST_KIND__RMA, vci);
-        flags = FI_COMPLETION | FI_DELIVERY_COMPLETE;
+        flags = FI_COMPLETION;
     } else {
-        flags = FI_DELIVERY_COMPLETE;
+        flags = 0;
     }
 
     struct fi_ioc originv, resultv;
