@@ -406,10 +406,6 @@ typedef struct {
         MPIDI_OFI_mr_queue_t *tail;
     } pending_mr_queue;
 
-    /* Accumulate related info. The struct internally allocate the max_count array indexed by
-     * fi_datatype. The struct size is unknown when we load ofi_pre.h, thus we only set a pointer here. */
-    struct MPIDI_OFI_win_acc_hint *acc_hint;
-
     /* Counter to track whether or not to kick the progress engine when the OFI provider does not
      * supply automatic progress. This can make a big performance difference when doing
      * large, non-contiguous RMA operations. */
