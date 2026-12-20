@@ -150,6 +150,9 @@ int MPIDIG_am_init(void)
     MPIDIG_am_reg_cb(MPIDIG_WIN_LOCKALL_ACK, NULL, &MPIDIG_win_lockall_ack_target_msg_cb);
     MPIDIG_am_reg_cb(MPIDIG_WIN_UNLOCKALL, NULL, &MPIDIG_win_unlockall_target_msg_cb);
     MPIDIG_am_reg_cb(MPIDIG_WIN_UNLOCKALL_ACK, NULL, &MPIDIG_win_unlockall_ack_target_msg_cb);
+    MPIDIG_am_reg_cb(MPIDIG_DWIN_MR_ATTACH, NULL, &MPIDIG_dwin_mr_attach_target_msg_cb);
+    MPIDIG_am_reg_cb(MPIDIG_DWIN_MR_DETACH, NULL, &MPIDIG_dwin_mr_detach_target_msg_cb);
+    MPIDIG_am_reg_cb(MPIDIG_DWIN_MR_DETACH_ACK, NULL, &MPIDIG_dwin_mr_detach_ack_target_msg_cb);
     MPIDIG_am_reg_cb(MPIDIG_PUT_DT_REQ, &MPIDIG_put_dt_origin_cb, &MPIDIG_put_dt_target_msg_cb);
     MPIDIG_am_reg_cb(MPIDIG_PUT_DT_ACK, NULL, &MPIDIG_put_dt_ack_target_msg_cb);
     MPIDIG_am_reg_cb(MPIDIG_PUT_DAT_REQ,

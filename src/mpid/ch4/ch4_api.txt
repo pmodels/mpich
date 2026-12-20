@@ -287,6 +287,16 @@ Native API:
   mpi_op_free_hook : int
       NM : op_p
      SHM : op_p
+  dwin_mr_reg : int
+      NM : win, base, size-2, dwin_handle_p, dwin_key_p, dwin_key_len_p
+  dwin_mr_dereg : int
+      NM : win, dwin_handle
+  dwin_mr_key_free : int
+      NM : win, dwin_key, dwin_key_len
+  dwin_key_unpack : int
+      NM : win, src_rank, dwin_key, dwin_key_len, dwin_mr
+  dwin_key_destroy : int
+      NM : win, dwin_mr
   rma_op_cs_enter_hook : int
      SHM*: win
   rma_op_cs_exit_hook : int
@@ -322,6 +332,13 @@ PARAM:
     disp_unit_p: int *
     displs: const MPI_Aint *
     dst_vci: int
+    dwin_handle: void *
+    dwin_handle_p: void **
+    dwin_key: const void *
+    dwin_key_len: int
+    dwin_key_len_p: int *
+    dwin_key_p: void **
+    dwin_mr: struct MPIDIG_dwin_mr *
     flag: int *
     group: MPIR_Group *
     handler_id: int
