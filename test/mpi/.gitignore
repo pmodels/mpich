@@ -1317,6 +1317,7 @@
 /rma/accfence2_am
 /rma/acc_flush_get
 /rma/acc_loc
+/rma/acc_mixed_atomicity
 /rma/acc_ordering
 /rma/acc_pairtype
 /rma/acc_pairtype_shm

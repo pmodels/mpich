@@ -105,6 +105,7 @@ noinst_PROGRAMS =          \
     badrma                 \
     nb_test                \
     acc_loc                \
+    acc_mixed_atomicity    \
     acc_ordering           \
     fence_shm              \
     fence_rndv             \
