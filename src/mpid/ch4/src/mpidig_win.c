@@ -399,17 +399,6 @@ static int win_init(MPI_Aint length, int disp_unit, MPIR_Win ** win_ptr, MPIR_In
 
     update_winattr_after_set_info(win);
 
-    /* If no local processes on each node, set ACCU_NO_SHM to enable native atomics */
-    bool no_local = false, all_no_local = false;
-    if (!comm_ptr->node_comm)
-        no_local = true;
-
-    mpi_errno = MPIR_Allreduce_fallback(&no_local, &all_no_local, 1, MPIR_C_BOOL_INTERNAL,
-                                        MPI_LAND, comm_ptr, MPIR_COLL_ATTR_SYNC);
-    MPIR_ERR_CHECK(mpi_errno);
-    if (all_no_local)
-        MPIDI_WIN(win, winattr) |= MPIDI_WINATTR_ACCU_NO_SHM;
-
   fn_exit:
     MPIR_FUNC_EXIT;
     return mpi_errno;
