@@ -249,13 +249,13 @@ Then set the provider and options at runtime:
 
 ```bash
 export FI_PROVIDER=sockets
-export MPIR_CVAR_CH4_OFI_ENABLE_ATOMICS=0  # Example: disable atomics
+export MPIR_CVAR_CH4_OFI_ENABLE_TAGGED=0  # Example: disable tagged messaging
 ```
 
 #### Configuration Variables
 Common capability set variables:
 
-- `MPIR_CVAR_CH4_OFI_ENABLE_ATOMICS` - Enable/disable provider atomics
+- `MPIR_CVAR_CH4_OFI_ENABLE_ATOMICS` - Use native provider atomics for RMA, or fail (off by default)
 - `MPIR_CVAR_CH4_OFI_ENABLE_TAGGED` - Enable/disable tagged messaging
 - `MPIR_CVAR_CH4_OFI_ENABLE_RMA` - Enable/disable RMA operations
 

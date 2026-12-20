@@ -159,7 +159,12 @@ cvars:
       verbosity   : MPI_T_VERBOSITY_USER_BASIC
       scope       : MPI_T_SCOPE_ALL_EQ
       description : >-
-        If true, enable OFI Atomics support.
+        If true, RMA atomics (accumulate, get_accumulate, fetch_and_op and
+        compare_and_swap) are issued as native OFI atomics. Anything that the
+        provider does not support is an error. If false, RMA atomics use active
+        messages or shared memory. It is read at window creation and must be the
+        same on all processes. Providers that do not order atomics need the window
+        info accumulate_ordering=none.
 
     - name        : MPIR_CVAR_CH4_OFI_FETCH_ATOMIC_IOVECS
       category    : CH4_OFI

@@ -132,9 +132,9 @@ not touch, or lock, the other VCIs.
 
 Polling only the request's VCI is not always enough: the messages that
 complete a request may arrive on another VCI. For example, MPIDIG active
-messages for RMA use VCI 0 (`MPIDIG_wait_am_acc`, `ch4_impl.h`). So, every
-so often, a call does *global progress*: it polls every implicit VCI
-(`0 .. n_vcis - 1`) instead of those in `state`.
+messages for RMA use the VCI of the window (`am_vci`). So, every so often, a
+call does *global progress*: it polls every implicit VCI (`0 .. n_vcis - 1`)
+instead of those in `state`.
 
 `MPIDI_do_global_progress` decides, with a thread-local counter
 (`global_vci_poll_count`) and a mask chosen by `MPIR_CVAR_CH4_GLOBAL_PROGRESS`:
