@@ -33,6 +33,10 @@
 # Fix OFI rendezvous transfers being counted as completed RMA operations, which
   could let a fence or flush return early
 
+# Dynamic windows no longer register the whole address space with OFI. RMA on
+  memory attached to a dynamic window now uses active messages, unless the
+  window is created with the "coll_attach" info hint
+
 # Fix hang in MPI_Iprobe when multiple threads probe the same large message
   with OFI
 

@@ -160,26 +160,15 @@ static int win_allgather(MPIR_Win * win, void *base, int disp_unit)
     int vci = MPIDI_WIN(win, am_vci);
     int ctx_idx = MPIDI_OFI_get_ctx_index(vci, nic);
 
-    /* Register the allocated win buffer or MPI_BOTTOM (NULL) for dynamic win.
-     * It is clear that we cannot register NULL when FI_MR_ALLOCATED is set, thus
-     * we skip trial and return immediately. When FI_MR_ALLOCATED is not set, however,
-     * it lacks documentation defining whether the provider can accept NULL and whether
-     * it means registration of the entire virtual address space, although we have observed
-     * successful use in most of the existing providers. Thus, we take a try here for most
-     * providers. For providers like CXI, FI_MR_ALLOCATED is not set but registration with
-     * non-zero address is not supported. For such providers, registration is skipped by
-     * using the MPIDI_OFI_ENABLE_MR_REGISTER_NULL capability set variable. */
+    /* Register the allocated win buffer. A dynamic window is never registered here:
+     * registering MPI_BOTTOM would expose the entire address space to any peer that
+     * reaches the endpoint. Its memory is registered at each attach when the
+     * "coll_attach" info hint is set; otherwise its RMA goes through the AM path. */
     int rc = 0, allrc = 0;
     MPIDI_OFI_WIN(win).mr = NULL;
 
-    if (base || (win->create_flavor == MPI_WIN_FLAVOR_DYNAMIC &&
-                 !MPIDI_OFI_ENABLE_MR_ALLOCATED && MPIDI_OFI_ENABLE_MR_REGISTER_NULL)) {
-        size_t len;
-        if (win->create_flavor == MPI_WIN_FLAVOR_DYNAMIC) {
-            len = UINTPTR_MAX - (uintptr_t) base;
-        } else {
-            len = (size_t) win->size;
-        }
+    if (win->create_flavor != MPI_WIN_FLAVOR_DYNAMIC && base) {
+        size_t len = (size_t) win->size;
 
         MPL_pointer_attr_t attr;
         MPIR_GPU_query_pointer_attr(base, &attr);
