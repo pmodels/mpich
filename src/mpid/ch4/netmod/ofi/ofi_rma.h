@@ -675,8 +675,6 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_mpi_compare_and_swap(const void *origin_ad
      *  TODO: we assume all processes should use the same max_size and dt_size, true ? */
     if (max_size < dt_size)
         goto am_fallback;
-    /* Ensure completion of outstanding AMs for atomicity. */
-    MPIDIG_wait_am_acc(win, target_rank);
 
     originv.addr = (void *) buffer;
     originv.count = 1;
@@ -707,6 +705,10 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_mpi_compare_and_swap(const void *origin_ad
     msg.data = 0;
 
     MPID_THREAD_VCI_ENTER(vci);
+    /* Ensure completion of outstanding AMs for atomicity. */
+    mpi_errno = MPIDIG_wait_am_acc(win, target_rank, vci);
+    MPIR_ERR_CHECK(mpi_errno);
+
     MPIDI_OFI_win_cntr_incr(win);
     MPIDI_OFI_CALL_RETRY(fi_compare_atomicmsg(MPIDI_OFI_WIN(win).ep, &msg,
                                               &comparev, compare_desc, 1, &resultv, result_desc, 1,
@@ -795,10 +797,11 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_do_accumulate(const void *origin_addr,
         basic_count = target_bytes / dt_size;
         MPIR_Assert(target_bytes % dt_size == 0);
 
-        /* Ensure completion of outstanding AMs for atomicity. */
-        MPIDIG_wait_am_acc(win, target_rank);
-
         MPID_THREAD_VCI_ENTER(vci);
+        /* Ensure completion of outstanding AMs for atomicity. */
+        mpi_errno = MPIDIG_wait_am_acc(win, target_rank, vci);
+        MPIR_ERR_CHECK(mpi_errno);
+
         uint64_t flags;
         if (sigreq) {
             MPIDI_OFI_REQUEST_CREATE(*sigreq, MPIR_REQUEST_KIND__RMA, vci);
@@ -936,10 +939,11 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_do_get_accumulate(const void *origin_addr
         basic_count = target_bytes / dt_size;
         MPIR_Assert(target_bytes % dt_size == 0);
 
-        /* Ensure completion of outstanding AMs for atomicity. */
-        MPIDIG_wait_am_acc(win, target_rank);
-
         MPID_THREAD_VCI_ENTER(vci);
+        /* Ensure completion of outstanding AMs for atomicity. */
+        mpi_errno = MPIDIG_wait_am_acc(win, target_rank, vci);
+        MPIR_ERR_CHECK(mpi_errno);
+
         uint64_t flags;
         if (sigreq) {
             MPIDI_OFI_REQUEST_CREATE(*sigreq, MPIR_REQUEST_KIND__RMA, vci);
@@ -1182,9 +1186,6 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_mpi_fetch_and_op(const void *origin_addr,
     if (max_size < dt_size)
         goto am_fallback;
 
-    /* Ensure completion of outstanding AMs for atomicity. */
-    MPIDIG_wait_am_acc(win, target_rank);
-
     originv.addr = (void *) buffer;
     originv.count = 1;
     resultv.addr = (void *) rbuffer;
@@ -1210,6 +1211,10 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_mpi_fetch_and_op(const void *origin_addr,
     msg.data = 0;
 
     MPID_THREAD_VCI_ENTER(vci);
+    /* Ensure completion of outstanding AMs for atomicity. */
+    mpi_errno = MPIDIG_wait_am_acc(win, target_rank, vci);
+    MPIR_ERR_CHECK(mpi_errno);
+
     MPIDI_OFI_win_cntr_incr(win);
     MPIDI_OFI_CALL_RETRY(fi_fetch_atomicmsg(MPIDI_OFI_WIN(win).ep, &msg, &resultv,
                                             result_desc, 1, 0), vci, rdma_readfrom);
