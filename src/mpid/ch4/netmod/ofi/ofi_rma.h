@@ -585,6 +585,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_mpi_compare_and_swap(const void *origin_ad
                                                            MPIDI_winattr_t winattr)
 {
     int mpi_errno = MPI_SUCCESS;
+    bool issuing = false;
     enum fi_op fi_op;
     enum fi_datatype fi_dt;
     MPI_Aint max_count, max_size, dt_size, bytes;
@@ -672,6 +673,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_mpi_compare_and_swap(const void *origin_ad
 
     MPID_THREAD_VCI_ENTER(vci);
     MPIDI_OFI_win_cntr_incr(win);
+    issuing = true;
     MPIDI_OFI_CALL_RETRY(fi_compare_atomicmsg(MPIDI_OFI_WIN(win).ep, &msg,
                                               &comparev, compare_desc, 1, &resultv, result_desc, 1,
                                               0), vci, atomicto);
@@ -680,6 +682,12 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_mpi_compare_and_swap(const void *origin_ad
     MPIR_FUNC_EXIT;
     return mpi_errno;
   fn_fail:
+    if (issuing) {
+        /* not issued: undo the count and leave the critical section, so that the window can still
+         * be synchronized and freed */
+        MPIDI_OFI_win_cntr_decr(win);
+        MPID_THREAD_VCI_EXIT(vci);
+    }
     goto fn_exit;
 }
 
@@ -696,6 +704,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_do_accumulate(const void *origin_addr,
                                                      MPIR_Request ** sigreq)
 {
     int mpi_errno = MPI_SUCCESS;
+    bool in_cs = false, issuing = false;
     int target_contig, origin_contig;
     MPI_Aint target_bytes, origin_bytes, target_extent;
     MPI_Aint origin_true_lb, target_true_lb;
@@ -753,6 +762,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_do_accumulate(const void *origin_addr,
     MPIR_Assert(target_bytes % dt_size == 0);
 
     MPID_THREAD_VCI_ENTER(vci);
+    in_cs = true;
     uint64_t flags;
     if (sigreq) {
         MPIDI_OFI_REQUEST_CREATE(*sigreq, MPIR_REQUEST_KIND__RMA, vci);
@@ -785,6 +795,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_do_accumulate(const void *origin_addr,
     msg.context = NULL;
     msg.data = 0;
     MPIDI_OFI_INIT_CHUNK_CONTEXT(win, sigreq);
+    issuing = true;
     MPIDI_OFI_CALL_RETRY(fi_atomicmsg(MPIDI_OFI_WIN(win).ep, &msg, flags), vci, rdma_atomicto);
     /* Complete signal request to inform completion to user. */
     MPIDI_OFI_sigreq_complete(sigreq);
@@ -794,6 +805,16 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_do_accumulate(const void *origin_addr,
     MPIR_FUNC_EXIT;
     return mpi_errno;
   fn_fail:
+    if (issuing) {
+        /* not issued: undo the counts, so that the window can still be synchronized and freed */
+        if (sigreq) {
+            MPL_free(MPL_container_of(msg.context, MPIDI_OFI_chunk_request, context));
+            MPIR_cc_dec((*sigreq)->cc_ptr);
+        }
+        MPIDI_OFI_win_cntr_decr(win);
+    }
+    if (in_cs)
+        MPID_THREAD_VCI_EXIT(vci);
     goto fn_exit;
   null_op_exit:
     mpi_errno = MPI_SUCCESS;
@@ -818,6 +839,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_do_get_accumulate(const void *origin_addr
                                                          MPIR_Request ** sigreq)
 {
     int mpi_errno = MPI_SUCCESS;
+    bool in_cs = false, issuing = false;
     int target_contig, origin_contig, result_contig;
     MPI_Aint target_bytes, target_extent;
     MPI_Aint origin_true_lb, target_true_lb, result_true_lb;
@@ -878,6 +900,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_do_get_accumulate(const void *origin_addr
     MPIR_Assert(target_bytes % dt_size == 0);
 
     MPID_THREAD_VCI_ENTER(vci);
+    in_cs = true;
     /* No FI_DELIVERY_COMPLETE: as with fetch_and_op, the result arrives after the target is updated.
      * Some providers (cxi with FI_RMA_EVENT) refuse it for fetching atomics. */
     uint64_t flags;
@@ -917,6 +940,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_do_get_accumulate(const void *origin_addr
     msg.context = NULL;
     msg.data = 0;
     MPIDI_OFI_INIT_CHUNK_CONTEXT(win, sigreq);
+    issuing = true;
     MPIDI_OFI_CALL_RETRY(fi_fetch_atomicmsg(MPIDI_OFI_WIN(win).ep, &msg, &resultv,
                                             result_desc, 1, flags), vci, rdma_readfrom);
     /* Complete signal request to inform completion to user. */
@@ -927,6 +951,16 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_do_get_accumulate(const void *origin_addr
     MPIR_FUNC_EXIT;
     return mpi_errno;
   fn_fail:
+    if (issuing) {
+        /* not issued: undo the counts, so that the window can still be synchronized and freed */
+        if (sigreq) {
+            MPL_free(MPL_container_of(msg.context, MPIDI_OFI_chunk_request, context));
+            MPIR_cc_dec((*sigreq)->cc_ptr);
+        }
+        MPIDI_OFI_win_cntr_decr(win);
+    }
+    if (in_cs)
+        MPID_THREAD_VCI_EXIT(vci);
     goto fn_exit;
   null_op_exit:
     mpi_errno = MPI_SUCCESS;
@@ -1019,6 +1053,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_mpi_fetch_and_op(const void *origin_addr,
                                                        MPIDI_winattr_t winattr)
 {
     int mpi_errno = MPI_SUCCESS;
+    bool issuing = false;
     enum fi_op fi_op;
     enum fi_datatype fi_dt;
     MPI_Aint max_count, max_size, dt_size, bytes;
@@ -1099,6 +1134,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_mpi_fetch_and_op(const void *origin_addr,
 
     MPID_THREAD_VCI_ENTER(vci);
     MPIDI_OFI_win_cntr_incr(win);
+    issuing = true;
     MPIDI_OFI_CALL_RETRY(fi_fetch_atomicmsg(MPIDI_OFI_WIN(win).ep, &msg, &resultv,
                                             result_desc, 1, 0), vci, rdma_readfrom);
     MPID_THREAD_VCI_EXIT(vci);
@@ -1107,6 +1143,12 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_mpi_fetch_and_op(const void *origin_addr,
     MPIR_FUNC_EXIT;
     return mpi_errno;
   fn_fail:
+    if (issuing) {
+        /* not issued: undo the count and leave the critical section, so that the window can still
+         * be synchronized and freed */
+        MPIDI_OFI_win_cntr_decr(win);
+        MPID_THREAD_VCI_EXIT(vci);
+    }
     goto fn_exit;
 }
 

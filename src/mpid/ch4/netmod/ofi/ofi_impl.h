@@ -236,6 +236,16 @@ MPL_STATIC_INLINE_PREFIX void MPIDI_OFI_win_cntr_incr(MPIR_Win * win)
 #endif
 }
 
+/* Undo MPIDI_OFI_win_cntr_incr for an operation that could not be issued */
+MPL_STATIC_INLINE_PREFIX void MPIDI_OFI_win_cntr_decr(MPIR_Win * win)
+{
+#if defined(MPIDI_CH4_USE_MT_RUNTIME) || defined(MPIDI_CH4_USE_MT_LOCKLESS)
+    MPL_atomic_fetch_sub_uint64(MPIDI_OFI_WIN(win).issued_cntr, 1);
+#else
+    (*MPIDI_OFI_WIN(win).issued_cntr)--;
+#endif
+}
+
 /* This is similar to MPIDI_OFI_multx_{sender,receiver}_nic_index, except no hashing */
 MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_get_pref_nic(MPIR_Comm * comm_ptr, int rank)
 {
