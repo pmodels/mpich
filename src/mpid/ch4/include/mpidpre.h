@@ -580,6 +580,9 @@ typedef enum {
     MPIDI_WINATTR_NM_LAZY_MR = 128,     /* put and get may use MRs that targets send lazily
                                          * (mpidig_dwin.c). Valid only for dynamic window.
                                          * Set by netmod. Atomics ignore it and use AM. */
+    MPIDI_WINATTR_NM_NATIVE_ATOMICS = 256,      /* all atomics are issued natively by the netmod, none by
+                                                 * active messages or shared memory. Set by netmod at win init,
+                                                 * together with ACCU_NO_SHM. */
     MPIDI_WINATTR_LAST_BIT
 } MPIDI_winattr_bit_t;
 

@@ -305,11 +305,7 @@ void MPIDI_OFI_init_settings(MPIDI_OFI_capabilities_t * p_settings, const char *
     UPDATE_SETTING_BY_CAP(enable_am, MPIR_CVAR_CH4_OFI_ENABLE_AM);
     UPDATE_SETTING_BY_CAP(enable_rma, MPIR_CVAR_CH4_OFI_ENABLE_RMA);
     /* try to enable atomics only when RMA is enabled */
-    if (p_settings->enable_rma) {
-        UPDATE_SETTING_BY_CAP(enable_atomics, MPIR_CVAR_CH4_OFI_ENABLE_ATOMICS);
-    } else {
-        p_settings->enable_atomics = 0;
-    }
+    p_settings->enable_atomics = p_settings->enable_rma && prov_caps->enable_atomics;
     UPDATE_SETTING_BY_CAP(fetch_atomic_iovecs, MPIR_CVAR_CH4_OFI_FETCH_ATOMIC_IOVECS);
     UPDATE_SETTING_BY_CAP(enable_data_auto_progress, MPIR_CVAR_CH4_OFI_ENABLE_DATA_AUTO_PROGRESS);
     UPDATE_SETTING_BY_CAP(enable_control_auto_progress,

@@ -424,6 +424,9 @@ typedef struct {
     unsigned enable_data_auto_progress:1;
     unsigned enable_control_auto_progress:1;
     unsigned require_rdm:1;
+    unsigned have_atomics:1;    /* the selected provider has FI_ATOMICS */
+
+    uint64_t atomic_order;      /* MPIDI_OFI_ATOMIC_ORDER_FLAGS granted by the selected provider */
 
     int max_endpoints;
     int max_endpoints_bits;

@@ -87,6 +87,11 @@ int MPIDI_OFI_find_provider(struct fi_info **prov_out)
         MPIDI_OFI_update_global_settings(*prov_out);
     }
 
+    /* Native atomics are checked against these at window creation */
+    MPIDI_OFI_global.settings.have_atomics = ((*prov_out)->caps & FI_ATOMICS) ? 1 : 0;
+    MPIDI_OFI_global.settings.atomic_order =
+        (*prov_out)->tx_attr->msg_order & MPIDI_OFI_ATOMIC_ORDER_FLAGS;
+
     /* auto takes the rndv protocol selection logic from the capability set */
     if (MPIR_CVAR_CH4_OFI_RNDV_SELECTION == MPIR_CVAR_CH4_OFI_RNDV_SELECTION_auto) {
         if (0 == strcmp(MPIDI_OFI_global.settings.rndv_selection, "efa")) {
