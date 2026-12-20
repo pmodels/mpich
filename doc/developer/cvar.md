@@ -2501,16 +2501,6 @@ Controls whether CH4 OFI requests and records libfabric provider-key memory-regi
 
 Used in functions: `MPIDI_OFI_init_hints`, `MPIDI_OFI_init_settings`, `MPIDI_OFI_update_global_settings`, `dump_global_settings`
 
-### MPIR_CVAR_CH4_OFI_ENABLE_MR_REGISTER_NULL
-
-Controls whether CH4 OFI records support for libfabric memory registration calls with NULL addresses. It is used while OFI runtime settings are initialized and debug settings are printed. It can override provider capability-set defaults; no dependency on another CVAR or mode is visible in `src/mpid/ch4/netmod/ofi/ofi_init.c` or `src/mpid/ch4/netmod/ofi/init_settings.c`. When active, this CVAR enables the CH4 OFI capability setting that indicates memory registration supports NULL addresses.
-
-* -1 - default, use the provider capability-set default for NULL-address memory registration support.
-* 0 - disable the CH4 OFI NULL-address memory registration support setting.
-* nonzero - enable the CH4 OFI NULL-address memory registration support setting.
-
-Used in functions: `MPIDI_OFI_init_settings`, `dump_global_settings`
-
 ### MPIR_CVAR_CH4_OFI_ENABLE_MR_VIRT_ADDRESS
 
 Controls whether CH4 OFI requests and records libfabric virtual-address memory-registration mode. It is used while OFI runtime settings are initialized, provider hints are built, selected-provider memory-registration mode is applied, and debug settings are printed. It can override provider capability-set defaults, but the final runtime setting follows the selected provider's memory-registration mode. For OFI 1.5 and later, it requests `FI_MR_VIRT_ADDR` when available; for older required OFI versions, it is treated together with `MPIR_CVAR_CH4_OFI_ENABLE_MR_PROV_KEY` and `MPIR_CVAR_CH4_OFI_ENABLE_MR_ALLOCATED` as the `FI_MR_BASIC` memory-registration mode. When active, this CVAR enables CH4 OFI to use virtual addresses in OFI memory-region registration mode.
