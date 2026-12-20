@@ -174,26 +174,6 @@ void MPIDI_OFI_mr_key_allocator_destroy(void)
     MPID_THREAD_CS_EXIT(VCI, mr_key_allocator_lock);
 }
 
-static bool check_mpi_acc_valid(MPI_Datatype dtype, MPI_Op op)
-{
-    bool valid_flag = false;
-
-    /* Check if the <datatype, op> is supported by MPICH. Note that MPICH
-     * supports more combinations than that specified in standard (see definition
-     * of these checking routines for extended support). */
-
-    /* Predefined reduce operation, NO_OP, REPLACE */
-    if (op != MPI_OP_NULL) {
-        valid_flag = MPIR_Internal_op_dt_check(op, dtype);
-    } else {
-        /* Compare and swap */
-        if (MPIR_Type_is_rma_atomic(dtype))
-            valid_flag = true;
-    }
-
-    return valid_flag;
-}
-
 int MPIDI_OFI_datatype_to_ofi(MPI_Datatype dt, enum fi_datatype *fi_dt)
 {
     *fi_dt = FI_DATATYPE_LAST;
@@ -306,86 +286,6 @@ int MPIDI_OFI_op_to_ofi(MPI_Op op, enum fi_op *fi_op)
     return -1;
 }
 
-/* we also need inverse conversion for check_mpi_acc_valid(dt, op) */
-
-static MPI_Datatype datatype_from_ofi(enum fi_datatype fi_dt)
-{
-    /* order from libfabric man page */
-    switch (fi_dt) {
-        case FI_INT8:
-            return MPIR_INT8;
-        case FI_UINT8:
-            return MPIR_UINT8;
-        case FI_INT16:
-            return MPIR_INT16;
-        case FI_UINT16:
-            return MPIR_UINT16;
-        case FI_INT32:
-            return MPIR_INT32;
-        case FI_UINT32:
-            return MPIR_UINT32;
-        case FI_INT64:
-            return MPIR_INT64;
-        case FI_UINT64:
-            return MPIR_UINT64;
-#ifdef FI_INT128
-        case FI_INT128:
-            return MPIR_INT128;
-        case FI_UINT128:
-            return MPIR_UINT128;
-#endif
-        case FI_FLOAT:
-            return MPIR_FLOAT32;
-        case FI_DOUBLE:
-            return MPIR_FLOAT64;
-        case FI_FLOAT_COMPLEX:
-            return MPIR_COMPLEX32;
-        case FI_DOUBLE_COMPLEX:
-            return MPIR_COMPLEX64;
-        case FI_LONG_DOUBLE:
-            return MPIR_LONG_DOUBLE_INTERNAL;
-        case FI_LONG_DOUBLE_COMPLEX:
-            return MPIR_C_LONG_DOUBLE_COMPLEX_INTERNAL;
-        default:
-            return MPI_DATATYPE_NULL;
-    }
-}
-
-static MPI_Op op_from_ofi(enum fi_op fi_op)
-{
-    /* order from libfabric man page */
-    switch (fi_op) {
-        case FI_MIN:
-            return MPI_MIN;
-        case FI_MAX:
-            return MPI_MAX;
-        case FI_SUM:
-            return MPI_SUM;
-        case FI_PROD:
-            return MPI_PROD;
-        case FI_LOR:
-            return MPI_LOR;
-        case FI_LAND:
-            return MPI_LAND;
-        case FI_BOR:
-            return MPI_BOR;
-        case FI_BAND:
-            return MPI_BAND;
-        case FI_LXOR:
-            return MPI_LXOR;
-        case FI_BXOR:
-            return MPI_BXOR;
-        case FI_ATOMIC_WRITE:
-            return MPI_REPLACE;
-        case FI_ATOMIC_READ:
-            return MPI_NO_OP;
-        case FI_CSWAP:
-            return MPI_OP_NULL;
-        default:
-            return MPI_OP_NULL;
-    }
-}
-
 #define _TBL MPIDI_OFI_global.win_op_table[i][j]
 #define CHECK_ATOMIC(fcn,field1,field2)            \
   atomic_count = 0;                                \
@@ -424,11 +324,9 @@ static void create_dt_map(struct fid_ep *ep)
 
     for (i = 0; i < FI_DATATYPE_LAST; i++) {
         enum fi_datatype fi_dt = (enum fi_datatype) i;
-        MPI_Datatype dt = datatype_from_ofi(fi_dt);
 
         for (j = 0; j < FI_ATOMIC_OP_LAST; j++) {
             enum fi_op fi_op = (enum fi_op) j;
-            MPI_Op op = op_from_ofi(fi_op);
 
             _TBL.dt = fi_dt;
             _TBL.op = fi_op;
@@ -436,7 +334,6 @@ static void create_dt_map(struct fid_ep *ep)
             _TBL.max_atomic_count = 0;
             _TBL.max_fetch_atomic_count = 0;
             _TBL.max_compare_atomic_count = 0;
-            _TBL.mpi_acc_valid = check_mpi_acc_valid(dt, op);
             ssize_t ret;
             size_t atomic_count;
 

@@ -7,7 +7,6 @@
 #include "ofi_impl.h"
 #include "ofi_noinline.h"
 
-static void load_acc_hint(MPIR_Win * win);
 static void set_rma_fi_info(MPIR_Win * win, struct fi_info *finfo);
 static int win_allgather(MPIR_Win * win, void *base, int disp_unit);
 static int win_set_per_win_sync(MPIR_Win * win);
@@ -17,61 +16,6 @@ static int win_init_global(MPIR_Win * win);
 static int win_init_atomics(MPIR_Win * win);
 static int win_init(MPIR_Win * win);
 static void win_init_am(MPIR_Win * win);
-
-static void load_acc_hint(MPIR_Win * win)
-{
-    int op_index = 0, i;
-
-    MPIR_FUNC_ENTER;
-
-    if (!MPIDI_OFI_WIN(win).acc_hint)
-        MPIDI_OFI_WIN(win).acc_hint = MPL_malloc(sizeof(MPIDI_OFI_win_acc_hint_t), MPL_MEM_RMA);
-
-    /* TODO: we assume all pes pass the same hint. Allreduce is needed to check
-     * the maximal value or the spec must define it as same value on all pes.
-     * Now we assume the spec requires same value on all pes. */
-
-    /* We translate the atomic op hints to max count allowed for all possible atomics with each
-     * datatype. We do not need more specific info (e.g., <datatype, op>, because any process may use
-     * the op with accumulate or get_accumulate.*/
-    for (i = 0; i < FI_DATATYPE_LAST; i++) {
-        MPIDI_OFI_WIN(win).acc_hint->dtypes_max_count[i] = 0;
-        bool first_valid_op = true;
-
-        for (op_index = 0; op_index < MPIDIG_ACCU_NUM_OP; op_index++) {
-            uint64_t max_count = 0;
-            /* Calculate the max count of all possible atomics if this op is enabled.
-             * If the op is disabled for the datatype, the max counts are set to 0 (see util.c).*/
-            if (MPIDIG_WIN(win, info_args).which_accumulate_ops & (1 << op_index)) {
-                MPI_Op op = MPIDIU_win_acc_get_op(op_index);
-
-                /* Invalid <datatype, op> pairs should be excluded as it is never used in a
-                 * correct program (e.g., <double, MAXLOC>).*/
-                if (!MPIDI_OFI_global.win_op_table[i][op_index].mpi_acc_valid)
-                    continue;
-
-                if (op == MPI_NO_OP)    /* atomic get */
-                    max_count = MPIDI_OFI_global.win_op_table[i][op_index].max_fetch_atomic_count;
-                else if (op == MPI_OP_NULL)     /* compare and swap */
-                    max_count = MPIDI_OFI_global.win_op_table[i][op_index].max_compare_atomic_count;
-                else    /* atomic write and fetch_and_write */
-                    max_count = MPL_MIN(MPIDI_OFI_global.win_op_table[i][op_index].max_atomic_count,
-                                        MPIDI_OFI_global.
-                                        win_op_table[i][op_index].max_fetch_atomic_count);
-
-                /* calculate the minimal max_count. */
-                if (first_valid_op) {
-                    MPIDI_OFI_WIN(win).acc_hint->dtypes_max_count[i] = max_count;
-                    first_valid_op = false;
-                } else
-                    MPIDI_OFI_WIN(win).acc_hint->dtypes_max_count[i] =
-                        MPL_MIN(max_count, MPIDI_OFI_WIN(win).acc_hint->dtypes_max_count[i]);
-            }
-        }
-    }
-
-    MPIR_FUNC_EXIT;
-}
 
 /* Return the libfabric flags for the accumulate ordering of the window. */
 static uint64_t get_acc_msg_order(MPIR_Win * win)
@@ -133,8 +77,6 @@ static int win_allgather(MPIR_Win * win, void *base, int disp_unit)
     int nic = 0;
 
     MPIR_FUNC_ENTER;
-
-    load_acc_hint(win);
 
     if (!MPIDI_OFI_ENABLE_MR_PROV_KEY) {
         if (MPIDIG_WIN(win, info_args).optimized_mr &&
@@ -1145,8 +1087,6 @@ int MPIDI_OFI_mpi_win_free_hook(MPIR_Win * win)
             MPIDI_OFI_CALL(fi_close(&MPIDI_OFI_WIN(win).mr->fid), mr_unreg);
         MPL_free(MPIDI_OFI_WIN(win).winfo);
         MPIDI_OFI_WIN(win).winfo = NULL;
-        MPL_free(MPIDI_OFI_WIN(win).acc_hint);
-        MPIDI_OFI_WIN(win).acc_hint = NULL;
 
         /* Free storage of per-attach memory regions for dynamic window */
         if (win->create_flavor == MPI_WIN_FLAVOR_DYNAMIC &&

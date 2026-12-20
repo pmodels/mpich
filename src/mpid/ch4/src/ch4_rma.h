@@ -15,12 +15,11 @@ MPL_STATIC_INLINE_PREFIX void MPIDI_dbg_dump_winattr(MPIDI_winattr_t winattr)
 
     MPL_DBG_MSG_FMT(MPIDI_CH4_DBG_GENERAL, VERBOSE,
                     (MPL_DBG_FDEST, "winattr=0x%x (DIRECT_INTRA_COMM %d, SHM_ALLOCATED %d,"
-                     "ACCU_NO_SHM %d, ACCU_SAME_OP_NO_OP %d, NM_REACHABLE %d, NM_DYNAMIC_MR %d, "
+                     "ACCU_NO_SHM %d, NM_REACHABLE %d, NM_DYNAMIC_MR %d, "
                      "NM_NATIVE_ATOMICS %d)",
                      winattr, CHECK_WINATTR(winattr, MPIDI_WINATTR_DIRECT_INTRA_COMM),
                      CHECK_WINATTR(winattr, MPIDI_WINATTR_SHM_ALLOCATED),
                      CHECK_WINATTR(winattr, MPIDI_WINATTR_ACCU_NO_SHM),
-                     CHECK_WINATTR(winattr, MPIDI_WINATTR_ACCU_SAME_OP_NO_OP),
                      CHECK_WINATTR(winattr, MPIDI_WINATTR_NM_REACHABLE),
                      CHECK_WINATTR(winattr, MPIDI_WINATTR_NM_DYNAMIC_MR),
                      CHECK_WINATTR(winattr, MPIDI_WINATTR_NM_NATIVE_ATOMICS)));
