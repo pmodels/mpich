@@ -72,6 +72,43 @@ static void load_acc_hint(MPIR_Win * win)
     MPIR_FUNC_EXIT;
 }
 
+/* Return the libfabric flags for the accumulate ordering of the window. */
+static uint64_t get_acc_msg_order(MPIR_Win * win)
+{
+    uint64_t msg_order = 0;     /* FI_ORDER_NONE is deprecated since OFI 2.0.0 */
+
+    if ((MPIDIG_WIN(win, info_args).accumulate_ordering & MPIDIG_ACCU_ORDER_RAR) ==
+        MPIDIG_ACCU_ORDER_RAR)
+#ifdef FI_ORDER_ATOMIC_RAR
+        msg_order |= FI_ORDER_ATOMIC_RAR;
+#else
+        msg_order |= FI_ORDER_RAR;
+#endif
+    if ((MPIDIG_WIN(win, info_args).accumulate_ordering & MPIDIG_ACCU_ORDER_RAW) ==
+        MPIDIG_ACCU_ORDER_RAW)
+#ifdef FI_ORDER_ATOMIC_RAW
+        msg_order |= FI_ORDER_ATOMIC_RAW;
+#else
+        msg_order |= FI_ORDER_RAW;
+#endif
+    if ((MPIDIG_WIN(win, info_args).accumulate_ordering & MPIDIG_ACCU_ORDER_WAR) ==
+        MPIDIG_ACCU_ORDER_WAR)
+#ifdef FI_ORDER_ATOMIC_WAR
+        msg_order |= FI_ORDER_ATOMIC_WAR;
+#else
+        msg_order |= FI_ORDER_WAR;
+#endif
+    if ((MPIDIG_WIN(win, info_args).accumulate_ordering & MPIDIG_ACCU_ORDER_WAW) ==
+        MPIDIG_ACCU_ORDER_WAW)
+#ifdef FI_ORDER_ATOMIC_WAW
+        msg_order |= FI_ORDER_ATOMIC_WAW;
+#else
+        msg_order |= FI_ORDER_WAW;
+#endif
+
+    return msg_order;
+}
+
 /* Set OFI attributes and capabilities for RMA. */
 static void set_rma_fi_info(MPIR_Win * win, struct fi_info *finfo)
 {
@@ -82,35 +119,7 @@ static void set_rma_fi_info(MPIR_Win * win, struct fi_info *finfo)
      * Accumulate ordering cannot easily be changed once the window has been created.
      * OFI implementation ignores acc ordering hints issued in MPI_WIN_SET_INFO()
      * after window is created. */
-    finfo->tx_attr->msg_order = 0;      /* FI_ORDER_NONE is deprecated since OFI 2.0.0 */
-    if ((MPIDIG_WIN(win, info_args).accumulate_ordering & MPIDIG_ACCU_ORDER_RAR) ==
-        MPIDIG_ACCU_ORDER_RAR)
-#ifdef FI_ORDER_ATOMIC_RAR
-        finfo->tx_attr->msg_order |= FI_ORDER_ATOMIC_RAR;
-#else
-        finfo->tx_attr->msg_order |= FI_ORDER_RAR;
-#endif
-    if ((MPIDIG_WIN(win, info_args).accumulate_ordering & MPIDIG_ACCU_ORDER_RAW) ==
-        MPIDIG_ACCU_ORDER_RAW)
-#ifdef FI_ORDER_ATOMIC_RAW
-        finfo->tx_attr->msg_order |= FI_ORDER_ATOMIC_RAW;
-#else
-        finfo->tx_attr->msg_order |= FI_ORDER_RAW;
-#endif
-    if ((MPIDIG_WIN(win, info_args).accumulate_ordering & MPIDIG_ACCU_ORDER_WAR) ==
-        MPIDIG_ACCU_ORDER_WAR)
-#ifdef FI_ORDER_ATOMIC_WAR
-        finfo->tx_attr->msg_order |= FI_ORDER_ATOMIC_WAR;
-#else
-        finfo->tx_attr->msg_order |= FI_ORDER_WAR;
-#endif
-    if ((MPIDIG_WIN(win, info_args).accumulate_ordering & MPIDIG_ACCU_ORDER_WAW) ==
-        MPIDIG_ACCU_ORDER_WAW)
-#ifdef FI_ORDER_ATOMIC_WAW
-        finfo->tx_attr->msg_order |= FI_ORDER_ATOMIC_WAW;
-#else
-        finfo->tx_attr->msg_order |= FI_ORDER_WAW;
-#endif
+    finfo->tx_attr->msg_order = get_acc_msg_order(win);
 }
 
 static int win_allgather(MPIR_Win * win, void *base, int disp_unit)
