@@ -769,11 +769,11 @@ MPL_STATIC_INLINE_PREFIX int MPIDIG_mpi_get_accumulate(const void *origin_addr,
     goto fn_exit;
 }
 
-MPL_STATIC_INLINE_PREFIX int MPIDIG_mpi_compare_and_swap(const void *origin_addr,
-                                                         const void *compare_addr,
-                                                         void *result_addr, MPI_Datatype datatype,
-                                                         int target_rank, MPI_Aint target_disp,
-                                                         MPIR_Win * win)
+MPL_STATIC_INLINE_PREFIX int MPIDIG_do_compare_and_swap(const void *origin_addr,
+                                                        const void *compare_addr,
+                                                        void *result_addr, MPI_Datatype datatype,
+                                                        int target_rank, MPI_Aint target_disp,
+                                                        MPIR_Win * win, int vci)
 {
     int mpi_errno = MPI_SUCCESS;
     MPIR_Request *sreq = NULL;
@@ -782,9 +782,6 @@ MPL_STATIC_INLINE_PREFIX int MPIDIG_mpi_compare_and_swap(const void *origin_addr
     void *p_data;
 
     MPIR_FUNC_ENTER;
-    int vci = MPIDI_WIN(win, am_vci);
-    MPID_THREAD_VCI_ENTER(vci);
-
     MPIDIG_RMA_OP_CHECK_SYNC(target_rank, win);
 
     MPIDI_Datatype_check_size(datatype, 1, data_sz);
@@ -825,7 +822,29 @@ MPL_STATIC_INLINE_PREFIX int MPIDIG_mpi_compare_and_swap(const void *origin_addr
              MPIDI_rank_is_local(target_rank, win->comm_ptr), mpi_errno);
     MPIR_ERR_CHECK(mpi_errno);
   fn_exit:
+    MPIR_FUNC_EXIT;
+    return mpi_errno;
+  fn_fail:
+    goto fn_exit;
+}
+
+MPL_STATIC_INLINE_PREFIX int MPIDIG_mpi_compare_and_swap(const void *origin_addr,
+                                                         const void *compare_addr,
+                                                         void *result_addr, MPI_Datatype datatype,
+                                                         int target_rank, MPI_Aint target_disp,
+                                                         MPIR_Win * win)
+{
+    int mpi_errno = MPI_SUCCESS;
+    MPIR_FUNC_ENTER;
+
+    int vci = MPIDI_WIN(win, am_vci);
+    MPID_THREAD_VCI_ENTER(vci);
+    mpi_errno = MPIDIG_do_compare_and_swap(origin_addr, compare_addr, result_addr, datatype,
+                                           target_rank, target_disp, win, vci);
     MPID_THREAD_VCI_EXIT(vci);
+    MPIR_ERR_CHECK(mpi_errno);
+
+  fn_exit:
     MPIR_FUNC_EXIT;
     return mpi_errno;
   fn_fail:
