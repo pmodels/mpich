@@ -15,6 +15,7 @@
 #include "mpidig_rma_callbacks.h"
 #include "mpidig_rma.h"
 #include "mpidig_win.h"
+#include "mpidig_dwin.h"
 #include "mpidig_recv_utils.h"
 #include "mpidig_send_utils.h"
 #include "mpidig_req_cache.h"

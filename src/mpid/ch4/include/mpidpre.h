@@ -550,6 +550,8 @@ typedef struct MPIDIG_win_t {
 
     /* per-target structure for sync and OP completion. */
     MPIDIG_win_target_t *targets;
+
+    struct MPIDIG_dwin *dwin;   /* dynamic window with lazily sent MRs, NULL if not used */
 } MPIDIG_win_t;
 
 typedef enum {

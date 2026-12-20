@@ -457,6 +457,8 @@ static int win_finalize(MPIR_Win ** win_ptr)
 
     MPL_free(MPIDI_WIN(win, vci_table));
 
+    MPIDIG_dwin_free(win);
+
     mpi_errno = MPIDI_NM_mpi_win_free_hook(win);
     MPIR_ERR_CHECK(mpi_errno);
 
@@ -1000,6 +1002,9 @@ int MPIDIG_mpi_win_attach(MPIR_Win * win, void *base, MPI_Aint size)
     MPIR_ERR_CHKANDSTMT((win->create_flavor != MPI_WIN_FLAVOR_DYNAMIC), mpi_errno,
                         MPI_ERR_RMA_FLAVOR, goto fn_fail, "**rmaflavor");
 
+    mpi_errno = MPIDIG_dwin_attach(win, base, size);
+    MPIR_ERR_CHECK(mpi_errno);
+
     mpi_errno = MPIDI_NM_mpi_win_attach_hook(win, base, size);
     MPIR_ERR_CHECK(mpi_errno);
 
@@ -1065,6 +1070,9 @@ int MPIDIG_mpi_win_detach(MPIR_Win * win, const void *base)
     MPIR_FUNC_ENTER;
     MPIR_ERR_CHKANDSTMT((win->create_flavor != MPI_WIN_FLAVOR_DYNAMIC), mpi_errno,
                         MPI_ERR_RMA_FLAVOR, goto fn_fail, "**rmaflavor");
+
+    mpi_errno = MPIDIG_dwin_detach(win, base);
+    MPIR_ERR_CHECK(mpi_errno);
 
     mpi_errno = MPIDI_NM_mpi_win_detach_hook(win, base);
     MPIR_ERR_CHECK(mpi_errno);
@@ -1142,6 +1150,9 @@ int MPIDIG_mpi_win_create_dynamic(MPIR_Info * info, MPIR_Comm * comm, MPIR_Win *
 
     win = *win_ptr;
     win->base = MPI_BOTTOM;
+
+    mpi_errno = MPIDIG_dwin_init(win);
+    MPIR_ERR_CHECK(mpi_errno);
 
     mpi_errno = MPIDI_NM_mpi_win_create_dynamic_hook(win);
     MPIR_ERR_CHECK(mpi_errno);
