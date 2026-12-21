@@ -126,7 +126,14 @@ int MPID_Abort(MPIR_Comm * comm, int mpi_errno, int exit_code, const char *error
         MPL_exit(exit_code);
 
     if (comm != MPIR_Process.comm_world) {
-        MPIDIG_am_comm_abort(comm, exit_code);
+        /* Best-effort abort of the processes in comm. The MPI standard allows
+         * aborting more processes than the communicator's group, so if the
+         * delivery cannot complete in time, abort the whole job instead. */
+        if (MPIDIG_am_comm_abort(comm, exit_code) != MPI_SUCCESS) {
+            MPIR_pmi_abort(exit_code, error_msg);
+        } else if (comm->comm_kind == MPIR_COMM_KIND__INTRACOMM) {
+            MPL_exit(exit_code);
+        }
     } else {
         MPIR_pmi_abort(exit_code, error_msg);
     }

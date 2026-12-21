@@ -605,6 +605,12 @@ typedef struct MPIDI_Devcomm_t {
         struct MPIDI_Multileads_comp_info_t *alltoall_comp_info, *allgather_comp_info,
             *allreduce_comp_info;
         int shm_size_per_lead;
+
+        /* bounded delivery of MPI_Abort on this communicator: while abort_active,
+         * communication on it gives up after abort_timeout seconds from abort_start */
+        bool abort_active;
+        MPL_time_t abort_start;
+        double abort_timeout;
     } ch4;
 } MPIDI_Devcomm_t;
 

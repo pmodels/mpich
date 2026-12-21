@@ -294,7 +294,8 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_am_isend_long(int rank, MPIR_Comm * comm,
 
     MPIDI_OFI_AMREQUEST(sreq, event_id) = MPIDI_OFI_EVENT_AM_SEND_RDMA;
     MPIDI_OFI_CALL_RETRY_AM(fi_send(MPIDI_OFI_global.ctx[ctx_idx].tx, msg_hdr, total_msg_sz, NULL,
-                                    dst_addr, &MPIDI_OFI_AMREQUEST(sreq, context)), vci_src, send);
+                                    dst_addr, &MPIDI_OFI_AMREQUEST(sreq, context)),
+                            vci_src, comm, send);
   fn_exit:
     MPIR_FUNC_EXIT;
     return mpi_errno;
@@ -357,7 +358,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_am_isend_short(int rank, MPIR_Comm * comm
     MPI_Aint total_msg_sz = sizeof(MPIDI_OFI_am_header_t) + am_hdr_sz + data_sz;
     MPIDI_OFI_CALL_RETRY_AM(fi_send(MPIDI_OFI_global.ctx[ctx_idx].tx, msg_hdr, total_msg_sz,
                                     NULL, dst_addr, &MPIDI_OFI_AMREQUEST(sreq, context)),
-                            vci_src, send);
+                            vci_src, comm, send);
 
   fn_exit:
     MPIR_FUNC_EXIT;
@@ -418,7 +419,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_am_isend_pipeline(int rank, MPIR_Comm * c
     MPI_Aint total_msg_sz = sizeof(*msg_hdr) + am_hdr_sz + packed_size;
 
     MPIDI_OFI_CALL_RETRY_AM(fi_send(MPIDI_OFI_global.ctx[ctx_idx].tx, msg_hdr, total_msg_sz,
-                                    NULL, dst_addr, &send_req->context), vci_src, send);
+                                    NULL, dst_addr, &send_req->context), vci_src, comm, send);
 
     MPIDIG_am_send_async_issue_seg(sreq, packed_size);
     MPIR_ERR_CHECK(mpi_errno);
@@ -585,7 +586,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_do_inject(int rank,
     memcpy(buff + sizeof(msg_hdr), am_hdr, am_hdr_sz);
 
     MPIDI_OFI_CALL_RETRY_AM(fi_inject(MPIDI_OFI_global.ctx[ctx_idx].tx, buff, buff_len, dst_addr),
-                            vci_src, inject);
+                            vci_src, comm, inject);
 
   fn_exit:
     MPIR_CHKLMEM_FREEALL();
