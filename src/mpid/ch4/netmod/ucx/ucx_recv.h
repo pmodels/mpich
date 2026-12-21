@@ -92,31 +92,68 @@ MPL_STATIC_INLINE_PREFIX void MPIDI_UCX_recv_cmpl_cb(void *request, ucs_status_t
     MPIR_FUNC_EXIT;
 }
 
-MPL_STATIC_INLINE_PREFIX void MPIDI_UCX_mrecv_cmpl_cb(void *request, ucs_status_t status,
-                                                      const ucp_tag_recv_info_t * info,
-                                                      void *user_data)
+/* Set up the receive buffer for (buf, count, datatype): fill in recv_buf, recv_count and the
+ * datatype in param, and record in req what MPIDI_UCX_recv_cmpl_cb has to unpack or free.
+ *
+ * Noncontiguous data is received by IOV or into a pack buffer unless MPIR_CVAR_UCX_DT_RECV is set,
+ * because UCX may split a basic element between two fragments of a generic datatype. */
+MPL_STATIC_INLINE_PREFIX void MPIDI_UCX_recv_set_buffer(void *buf,
+                                                        MPI_Aint count,
+                                                        MPI_Datatype datatype,
+                                                        MPIR_Request * req,
+                                                        ucp_request_param_t * param,
+                                                        void **recv_buf, size_t * recv_count)
 {
-    MPIDI_UCX_ucp_request_t *ucp_request = (MPIDI_UCX_ucp_request_t *) request;
-    MPIR_Request *rreq = user_data;
+    size_t data_sz;
+    int dt_contig;
+    MPI_Aint dt_true_lb;
+    MPIR_Datatype *dt_ptr;
 
-    MPIR_FUNC_ENTER;
+    MPIDI_Datatype_get_info(count, datatype, dt_contig, data_sz, dt_ptr, dt_true_lb);
 
-    /* populate status fields */
-    if (unlikely(status == UCS_ERR_MESSAGE_TRUNCATED)) {
-        rreq->status.MPI_ERROR = MPI_ERR_TRUNCATE;
+    /* an empty noncontiguous type has no blocks to compute a density from */
+    if (dt_contig || data_sz == 0) {
+        *recv_buf = MPIR_get_contig_ptr(buf, dt_true_lb);
+        *recv_count = data_sz;
+        MPIDI_UCX_REQ(req).s.type = MPIDI_UCX_RECV_CONTIG;
     } else {
-        rreq->status.MPI_ERROR = MPI_SUCCESS;
-        MPIR_STATUS_SET_COUNT(rreq->status, info->length);
+        if (MPIR_CVAR_UCX_DT_RECV) {
+            *recv_buf = buf;
+            *recv_count = count;
+            param->op_attr_mask |= UCP_OP_ATTR_FIELD_DATATYPE;
+            param->datatype = dt_ptr->dev.netmod.ucx.ucp_datatype;
+            MPIR_Datatype_ptr_add_ref(dt_ptr);
+            MPIDI_UCX_REQ(req).s.type = MPIDI_UCX_RECV_UCX_DT;
+        } else {
+            MPI_Aint density;
+            MPIR_Datatype_get_density(datatype, density);
+
+            if (MPIDI_UCX_ENABLE_IOV && density >= MPIR_CVAR_CH4_IOV_DENSITY_MIN) {
+                MPI_Aint iov_len, actual_iov_len;
+                MPIR_Typerep_get_iov_len(count, datatype, &iov_len);
+                ucp_dt_iov_t *iov = MPL_malloc(sizeof(ucp_dt_iov_t) * iov_len, MPL_MEM_BUFFER);
+                MPIR_Typerep_to_iov_offset(buf, count, datatype, 0, (struct iovec *) iov,
+                                           iov_len, &actual_iov_len);
+                MPIR_Assert(iov_len == actual_iov_len);
+
+                *recv_buf = iov;
+                *recv_count = iov_len;
+                param->op_attr_mask |= UCP_OP_ATTR_FIELD_DATATYPE;
+                param->datatype = ucp_dt_make_iov();
+                MPIDI_UCX_REQ(req).s.u.iov.iov = iov;
+                MPIDI_UCX_REQ(req).s.type = MPIDI_UCX_RECV_IOV;
+            } else {
+                MPIDI_UCX_REQ(req).s.u.pack.datatype = datatype;
+                MPIR_Datatype_add_ref_if_not_builtin(datatype);
+                MPIDI_UCX_REQ(req).s.u.pack.user_buf = buf;
+                MPIDI_UCX_REQ(req).s.u.pack.count = count;
+                MPIDI_UCX_REQ(req).s.u.pack.pack_buf = MPL_malloc(data_sz, MPL_MEM_BUFFER);
+                *recv_buf = MPIDI_UCX_REQ(req).s.u.pack.pack_buf;
+                *recv_count = data_sz;
+                MPIDI_UCX_REQ(req).s.type = MPIDI_UCX_RECV_UNPACK;
+            }
+        }
     }
-    rreq->status.MPI_SOURCE = MPIDI_UCX_get_source(info->sender_tag);
-    rreq->status.MPI_TAG = MPIDI_UCX_get_tag(info->sender_tag);
-
-    /* complete the request */
-    MPIDI_Request_complete_fast(rreq);
-    ucp_request->req = NULL;
-    ucp_request_release(ucp_request);
-
-    MPIR_FUNC_EXIT;
 }
 
 MPL_STATIC_INLINE_PREFIX int MPIDI_UCX_recv(void *buf,
@@ -130,10 +167,6 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_UCX_recv(void *buf,
                                             MPIR_Request * am_req, int am_handler_id)
 {
     int mpi_errno = MPI_SUCCESS;
-    size_t data_sz;
-    int dt_contig;
-    MPI_Aint dt_true_lb;
-    MPIR_Datatype *dt_ptr;
     uint64_t ucp_tag, tag_mask;
     MPIR_Request *req = *request;
     MPIDI_UCX_ucp_request_t *ucp_request;
@@ -165,52 +198,9 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_UCX_recv(void *buf,
     if (is_am) {
         ucp_tag |= MPIDI_UCX_TAG_AM;
     }
-    MPIDI_Datatype_get_info(count, datatype, dt_contig, data_sz, dt_ptr, dt_true_lb);
-
     void *recv_buf;
     size_t recv_count;
-    if (dt_contig) {
-        recv_buf = MPIR_get_contig_ptr(buf, dt_true_lb);
-        recv_count = data_sz;
-        MPIDI_UCX_REQ(req).s.type = MPIDI_UCX_RECV_CONTIG;
-    } else {
-        if (MPIR_CVAR_UCX_DT_RECV) {
-            recv_buf = buf;
-            recv_count = count;
-            param.op_attr_mask |= UCP_OP_ATTR_FIELD_DATATYPE;
-            param.datatype = dt_ptr->dev.netmod.ucx.ucp_datatype;
-            MPIR_Datatype_ptr_add_ref(dt_ptr);
-            MPIDI_UCX_REQ(req).s.type = MPIDI_UCX_RECV_UCX_DT;
-        } else {
-            MPI_Aint density;
-            MPIR_Datatype_get_density(datatype, density);
-
-            if (MPIDI_UCX_ENABLE_IOV && density >= MPIR_CVAR_CH4_IOV_DENSITY_MIN) {
-                MPI_Aint iov_len, actual_iov_len;
-                MPIR_Typerep_get_iov_len(count, datatype, &iov_len);
-                ucp_dt_iov_t *iov = MPL_malloc(sizeof(ucp_dt_iov_t) * iov_len, MPL_MEM_BUFFER);
-                MPIR_Typerep_to_iov_offset(buf, count, datatype, 0, (struct iovec *) iov,
-                                           iov_len, &actual_iov_len);
-                MPIR_Assert(iov_len == actual_iov_len);
-
-                recv_buf = iov;
-                recv_count = iov_len;
-                param.op_attr_mask |= UCP_OP_ATTR_FIELD_DATATYPE;
-                param.datatype = ucp_dt_make_iov();
-                MPIDI_UCX_REQ(req).s.u.iov.iov = iov;
-                MPIDI_UCX_REQ(req).s.type = MPIDI_UCX_RECV_IOV;
-            } else {
-                MPIDI_UCX_REQ(req).s.u.pack.datatype = datatype;
-                MPIR_Datatype_add_ref_if_not_builtin(datatype);
-                MPIDI_UCX_REQ(req).s.u.pack.user_buf = buf;
-                MPIDI_UCX_REQ(req).s.u.pack.count = count;
-                MPIDI_UCX_REQ(req).s.u.pack.pack_buf = MPL_malloc(data_sz, MPL_MEM_BUFFER);
-                recv_buf = MPIDI_UCX_REQ(req).s.u.pack.pack_buf;
-                recv_count = data_sz;
-                MPIDI_UCX_REQ(req).s.type = MPIDI_UCX_RECV_UNPACK;
-            }
-        }
-    }
+    MPIDI_UCX_recv_set_buffer(buf, count, datatype, req, &param, &recv_buf, &recv_count);
 
     ucp_request =
         (MPIDI_UCX_ucp_request_t *) ucp_tag_recv_nbx(MPIDI_UCX_global.ctx[vci_dst].worker,
@@ -243,46 +233,36 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_mpi_imrecv(void *buf,
                                                  MPI_Datatype datatype, MPIR_Request * message)
 {
     int mpi_errno = MPI_SUCCESS;
-    size_t data_sz;
-    int dt_contig;
-    MPI_Aint dt_true_lb;
     MPIDI_UCX_ucp_request_t *ucp_request;
-    MPIR_Datatype *dt_ptr;
 
     int vci = MPIDI_Request_get_vci(message);
 
     MPIR_FUNC_ENTER;
 
     MPIDI_UCX_THREAD_CS_ENTER_VCI(vci);
-    MPIDI_Datatype_get_info(count, datatype, dt_contig, data_sz, dt_ptr, dt_true_lb);
 
     ucp_request_param_t param = {
         .op_attr_mask =
             UCP_OP_ATTR_FIELD_CALLBACK | UCP_OP_ATTR_FIELD_USER_DATA | UCP_OP_ATTR_FLAG_NO_IMM_CMPL,
-        .cb.recv = MPIDI_UCX_mrecv_cmpl_cb,
+        .cb.recv = MPIDI_UCX_recv_cmpl_cb,
         .user_data = message,
     };
     MPIDI_UCX_set_memory_type(&param);
 
+    /* message_handler and s share storage: read the handle before filling in s */
+    ucp_tag_message_h message_handler = MPIDI_UCX_REQ(message).message_handler;
+    MPIDI_UCX_REQ(message).s.am_req = NULL;
+
     void *recv_buf;
     size_t recv_count;
-    if (dt_contig) {
-        recv_buf = MPIR_get_contig_ptr(buf, dt_true_lb);
-        recv_count = data_sz;
-    } else {
-        recv_buf = buf;
-        recv_count = count;
-        param.op_attr_mask |= UCP_OP_ATTR_FIELD_DATATYPE;
-        param.datatype = dt_ptr->dev.netmod.ucx.ucp_datatype;
-        MPIR_Datatype_ptr_add_ref(dt_ptr);
-    }
+    MPIDI_UCX_recv_set_buffer(buf, count, datatype, message, &param, &recv_buf, &recv_count);
 
     ucp_request =
         (MPIDI_UCX_ucp_request_t *) ucp_tag_msg_recv_nbx(MPIDI_UCX_global.ctx[vci].worker,
                                                          recv_buf, recv_count,
-                                                         MPIDI_UCX_REQ(message).message_handler,
-                                                         &param);
+                                                         message_handler, &param);
     MPIDI_UCX_CHK_REQUEST(ucp_request);
+    MPIDI_UCX_REQ(message).s.ucp_request = ucp_request;
 
   fn_exit:
     MPIDI_UCX_THREAD_CS_EXIT_VCI(vci);
