@@ -42,7 +42,7 @@ static int part_req_create(void *buf, int partitions, MPI_Aint count,
 
 #ifndef MPIDI_CH4_DIRECT_NETMOD
     MPIDI_av_entry_t *av = MPIDIU_comm_rank_to_av(comm, rank);
-    MPIDI_REQUEST(req, is_local) = MPIDI_av_is_local(av);
+    MPIDI_REQUEST_SET_LOCAL(req, MPIDI_av_is_local(av), NULL);
 #endif
 
     /* Inactive partitioned comm request can be freed by request_free.
@@ -120,7 +120,7 @@ int MPIDIG_mpi_psend_init(const void *buf, int partitions, MPI_Aint count,
     am_hdr.data_sz = dtype_size * count * partitions;   /* count is per partition */
 
     CH4_CALL(am_send_hdr(dest, comm, MPIDIG_PART_SEND_INIT, &am_hdr, sizeof(am_hdr), 0, 0),
-             MPIDI_REQUEST(*request, is_local), mpi_errno);
+             MPIDI_REQUEST_IS_SHM(*request), mpi_errno);
 
   fn_exit:
     MPID_THREAD_VCI_EXIT(0);

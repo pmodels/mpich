@@ -20,7 +20,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDIG_part_issue_cts(MPIR_Request * rreq_ptr)
 
     int source = rreq_ptr->status.MPI_SOURCE;
     CH4_CALL(am_send_hdr_reply(rreq_ptr->comm, source, MPIDIG_PART_CTS, &am_hdr, sizeof(am_hdr),
-                               0, 0), MPIDI_REQUEST(rreq_ptr, is_local), mpi_errno);
+                               0, 0), MPIDI_REQUEST_IS_SHM(rreq_ptr), mpi_errno);
 
     MPIR_FUNC_EXIT;
     return mpi_errno;
@@ -64,14 +64,14 @@ MPL_STATIC_INLINE_PREFIX int MPIDIG_part_issue_data(MPIR_Request * part_sreq,
                           MPIDIG_PART_SEND_DATA,
                           &am_hdr, sizeof(am_hdr), MPIDI_PART_REQUEST(part_sreq, buffer),
                           count, MPIDI_PART_REQUEST(part_sreq, datatype), 0, 0, sreq),
-                 MPIDI_REQUEST(part_sreq, is_local), mpi_errno);
+                 MPIDI_REQUEST_IS_SHM(part_sreq), mpi_errno);
     } else {    /* MPIDIG_PART_REPLY */
         CH4_CALL(am_isend_reply(part_sreq->comm, MPIDI_PART_REQUEST(part_sreq, u.send.dest),
                                 MPIDIG_PART_SEND_DATA,
                                 &am_hdr, sizeof(am_hdr),
                                 MPIDI_PART_REQUEST(part_sreq, buffer), count,
                                 MPIDI_PART_REQUEST(part_sreq, datatype), 0, 0, sreq),
-                 MPIDI_REQUEST(part_sreq, is_local), mpi_errno);
+                 MPIDI_REQUEST_IS_SHM(part_sreq), mpi_errno);
     }
 
     /* reset ready counter */

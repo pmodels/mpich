@@ -96,7 +96,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_anysrc_try_cancel_partner(MPIR_Request * rreq
          *       Thus, if anysrc_partner->dev.anysrc_partner is not NULL, the request is active.
          */
         if (anysrc_partner->dev.anysrc_partner) {
-            if (MPIDI_REQUEST(rreq, is_local)) {
+            if (MPIDI_REQUEST_IS_SHM(rreq)) {
                 /* SHM, cancel NM partner */
                 /* canceling a netmod recv request in libfabric ultimately
                  * has one of the two results: 1. COMPLETION event 2. or,
@@ -154,7 +154,7 @@ MPL_STATIC_INLINE_PREFIX void MPIDI_anysrc_free_partner(MPIR_Request * rreq)
 {
     MPIR_Request *anysrc_partner = rreq->dev.anysrc_partner;
     if (unlikely(anysrc_partner)) {
-        if (!MPIDI_REQUEST(rreq, is_local)) {
+        if (!MPIDI_REQUEST_IS_SHM(rreq)) {
             /* NM, complete and free SHM partner */
             rreq->dev.anysrc_partner = NULL;
             anysrc_partner->dev.anysrc_partner = NULL;

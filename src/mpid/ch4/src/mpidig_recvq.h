@@ -98,8 +98,7 @@ MPL_STATIC_INLINE_PREFIX bool MPIDIG_match_request(int rank, int tag,
                                                    bool is_local, enum MPIDIG_queue_type qtype)
 {
 #ifndef MPIDI_CH4_DIRECT_NETMOD
-    /* NOTE: extra negation to force logical comparisons */
-    if (!MPIDI_REQUEST(req, is_local) != !is_local) {
+    if (MPIDI_REQUEST_IS_SHM(req) != is_local) {
         return false;
     }
 #endif

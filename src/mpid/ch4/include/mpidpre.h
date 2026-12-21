@@ -315,6 +315,13 @@ typedef enum {
     MPIDI_REQ_TYPE_AM,
 } MPIDI_REQ_TYPE;
 
+/* the transport a request goes through */
+enum MPIDI_req_transport {
+    MPIDI_REQ_TRANSPORT_NONE = 0,       /* not set, e.g. a request that is not point-to-point */
+    MPIDI_REQ_TRANSPORT_NM,
+    MPIDI_REQ_TRANSPORT_SHM,
+};
+
 typedef struct MPIDI_Devreq_t {
     /* completion notification counter: this must be decremented by
      * the request completion routine, when the completion count hits
@@ -322,8 +329,8 @@ typedef struct MPIDI_Devreq_t {
      * of multiple requests in a single place. */
     MPIR_cc_t *completion_notification;
 
+    enum MPIDI_req_transport transport;
 #ifndef MPIDI_CH4_DIRECT_NETMOD
-    int is_local;
     /* Anysource handling. Netmod and shm specific requests are cross
      * referenced. This must be present all of the time to avoid lots of extra
      * ifdefs in the code. */
@@ -357,6 +364,7 @@ typedef struct MPIDI_Devreq_t {
 
 #define MPIDI_REQUEST_HDR_SIZE              offsetof(struct MPIR_Request, dev.ch4.netmod)
 #define MPIDI_REQUEST(req,field)       (((req)->dev).field)
+#define MPIDI_REQUEST_IS_SHM(req)      (MPIDI_REQUEST(req, transport) == MPIDI_REQ_TRANSPORT_SHM)
 #define MPIDIG_REQUEST(req,field)       (((req)->dev.ch4.am).field)
 #define MPIDI_PREQUEST(req,field)       (((req)->dev.ch4.preq).field)
 #define MPIDI_PART_REQUEST(req,field)   (((req)->dev.ch4.part_req).field)

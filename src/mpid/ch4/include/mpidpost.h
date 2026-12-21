@@ -10,7 +10,7 @@
 MPL_STATIC_INLINE_PREFIX void MPIDI_REQUEST_SET_LOCAL(struct MPIR_Request *req, bool is_local,
                                                       struct MPIR_Request *partner)
 {
-    req->dev.is_local = is_local;
+    req->dev.transport = is_local ? MPIDI_REQ_TRANSPORT_SHM : MPIDI_REQ_TRANSPORT_NM;
     if (partner) {
         MPIR_Assert(!is_local);
         req->dev.anysrc_partner = partner;
@@ -41,6 +41,7 @@ MPL_STATIC_INLINE_PREFIX void MPID_Request_create_hook(MPIR_Request * req)
 
     req->dev.completion_notification = NULL;
     req->dev.type = MPIDI_REQ_TYPE_NONE;
+    req->dev.transport = MPIDI_REQ_TRANSPORT_NONE;
 #ifndef MPIDI_CH4_DIRECT_NETMOD
     req->dev.anysrc_partner = NULL;
 #endif
