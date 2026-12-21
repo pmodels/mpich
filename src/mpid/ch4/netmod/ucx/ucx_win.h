@@ -151,7 +151,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_rma_win_cmpl_hook(MPIR_Win * win)
     int mpi_errno = MPI_SUCCESS;
     MPIR_FUNC_ENTER;
 
-    if (MPIDI_UCX_WIN(win).info_table && MPIDI_UCX_win_need_flush(win)) {
+    if (MPIDI_UCX_WIN(win).target_sync && MPIDI_UCX_win_need_flush(win)) {
         ucs_status_t ucp_status;
         int vci = MPIDI_WIN(win, am_vci);
         ucp_status = MPIDI_UCX_flush(vci);
@@ -171,7 +171,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_rma_win_local_cmpl_hook(MPIR_Win * win)
     int mpi_errno = MPI_SUCCESS;
     MPIR_FUNC_ENTER;
 
-    if (MPIDI_UCX_WIN(win).info_table && MPIDI_UCX_win_need_flush_local(win)) {
+    if (MPIDI_UCX_WIN(win).target_sync && MPIDI_UCX_win_need_flush_local(win)) {
         ucs_status_t ucp_status;
 
         /* currently, UCP does not support local flush, so we have to call

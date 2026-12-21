@@ -130,9 +130,10 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_UCX_get_source(uint64_t match_bits)
 MPL_STATIC_INLINE_PREFIX bool MPIDI_UCX_is_reachable_target(int rank, MPIR_Win * win,
                                                             MPIDI_winattr_t winattr)
 {
-    /* unmapped win target does not have rkey. */
-    return (winattr & MPIDI_WINATTR_NM_REACHABLE) || (MPIDI_UCX_WIN(win).info_table &&
-                                                      MPIDI_UCX_WIN_INFO(win, rank).rkey != NULL);
+    /* unmapped win target does not have rkey. With lazily sent MRs, put and get look up
+     * the rkey per access and fall back to AM without it. */
+    return (winattr & (MPIDI_WINATTR_NM_REACHABLE | MPIDI_WINATTR_NM_LAZY_MR)) ||
+        (MPIDI_UCX_WIN(win).info_table && MPIDI_UCX_WIN_INFO(win, rank).rkey != NULL);
 }
 
 /* Need both local and remote vci to be the same, or the synchronization call
@@ -144,6 +145,7 @@ MPL_STATIC_INLINE_PREFIX bool MPIDI_UCX_is_reachable_target(int rank, MPIR_Win *
 
 int MPIDI_UCX_init_worker(int vci);
 int MPIDI_UCX_comm_addr_exchange(MPIR_Comm * comm);
+int MPIDI_UCX_dwin_init(MPIR_Win * win);
 
 /* am handler for message sent by ucp_am_send_nb */
 ucs_status_t MPIDI_UCX_am_handler(void *arg, void *data, size_t length, ucp_ep_h reply_ep,
