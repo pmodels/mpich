@@ -16,8 +16,6 @@
 int run(const char *arg);
 #endif
 
-static int do_collattach = 0;
-
 int run(const char *arg)
 {
     int rank, nproc;
@@ -28,10 +26,6 @@ int run(const char *arg)
     MPI_Aint bases[2];
     MPI_Aint disp, offset = 0;  /* suppress warnings */
     MPI_Win win;
-
-    MTestArgList *head = MTestArgListCreate_arg(arg);
-    do_collattach = MTestArgListGetInt_with_default(head, "collattach", 0);
-    MTestArgListDestroy(head);
 
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Comm_size(MPI_COMM_WORLD, &nproc);
@@ -54,18 +48,8 @@ int run(const char *arg)
     /* Exchange bases */
     MPI_Allgather(MPI_IN_PLACE, 0, MPI_DATATYPE_NULL, bases, 1, MPI_AINT, MPI_COMM_WORLD);
 
-    MPI_Info info = MPI_INFO_NULL;
-    if (do_collattach) {
-        MPI_Info_create(&info);
-        MPI_Info_set(info, "coll_attach", "true");
-    }
-
-    MPI_Win_create_dynamic(info, MPI_COMM_WORLD, &win);
+    MPI_Win_create_dynamic(MPI_INFO_NULL, MPI_COMM_WORLD, &win);
     MPI_Win_attach(win, array, sizeof(int) * 1024);
-
-    if (info != MPI_INFO_NULL) {
-        MPI_Info_free(&info);
-    }
 
     /* Do MPI_Aint addressing arithmetic */
     if (rank == 0) {

@@ -163,8 +163,8 @@ static int win_allgather(MPIR_Win * win, void *base, int disp_unit)
 
     /* Register the allocated win buffer. A dynamic window is never registered here:
      * registering MPI_BOTTOM would expose the entire address space to any peer that
-     * reaches the endpoint. Its memory is registered at each attach when the
-     * "coll_attach" info hint is set; otherwise its RMA goes through the AM path. */
+     * reaches the endpoint. Its put and get use MRs that targets send lazily
+     * (mpidig_dwin.c), or AM. */
     int rc = 0, allrc = 0;
     MPIDI_OFI_WIN(win).mr = NULL;
 
@@ -868,9 +868,6 @@ int MPIDI_OFI_mpi_win_free_hook(MPIR_Win * win)
         MPIDI_OFI_WIN(win).winfo = NULL;
         MPL_free(MPIDI_OFI_WIN(win).acc_hint);
         MPIDI_OFI_WIN(win).acc_hint = NULL;
-
-        MPIDI_OFI_dwin_free(win);
-
     }
     /* This hook is called by CH4 generic call before CH4 finalization */
 

@@ -243,7 +243,6 @@ static int win_set_info(MPIR_Win * win, MPIR_Info * info, bool is_init)
 
     INFO_GET_BOOL(info, "disable_shm_accumulate",
                   MPIDIG_WIN(win, info_args).disable_shm_accumulate);
-    INFO_GET_BOOL(info, "coll_attach", MPIDIG_WIN(win, info_args).coll_attach);
 
     val = MPIR_Info_lookup(info, "perf_preference");
     if (val) {
@@ -344,7 +343,6 @@ static int win_init(MPI_Aint length, int disp_unit, MPIR_Win ** win_ptr, MPIR_In
     MPIDIG_WIN(win, info_args).accumulate_noncontig_dtype = true;
     MPIDIG_WIN(win, info_args).accumulate_max_bytes = -1;
     MPIDIG_WIN(win, info_args).disable_shm_accumulate = false;
-    MPIDIG_WIN(win, info_args).coll_attach = false;
     MPIDIG_WIN(win, info_args).optimized_mr = false;
     MPIDIG_WIN(win, info_args).accumulate_granularity = 0;
     MPIDIG_WIN(win, info_args).symheap_required = 0;
@@ -890,12 +888,6 @@ int MPIDIG_mpi_win_get_info(MPIR_Win * win, MPIR_Info ** info_p_p)
         mpi_errno = MPIR_Info_set_impl(*info_p_p, "disable_shm_accumulate", "false");
     MPIR_ERR_CHECK(mpi_errno);
 
-    if (MPIDIG_WIN(win, info_args).coll_attach)
-        mpi_errno = MPIR_Info_set_impl(*info_p_p, "coll_attach", "true");
-    else
-        mpi_errno = MPIR_Info_set_impl(*info_p_p, "coll_attach", "false");
-    MPIR_ERR_CHECK(mpi_errno);
-
     {   /* Keep buf as a local variable for perf_preference key. */
         char buf[128];
         get_info_perf_preference_str(MPIDIG_WIN(win, info_args).perf_preference, &buf[0],
@@ -1005,14 +997,6 @@ int MPIDIG_mpi_win_attach(MPIR_Win * win, void *base, MPI_Aint size)
     mpi_errno = MPIDIG_dwin_attach(win, base, size);
     MPIR_ERR_CHECK(mpi_errno);
 
-    mpi_errno = MPIDI_NM_mpi_win_attach_hook(win, base, size);
-    MPIR_ERR_CHECK(mpi_errno);
-
-#ifndef MPIDI_CH4_DIRECT_NETMOD
-    mpi_errno = MPIDI_SHM_mpi_win_attach_hook(win, base, size);
-    MPIR_ERR_CHECK(mpi_errno);
-#endif
-
   fn_exit:
     MPIR_FUNC_EXIT;
     return mpi_errno;
@@ -1073,14 +1057,6 @@ int MPIDIG_mpi_win_detach(MPIR_Win * win, const void *base)
 
     mpi_errno = MPIDIG_dwin_detach(win, base);
     MPIR_ERR_CHECK(mpi_errno);
-
-    mpi_errno = MPIDI_NM_mpi_win_detach_hook(win, base);
-    MPIR_ERR_CHECK(mpi_errno);
-
-#ifndef MPIDI_CH4_DIRECT_NETMOD
-    mpi_errno = MPIDI_SHM_mpi_win_detach_hook(win, base);
-    MPIR_ERR_CHECK(mpi_errno);
-#endif
 
   fn_exit:
     MPIR_FUNC_EXIT;

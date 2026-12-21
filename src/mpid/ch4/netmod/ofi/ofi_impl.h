@@ -367,7 +367,6 @@ int MPIDI_OFI_op_to_ofi(MPI_Op op, enum fi_op *fi_op);
 
 /* Dynamic window (ofi_dwin.c) */
 int MPIDI_OFI_dwin_init(MPIR_Win * win);
-void MPIDI_OFI_dwin_free(MPIR_Win * win);
 
 /* RMA */
 #define MPIDI_OFI_INIT_CHUNK_CONTEXT(win,sigreq)                        \

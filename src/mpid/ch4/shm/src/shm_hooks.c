@@ -164,30 +164,6 @@ int MPIDI_SHM_mpi_win_create_dynamic_hook(MPIR_Win * win)
     return ret;
 }
 
-int MPIDI_SHM_mpi_win_attach_hook(MPIR_Win * win, void *base, MPI_Aint size)
-{
-    int ret;
-
-    MPIR_FUNC_ENTER;
-
-    ret = MPIDI_POSIX_mpi_win_attach_hook(win, base, size);
-
-    MPIR_FUNC_EXIT;
-    return ret;
-}
-
-int MPIDI_SHM_mpi_win_detach_hook(MPIR_Win * win, const void *base)
-{
-    int ret;
-
-    MPIR_FUNC_ENTER;
-
-    ret = MPIDI_POSIX_mpi_win_detach_hook(win, base);
-
-    MPIR_FUNC_EXIT;
-    return ret;
-}
-
 int MPIDI_SHM_mpi_win_free_hook(MPIR_Win * win)
 {
     int ret;

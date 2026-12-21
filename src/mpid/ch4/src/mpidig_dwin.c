@@ -18,13 +18,13 @@ cvars:
       verbosity   : MPI_T_VERBOSITY_USER_BASIC
       scope       : MPI_T_SCOPE_LOCAL
       description : >-
-        Native put and get on dynamic windows without the "coll_attach" info
-        hint. After this many active-message puts and gets to an attached
-        region, the target registers the region and sends its memory key to
-        each origin that accesses it, and that origin then uses native RMA on
-        it. 0 disables it, so that every put and get uses active messages. An
-        origin that has not yet processed a detach may access memory attached
-        later at the same address with the old key.
+        Native put and get on dynamic windows. After this many active-message
+        puts and gets to an attached region, the target registers the region
+        and sends its memory key to each origin that accesses it, and that
+        origin then uses native RMA on it. 0 disables it, so that every put
+        and get uses active messages. An origin that has not yet processed a
+        detach may access memory attached later at the same address with the
+        old key.
 
 === END_MPI_T_CVAR_INFO_BLOCK ===
 */
@@ -148,8 +148,7 @@ int MPIDIG_dwin_init(MPIR_Win * win)
 
     MPIR_FUNC_ENTER;
 
-    /* "coll_attach" windows keep their own netmod path */
-    if (MPIR_CVAR_CH4_RMA_DWIN_LAZY_MR <= 0 || MPIDIG_WIN(win, info_args).coll_attach)
+    if (MPIR_CVAR_CH4_RMA_DWIN_LAZY_MR <= 0)
         goto fn_exit;
 
     dwin = MPL_calloc(1, sizeof(struct MPIDIG_dwin), MPL_MEM_RMA);

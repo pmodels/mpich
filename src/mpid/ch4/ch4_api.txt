@@ -110,12 +110,6 @@ Non Native API:
   mpi_win_create_dynamic_hook : int
       NM : win
      SHM : win
-  mpi_win_attach_hook : int
-      NM : win, base, size-2
-     SHM : win, base, size-2
-  mpi_win_detach_hook : int
-      NM : win, base-2
-     SHM : win, base-2
   mpi_win_free_hook : int
       NM : win
      SHM : win

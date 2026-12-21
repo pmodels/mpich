@@ -63,7 +63,6 @@ window_creation 2
 window_creation 4 arg=-use-win-allocate
 window_creation 4 arg=-use-win-allocate-noncontig
 window_attach 4
-window_attach 4 arg=-collattach
 contention_put 4
 contention_putget 4
 put_base 2
@@ -86,7 +85,6 @@ win_zero 4
 win_large_shm 4 mem=4.0
 win_large_shm 3 mem=3.0
 win_dynamic_acc 4
-win_dynamic_acc 4 arg=-collattach
 get_acc_local 1
 linked_list 4
 linked_list_fop 4
@@ -157,7 +155,6 @@ atomic_get 3 arg=-pairtype=float timeLimit=300
 atomic_get 3 arg=-pairtype=double timeLimit=300
 atomic_get 3 arg=-pairtype=long_double timeLimit=300
 aint 2
-aint 2 arg=-collattach
 acc_pairtype 2
 acc_pairtype 2 arg=-use-win-allocate
 manyget 2
@@ -172,14 +169,6 @@ win_dynamic_rma_flush_get 2 arg=-count=1 arg=-op=cas
 win_dynamic_rma_flush_get 2 arg=-count=9216 arg=-op=put
 win_dynamic_rma_flush_get 2 arg=-count=9216 arg=-op=acc
 win_dynamic_rma_flush_get 2 arg=-count=9216 arg=-op=gacc
-win_dynamic_rma_flush_get 2 arg=-count=4096 arg=-op=put arg=-collattach
-win_dynamic_rma_flush_get 2 arg=-count=4096 arg=-op=acc arg=-collattach
-win_dynamic_rma_flush_get 2 arg=-count=4096 arg=-op=gacc arg=-collattach
-win_dynamic_rma_flush_get 2 arg=-count=1 arg=-op=fop arg=-collattach
-win_dynamic_rma_flush_get 2 arg=-count=1 arg=-op=cas arg=-collattach
-win_dynamic_rma_flush_get 2 arg=-count=9216 arg=-op=put arg=-collattach
-win_dynamic_rma_flush_get 2 arg=-count=9216 arg=-op=acc arg=-collattach
-win_dynamic_rma_flush_get 2 arg=-count=9216 arg=-op=gacc arg=-collattach
 win_shared_rma_flush_load 3 arg=-op=put
 win_shared_rma_flush_load 3 arg=-op=acc
 win_shared_rma_flush_load 3 arg=-op=gacc

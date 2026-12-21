@@ -14,17 +14,11 @@ int run(const char *arg);
 #define NUM_WIN     1000
 #define DATA_SZ     (DATA_NELTS*sizeof(int))
 
-static int do_collattach = 0;
-
 int run(const char *arg)
 {
     int rank, nproc, i;
     void *base_ptrs[NUM_WIN];
     MPI_Win window;
-
-    MTestArgList *head = MTestArgListCreate_arg(arg);
-    do_collattach = MTestArgListGetInt_with_default(head, "collattach", 0);
-    MTestArgListDestroy(head);
 
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Comm_size(MPI_COMM_WORLD, &nproc);
@@ -32,15 +26,7 @@ int run(const char *arg)
     if (rank == 0)
         MTestPrintfMsg(1, "Starting MPI dynamic window attach test with %d processes\n", nproc);
 
-    MPI_Info info = MPI_INFO_NULL;
-    if (do_collattach) {
-        MPI_Info_create(&info);
-        MPI_Info_set(info, "coll_attach", "true");
-    }
-    MPI_Win_create_dynamic(info, MPI_COMM_WORLD, &window);
-    if (info != MPI_INFO_NULL) {
-        MPI_Info_free(&info);
-    }
+    MPI_Win_create_dynamic(MPI_INFO_NULL, MPI_COMM_WORLD, &window);
 
     for (i = 0; i < NUM_WIN; i++) {
         MPI_Alloc_mem(DATA_SZ, MPI_INFO_NULL, &base_ptrs[i]);

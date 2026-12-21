@@ -292,16 +292,6 @@ int MPIDI_UCX_mpi_win_create_dynamic_hook(MPIR_Win * win)
     return mpi_errno;
 }
 
-int MPIDI_UCX_mpi_win_attach_hook(MPIR_Win * win, void *base, MPI_Aint size)
-{
-    return MPI_SUCCESS;
-}
-
-int MPIDI_UCX_mpi_win_detach_hook(MPIR_Win * win, const void *base)
-{
-    return MPI_SUCCESS;
-}
-
 int MPIDI_UCX_mpi_win_free_hook(MPIR_Win * win)
 {
     int mpi_errno = MPI_SUCCESS;
