@@ -129,10 +129,11 @@ int MPIR_TSP_Iallreduce_sched_intra_recexch(const void *sendbuf, void *recvbuf,
                 if (phase == 0) {
                     nvtcs = 1;
                     vtcs[0] = step1_id;
-                } else {        /* wait for all the previous receives to have completed */
+                } else {        /* wait for Step 1 and all the previous receives to have completed */
                     MPIR_Localcopy(recv_id, phase * (k - 1), MPIR_INT_INTERNAL,
                                    vtcs, phase * (k - 1), MPIR_INT_INTERNAL);
                     nvtcs = phase * (k - 1);
+                    vtcs[nvtcs++] = step1_id;
                 }
             } else {
                 nvtcs = 1;
@@ -231,6 +232,7 @@ int MPIR_TSP_Iallreduce_sched_intra_recexch(const void *sendbuf, void *recvbuf,
                 nvtcs = step2_nphases * (k - 1);
                 MPIR_Localcopy(recv_id, step2_nphases * (k - 1), MPIR_INT_INTERNAL, vtcs,
                                step2_nphases * (k - 1), MPIR_INT_INTERNAL);
+                vtcs[nvtcs++] = step1_id;
             } else if (is_commutative && per_nbr_buffer == 1) {
                 /* If commutative, wait for all the prev reduce calls to complete
                  * since they can happen in any order */
