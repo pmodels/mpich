@@ -85,42 +85,42 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_do_global_progress(void)
     }
 }
 
-#define MPIDI_THREAD_CS_ENTER_VCI_OPTIONAL(vci)         \
-    if (!MPIDI_VCI_IS_EXPLICIT(vci) && !(state->flag & MPIDI_PROGRESS_NM_LOCKLESS)) {	\
+#define MPIDI_THREAD_CS_ENTER_VCI_OPTIONAL(vci, flag)         \
+    if (!MPIDI_VCI_IS_EXPLICIT(vci) && !((flag) & MPIDI_PROGRESS_NM_LOCKLESS)) {	\
         MPID_THREAD_VCI_ENTER(vci);                     \
     }
 
-#define MPIDI_THREAD_CS_EXIT_VCI_OPTIONAL(vci)          \
-    if (!MPIDI_VCI_IS_EXPLICIT(vci) && !(state->flag & MPIDI_PROGRESS_NM_LOCKLESS)) {  \
+#define MPIDI_THREAD_CS_EXIT_VCI_OPTIONAL(vci, flag)          \
+    if (!MPIDI_VCI_IS_EXPLICIT(vci) && !((flag) & MPIDI_PROGRESS_NM_LOCKLESS)) {  \
         MPID_THREAD_VCI_EXIT(vci);                      \
     } while (0)
 
 
 /* define MPIDI_PROGRESS to make the code more readable (to avoid nested '#ifdef's) */
 #ifdef MPIDI_CH4_DIRECT_NETMOD
-#define MPIDI_PROGRESS(vci, is_global) \
+#define MPIDI_PROGRESS(vci, flag, is_global) \
     do {                                              \
-        if (state->flag & MPIDI_PROGRESS_NM && (is_global || !made_progress)) {	      \
-            MPIDI_THREAD_CS_ENTER_VCI_OPTIONAL(vci);  \
+        if ((flag) & MPIDI_PROGRESS_NM && (is_global || !made_progress)) {	      \
+            MPIDI_THREAD_CS_ENTER_VCI_OPTIONAL(vci, flag);  \
             mpi_errno = MPIDI_NM_progress(vci, &made_progress); \
-            MPIDI_THREAD_CS_EXIT_VCI_OPTIONAL(vci);   \
+            MPIDI_THREAD_CS_EXIT_VCI_OPTIONAL(vci, flag);   \
             MPIR_ERR_CHECK(mpi_errno); \
         }                                             \
     } while (0)
 
 #else
-#define MPIDI_PROGRESS(vci, is_global) \
+#define MPIDI_PROGRESS(vci, flag, is_global) \
     do {                                                \
-        if (state->flag & MPIDI_PROGRESS_SHM && (is_global || !made_progress)) { \
+        if ((flag) & MPIDI_PROGRESS_SHM && (is_global || !made_progress)) { \
             MPID_THREAD_VCI_ENTER(vci);                                 \
             mpi_errno = MPIDI_SHM_progress(vci, &made_progress); \
             MPID_THREAD_VCI_EXIT(vci);                                  \
             MPIR_ERR_CHECK(mpi_errno); \
         }                                                               \
-        if (state->flag & MPIDI_PROGRESS_NM && (is_global || !made_progress)) { \
-            MPIDI_THREAD_CS_ENTER_VCI_OPTIONAL(vci);            \
+        if ((flag) & MPIDI_PROGRESS_NM && (is_global || !made_progress)) { \
+            MPIDI_THREAD_CS_ENTER_VCI_OPTIONAL(vci, flag);            \
             mpi_errno = MPIDI_NM_progress(vci, &made_progress); \
-            MPIDI_THREAD_CS_EXIT_VCI_OPTIONAL(vci);                     \
+            MPIDI_THREAD_CS_EXIT_VCI_OPTIONAL(vci, flag);                     \
             MPIR_ERR_CHECK(mpi_errno); \
         }                                                               \
   } while (0)
@@ -130,6 +130,8 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_progress_test(MPID_Progress_state * state)
 {
     int mpi_errno = MPI_SUCCESS;
     int made_progress = 0;
+    /* the transports to poll */
+    int flag = state->flag;
 
     MPIR_FUNC_ENTER;
 
@@ -148,7 +150,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_progress_test(MPID_Progress_state * state)
     }
 #endif
 
-    if (state->flag & MPIDI_PROGRESS_HOOKS) {
+    if (flag & MPIDI_PROGRESS_HOOKS) {
         mpi_errno = MPIR_Progress_hook_exec_all(-1, &made_progress);
         MPIR_ERR_CHECK(mpi_errno);
         if (made_progress) {
@@ -167,13 +169,13 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_progress_test(MPID_Progress_state * state)
 
 #if MPIDI_CH4_MAX_VCIS == 1
     /* fast path for single vci */
-    MPIDI_PROGRESS(0, false);
+    MPIDI_PROGRESS(0, flag, false);
 #else
     /* multiple vci */
     bool is_explicit_vci = (state->vci_count == 1 && MPIDI_VCI_IS_EXPLICIT(state->vci[0]));
     if (!is_explicit_vci && MPIDI_do_global_progress()) {
         for (int vci = 0; vci < MPIDI_global.n_vcis; vci++) {
-            MPIDI_PROGRESS(vci, true);
+            MPIDI_PROGRESS(vci, flag, true);
         }
     } else {
         for (int i = 0; i < state->vci_count; i++) {
@@ -181,7 +183,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_progress_test(MPID_Progress_state * state)
             if (vci >= MPIDI_global.n_total_vcis) {
                 continue;
             }
-            MPIDI_PROGRESS(vci, false);
+            MPIDI_PROGRESS(vci, flag, false);
         }
     }
 #endif
