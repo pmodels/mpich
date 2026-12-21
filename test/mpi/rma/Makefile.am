@@ -83,6 +83,7 @@ noinst_PROGRAMS =          \
     win_zero               \
     win_large_shm          \
     win_dynamic_acc        \
+    win_dynamic_lazy_mr    \
     win_dynamic_rma_flush_get             \
     get_acc_local          \
     compare_and_swap       \

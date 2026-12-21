@@ -1488,6 +1488,7 @@
 /rma/window_noncontig_allocation
 /rma/win_comm_free
 /rma/win_dynamic_acc
+/rma/win_dynamic_lazy_mr
 /rma/win_dynamic_rma_flush_get
 /rma/win_flavors
 /rma/win_info

@@ -85,6 +85,10 @@ win_zero 4
 win_large_shm 4 mem=4.0
 win_large_shm 3 mem=3.0
 win_dynamic_acc 4
+win_dynamic_lazy_mr 4
+win_dynamic_lazy_mr 4 env=MPIR_CVAR_NOLOCAL=1
+win_dynamic_lazy_mr 4 env=MPIR_CVAR_NOLOCAL=1 env=MPIR_CVAR_CH4_RMA_DWIN_LAZY_MR=0
+win_dynamic_lazy_mr 4 env=MPIR_CVAR_NOLOCAL=1 env=MPIR_CVAR_CH4_RMA_DWIN_LAZY_MR=3
 get_acc_local 1
 linked_list 4
 linked_list_fop 4
