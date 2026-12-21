@@ -572,6 +572,9 @@ typedef enum {
                                          * dynamic window. Set by netmod. */
     MPIDI_WINATTR_MR_PREFERRED = 64,    /* message rate preferred flag. Default unless user set
                                          * latency preference. */
+    MPIDI_WINATTR_NM_LAZY_MR = 128,     /* put and get may use MRs that targets send lazily
+                                         * (mpidig_dwin.c). Valid only for dynamic window.
+                                         * Set by netmod. Atomics ignore it and use AM. */
     MPIDI_WINATTR_LAST_BIT
 } MPIDI_winattr_bit_t;
 
