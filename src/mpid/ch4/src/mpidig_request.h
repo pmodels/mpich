@@ -80,11 +80,12 @@ MPL_STATIC_INLINE_PREFIX int MPIDIG_request_init(MPIR_Request * req, int local_v
  */
 
 /* The NM partner matched an anysource receive: it completes the SHM request (the user-visible
- * one) through its own link, see MPIDI_anysrc_free_partner */
+ * one) through its own link, see MPIDI_anysrc_free_partner; a wait on it polls the netmod */
 MPL_STATIC_INLINE_PREFIX void MPIDI_anysrc_nm_matched(MPIR_Request * shm_rreq)
 {
     shm_rreq->dev.anysrc_partner = NULL;
     shm_rreq->dev.anysrc_matched = true;
+    MPIDI_REQUEST(shm_rreq, transport) = MPIDI_REQ_TRANSPORT_NM;
 }
 
 /* Thread-safety: MPIDI_anysrc_try_cancel_partner need be called inside the correct
