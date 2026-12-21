@@ -3,7 +3,7 @@
 ## Table of Contents
 
 - [Collective Algorithms](#collective-algorithms) (234)
-- [CH4 Device Layer](#ch4-device-layer) (92)
+- [CH4 Device Layer](#ch4-device-layer) (93)
 - [CH3 Device Layer](#ch3-device-layer) (25)
 - [Process Management](#process-management) (7)
 - [ROMIO (MPI-IO)](#romio-mpi-io) (7)
@@ -2942,6 +2942,16 @@ Sets the low-frequency polling interval for CH4 RMA target-side active-message p
 * positive integer - poll once every specified number of relevant synchronization calls while in the low-frequency dynamic polling phase.
 
 Used in functions: `MPIDIG_rma_need_poll_am`, `MPIDIG_mpi_win_flush`, `MPIDIG_mpi_win_flush_all`, `MPIDIG_mpi_win_flush_local`, `MPIDIG_mpi_win_flush_local_all`
+
+### MPIR_CVAR_CH4_RMA_DWIN_LAZY_MR
+
+Enables native put and get on dynamic windows in ch4:ofi and ch4:ucx. `MPI_Win_attach` stays local. After the set number of active-message puts and gets to an attached region, the target registers the region and sends its memory key to each remote origin that accesses it; that origin then issues native put and get on the region, and uses active messages until the key arrives. At `MPI_Win_detach` the target revokes the key at those origins without waiting for them; each origin acknowledges later, and only then may the key be reused. Accumulates, get-accumulates, fetch-and-op and compare-and-swap always use active messages on these windows. Same-node origins keep using shared memory. An origin that has not yet processed a detach may still use the old key after the target attaches memory again at the same address; since the key is not reused before that origin acknowledges the detach, such an access is rejected, which is fatal.
+
+* 1 - default, the target sends a region's key to an origin after its first active-message put or get to the region.
+* 0 - disabled; put and get on dynamic windows use active messages.
+* integer greater than 1 - number of active-message puts and gets to a region before the target sends its key to the origins that access it.
+
+Used in functions: `MPIDIG_dwin_init`, `MPIDIG_dwin_check_mr`
 
 ### MPIR_CVAR_CH4_RMA_ENABLE_DYNAMIC_AM_PROGRESS
 
