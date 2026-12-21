@@ -68,9 +68,9 @@ int MPIDIG_am_comm_abort(MPIR_Comm * comm, int exit_code)
 
     /* Bound the time spent in netmod retry loops and in the wait below */
     if (MPIR_CVAR_CH4_COMM_ABORT_TIMEOUT > 0) {
-        MPL_wtime(&MPIDI_global.comm_abort_start);
-        MPIDI_global.comm_abort_timeout = MPIR_CVAR_CH4_COMM_ABORT_TIMEOUT;
-        MPIDI_global.comm_abort_active = true;
+        MPL_wtime(&MPIDI_COMM(comm, abort_start));
+        MPIDI_COMM(comm, abort_timeout) = MPIR_CVAR_CH4_COMM_ABORT_TIMEOUT;
+        MPIDI_COMM(comm, abort_active) = true;
     }
 
     /* Issue all sends first so that a slow peer does not delay the others */
@@ -98,7 +98,8 @@ int MPIDIG_am_comm_abort(MPIR_Comm * comm, int exit_code)
      * MPIR_Wait_impl here, it cannot be bounded. */
     for (int idx = 0; idx < num_sent; idx++) {
         while (!MPIR_Request_is_complete(sreqs[idx])) {
-            MPIR_ERR_CHKANDJUMP(MPIDI_comm_abort_expired(), mpi_errno, MPIX_ERR_EAGAIN, "**eagain");
+            MPIR_ERR_CHKANDJUMP(MPIDI_comm_abort_expired(comm), mpi_errno, MPIX_ERR_EAGAIN,
+                                "**eagain");
             mpi_errno = MPID_Progress_test(NULL);
             MPIR_ERR_CHECK(mpi_errno);
         }
@@ -106,7 +107,7 @@ int MPIDIG_am_comm_abort(MPIR_Comm * comm, int exit_code)
     }
 
   fn_exit:
-    MPIDI_global.comm_abort_active = false;
+    MPIDI_COMM(comm, abort_active) = false;
     MPL_free(sreqs);
     MPIR_FUNC_EXIT;
     return mpi_errno;

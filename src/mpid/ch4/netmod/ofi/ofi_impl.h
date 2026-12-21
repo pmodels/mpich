@@ -138,7 +138,7 @@ int MPIDI_OFI_mr_cache_finalize(void);
         } \
     } while (0)
 
-#define MPIDI_OFI_CALL_RETRY_AM(FUNC,vci_,STR)                          \
+#define MPIDI_OFI_CALL_RETRY_AM(FUNC,vci_,comm_,STR)                    \
     do {                                                                \
         ssize_t _ret;                                                   \
         do {                                                            \
@@ -151,8 +151,7 @@ int MPIDI_OFI_mr_cache_finalize(void);
                                    "**ofid_"#STR" %s %s",               \
                                    MPIDI_OFI_DEFAULT_NIC_NAME,          \
                                    fi_strerror(-(int)_ret));                 \
-            if (unlikely(MPIDI_global.comm_abort_active) &&             \
-                MPIDI_comm_abort_expired())                             \
+            if (unlikely(MPIDI_comm_abort_expired(comm_)))              \
                 MPIR_ERR_SETANDJUMP(mpi_errno, MPIX_ERR_EAGAIN, "**eagain"); \
             mpi_errno = MPIDI_OFI_progress_do_queue(vci_);              \
             if (mpi_errno != MPI_SUCCESS)                                \
@@ -1047,11 +1046,12 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_do_emulated_inject(fi_addr_t addr,
 
     if (msg_hdrp) {
         MPIDI_OFI_CALL_RETRY_AM(fi_send(MPIDI_OFI_global.ctx[ctx_idx].tx, ibuf, len, NULL,
-                                        addr, &(MPIDI_OFI_REQUEST(sreq, context))), vci, send);
+                                        addr, &(MPIDI_OFI_REQUEST(sreq, context))),
+                                vci, NULL, send);
     } else {
         MPIDI_OFI_CALL_RETRY_AM(fi_tsend(MPIDI_OFI_global.ctx[ctx_idx].tx, ibuf, len, NULL,
                                          addr, match_bits, &(MPIDI_OFI_REQUEST(sreq, context))),
-                                vci, send);
+                                vci, NULL, send);
     }
   fn_exit:
     return mpi_errno;

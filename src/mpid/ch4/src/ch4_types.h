@@ -278,11 +278,6 @@ typedef struct MPIDI_CH4_Global_t {
     MPIR_Request *part_posted_list;
     MPIR_Request *part_unexp_list;
 
-    /* bounded delivery of MPI_Abort on a non-world communicator */
-    bool comm_abort_active;
-    MPL_time_t comm_abort_start;
-    double comm_abort_timeout;  /* seconds after comm_abort_start */
-
 #ifdef HAVE_SIGNAL
     void (*prev_sighandler) (int);
     volatile int sigusr1_count;
