@@ -978,7 +978,8 @@ int MPIDI_OFI_mpi_win_attach_hook(MPIR_Win * win, void *base, MPI_Aint size)
     MPIR_ERR_CHECK(mpi_errno);
 
     /* Insert each remote MR which will be searched when issuing an RMA operation
-     * and deleted at win_detach or win_free */
+     * and deleted at win_detach or win_free. Lock against the search in other threads. */
+    MPID_THREAD_VCI_ENTER(vci);
     for (i = 0; i < comm_ptr->local_size; i++) {
         MPIDI_OFI_target_mr_t *target_mr =
             (MPIDI_OFI_target_mr_t *) MPL_malloc(sizeof(MPIDI_OFI_target_mr_t), MPL_MEM_RMA);
@@ -990,8 +991,11 @@ int MPIDI_OFI_mpi_win_attach_hook(MPIR_Win * win, void *base, MPI_Aint size)
         mpl_err = MPL_gavl_tree_insert(MPIDI_OFI_WIN(win).dwin_target_mrs[i],
                                        target_mrs[i].base, target_mrs[i].size,
                                        (const void *) target_mr);
-        MPIR_ERR_CHKANDJUMP(mpl_err != MPL_SUCCESS, mpi_errno, MPI_ERR_OTHER, "**mpl_gavl_insert");
+        if (mpl_err != MPL_SUCCESS)
+            break;
     }
+    MPID_THREAD_VCI_EXIT(vci);
+    MPIR_ERR_CHKANDJUMP(mpl_err != MPL_SUCCESS, mpi_errno, MPI_ERR_OTHER, "**mpl_gavl_insert");
 
   fn_exit:
     MPIR_FUNC_EXIT;
@@ -1032,13 +1036,18 @@ int MPIDI_OFI_mpi_win_detach_hook(MPIR_Win * win, const void *base)
                                         MPIR_COLL_ATTR_SYNC);
     MPIR_ERR_CHECK(mpi_errno);
 
-    /* Search and delete each remote MR */
+    /* Search and delete each remote MR. Lock against the search in other threads. */
+    int vci = MPIDI_WIN(win, am_vci);
+    MPID_THREAD_VCI_ENTER(vci);
     for (i = 0; i < comm_ptr->local_size; i++) {
         mpl_err = MPL_gavl_tree_delete_start_addr(MPIDI_OFI_WIN(win).dwin_target_mrs[i],
                                                   (const void *) target_bases[i]);
-        MPIR_ERR_CHKANDJUMP(mpl_err != MPL_SUCCESS, mpi_errno, MPI_ERR_OTHER,
-                            "**mpl_gavl_delete_start_addr");
+        if (mpl_err != MPL_SUCCESS)
+            break;
     }
+    MPID_THREAD_VCI_EXIT(vci);
+    MPIR_ERR_CHKANDJUMP(mpl_err != MPL_SUCCESS, mpi_errno, MPI_ERR_OTHER,
+                        "**mpl_gavl_delete_start_addr");
 
   fn_exit:
     MPIR_FUNC_EXIT;
