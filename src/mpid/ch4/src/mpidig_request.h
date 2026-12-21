@@ -78,6 +78,15 @@ MPL_STATIC_INLINE_PREFIX int MPIDIG_request_init(MPIR_Request * req, int local_v
  * At matching time, we cancel one of them (but not freed).
  * At completion time, we complete and free both.
  */
+
+/* The NM partner matched an anysource receive: it completes the SHM request (the user-visible
+ * one) through its own link, see MPIDI_anysrc_free_partner */
+MPL_STATIC_INLINE_PREFIX void MPIDI_anysrc_nm_matched(MPIR_Request * shm_rreq)
+{
+    shm_rreq->dev.anysrc_partner = NULL;
+    shm_rreq->dev.anysrc_matched = true;
+}
+
 /* Thread-safety: MPIDI_anysrc_try_cancel_partner need be called inside the correct
  * critical section, as both MPIDI_NM_mpi_cancel_recv and MPIDI_SHM_mpi_cancel_recv
  * are unsafe. This assumes netmod, shmmod and am share the same vci. If that changes,
@@ -116,7 +125,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_anysrc_try_cancel_partner(MPIR_Request * rreq
                      * anysrc_partner to NULL)
                      * NOTE: comm and datatype will be defreferenced at caller site
                      */
-                    rreq->dev.anysrc_partner = NULL;
+                    MPIDI_anysrc_nm_matched(rreq);
                     *is_cancelled = 0;
                 } else {
                     /* NM partner is not user-visible, free it now, which means
@@ -135,6 +144,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_anysrc_try_cancel_partner(MPIR_Request * rreq
                 mpi_errno = MPIDI_SHM_mpi_cancel_recv(anysrc_partner,
                                                       true /* is_anysrc_partner */);
                 MPIR_ERR_CHECK(mpi_errno);
+                MPIDI_anysrc_nm_matched(anysrc_partner);
 
                 /* NOTE: We assume the cancel is always successful.
                  *       This is because SHM won't match unless NM cancels.

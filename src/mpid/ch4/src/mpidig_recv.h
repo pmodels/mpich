@@ -414,13 +414,9 @@ MPL_STATIC_INLINE_PREFIX int MPIDIG_mpi_cancel_recv(MPIR_Request * rreq, bool is
             MPIR_Datatype_release_if_not_builtin(MPIDIG_REQUEST(rreq, datatype));
         }
 
-        if (is_anysrc_partner) {
-#ifndef MPIDI_CH4_DIRECT_NETMOD
-            /* this is when we want to keep the NM request and cancel the SHM request.
-             * Since the SHM request is user-visible, we shouldn't touch status */
-            rreq->dev.anysrc_partner = NULL;
-#endif
-        } else {
+        /* With is_anysrc_partner, we keep the NM request and cancel the SHM request. Since the
+         * SHM request is user-visible, we shouldn't touch status */
+        if (!is_anysrc_partner) {
             MPIR_STATUS_SET_CANCEL_BIT(rreq->status, TRUE);
             MPIR_STATUS_SET_COUNT(rreq->status, 0);
         }

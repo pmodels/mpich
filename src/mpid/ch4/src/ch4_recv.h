@@ -58,7 +58,10 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_cancel_recv_unsafe(MPIR_Request * rreq)
 #ifdef MPIDI_CH4_DIRECT_NETMOD
     mpi_errno = MPIDI_NM_mpi_cancel_recv(rreq, false);
 #else
-    if (MPIDI_REQUEST_IS_SHM(rreq)) {
+    if (unlikely(rreq->dev.anysrc_matched)) {
+        /* an anysource receive its NM partner matched; too late to cancel */
+        mpi_errno = MPI_SUCCESS;
+    } else if (MPIDI_REQUEST_IS_SHM(rreq)) {
         MPIR_Request *partner_rreq = rreq->dev.anysrc_partner;
         if (unlikely(partner_rreq)) {
             /* Canceling MPI_ANY_SOURCE receive -- first cancel NM recv, then SHM */

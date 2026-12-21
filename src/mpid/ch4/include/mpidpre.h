@@ -344,6 +344,9 @@ typedef struct MPIDI_Devreq_t {
      * referenced. This must be present all of the time to avoid lots of extra
      * ifdefs in the code. */
     struct MPIR_Request *anysrc_partner;
+    /* Set when an anysource receive is matched, so that MPI_Cancel can shortcut: a matched
+     * request cannot be cancelled. */
+    bool anysrc_matched;
 #endif
 
     /* initialized to MPIDI_REQ_TYPE_NONE, set when one of the union field is set */

@@ -44,6 +44,7 @@ MPL_STATIC_INLINE_PREFIX void MPID_Request_create_hook(MPIR_Request * req)
     req->dev.transport = MPIDI_REQ_TRANSPORT_NONE;
 #ifndef MPIDI_CH4_DIRECT_NETMOD
     req->dev.anysrc_partner = NULL;
+    req->dev.anysrc_matched = false;
 #endif
 
     MPIR_FUNC_EXIT;
