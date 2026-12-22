@@ -2413,13 +2413,12 @@ Used in functions: `MPIDI_OFI_init_hints`, `MPIDI_OFI_init_settings`, `MPIDI_OFI
 
 ### MPIR_CVAR_CH4_OFI_ENABLE_ATOMICS
 
-Controls whether CH4 OFI requests and uses libfabric atomic operation support. It is used while OFI runtime settings are initialized, provider hints are built, candidate providers are scored, selected-provider capabilities are applied, scalable endpoint transmit and receive contexts are created, and debug settings are printed. It can override provider capability-set defaults, but atomics are only tried when OFI RMA support is enabled; the final setting also depends on whether the selected provider supports `FI_ATOMICS` with the required atomic message ordering. OFI triggered operations also require atomics and tagged-message support to be enabled. When active, this CVAR enables requesting OFI atomics, delivery-complete transmit operation flags for atomic-capable paths, atomic ordering in provider hints, and atomic capabilities on scalable endpoint transmit and receive contexts.
+Selects how CH4 OFI performs RMA atomics: accumulate, get_accumulate, fetch_and_op and compare_and_swap. It is read at window creation and must have the same value on all processes of the window. Native and CPU updates of the same location are not atomic to each other, so a window never mixes them. When active, all atomics of the window are issued as native libfabric atomics, including the ones to the same node and to self, and they never fall back to active messages. Window creation fails if OFI RMA is disabled, the provider does not support `FI_ATOMICS` or the `accumulate_ordering` of the window, or the window memory is not registered. Providers that do not order atomics (e.g. cxi) need the window info `accumulate_ordering=none`. An operation fails if the provider does not support its op, datatype or count, a datatype is not contiguous, the NIC cannot access a buffer, or the target memory is not registered (e.g. a dynamic window without the `coll_attach` info hint). This CVAR does not affect provider selection.
 
-* -1 - default, use the provider capability-set default, try atomics only when OFI RMA support is enabled, and keep atomics only when the selected provider supports `FI_ATOMICS` with the required atomic message ordering.
-* 0 - disable OFI atomic operation support.
-* nonzero - request OFI atomic operation support, effective only when OFI RMA support is enabled and provider support for `FI_ATOMICS` with the required atomic message ordering is available.
+* 0 - default, use active messages or shared memory, the CPU does every update.
+* 1 - use native atomics, and fail if they cannot be used.
 
-Used in functions: `MPIDI_OFI_init_hints`, `MPIDI_OFI_init_settings`, `MPIDI_OFI_match_provider`, `MPIDI_OFI_update_global_settings`, `create_sep_tx`, `create_sep_rx`, `dump_global_settings`
+Used in functions: `win_init_atomics`
 
 ### MPIR_CVAR_CH4_OFI_ENABLE_AV_TABLE
 

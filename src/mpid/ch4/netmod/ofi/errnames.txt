@@ -23,3 +23,5 @@
 **ofid_poll %s %s:OFI poll failed (default nic=%s: %s)
 **ofi_pack_buffer_size:MPIR_CVAR_CH4_PACK_BUFFER_SIZE is too small
 **ofi_pack_buffer_size %d %d:MPIR_CVAR_CH4_PACK_BUFFER_SIZE (%d) is too small, it must be at least %d
+**ofi_atomics:Cannot use native RMA atomics, required by MPIR_CVAR_CH4_OFI_ENABLE_ATOMICS
+**ofi_atomics %s:Cannot use native RMA atomics, required by MPIR_CVAR_CH4_OFI_ENABLE_ATOMICS: %s

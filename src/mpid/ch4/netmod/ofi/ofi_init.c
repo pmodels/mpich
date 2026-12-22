@@ -153,13 +153,18 @@ cvars:
 
     - name        : MPIR_CVAR_CH4_OFI_ENABLE_ATOMICS
       category    : CH4_OFI
-      type        : int
-      default     : -1
+      type        : boolean
+      default     : false
       class       : none
       verbosity   : MPI_T_VERBOSITY_USER_BASIC
-      scope       : MPI_T_SCOPE_LOCAL
+      scope       : MPI_T_SCOPE_ALL_EQ
       description : >-
-        If true, enable OFI Atomics support.
+        If true, RMA atomics (accumulate, get_accumulate, fetch_and_op and
+        compare_and_swap) are issued as native OFI atomics. Anything that the
+        provider does not support is an error. If false, RMA atomics use active
+        messages or shared memory. It is read at window creation and must be the
+        same on all processes. Providers that do not order atomics need the window
+        info accumulate_ordering=none.
 
     - name        : MPIR_CVAR_CH4_OFI_FETCH_ATOMIC_IOVECS
       category    : CH4_OFI
@@ -1343,7 +1348,7 @@ static int create_sep_tx(struct fid_ep *ep, int idx, struct fid_ep **p_tx,
     struct fi_tx_attr tx_attr;
     tx_attr = *(MPIDI_OFI_global.prov_use[nic]->tx_attr);
     tx_attr.op_flags = FI_COMPLETION;
-    if (MPIDI_OFI_ENABLE_RMA || MPIDI_OFI_ENABLE_ATOMICS)
+    if (MPIDI_OFI_ENABLE_RMA)
         tx_attr.op_flags |= FI_DELIVERY_COMPLETE;
     tx_attr.caps = 0;
 
@@ -1353,7 +1358,7 @@ static int create_sep_tx(struct fid_ep *ep, int idx, struct fid_ep **p_tx,
     /* RMA */
     if (MPIDI_OFI_ENABLE_RMA)
         tx_attr.caps |= FI_RMA;
-    if (MPIDI_OFI_ENABLE_ATOMICS)
+    if (MPIDI_OFI_global.settings.have_atomics)
         tx_attr.caps |= FI_ATOMICS;
     /* MSG */
     tx_attr.caps |= FI_MSG;
@@ -1386,7 +1391,7 @@ static int create_sep_rx(struct fid_ep *ep, int idx, struct fid_ep **p_rx, struc
 
     if (MPIDI_OFI_ENABLE_RMA)
         rx_attr.caps |= FI_RMA | FI_REMOTE_READ | FI_REMOTE_WRITE;
-    if (MPIDI_OFI_ENABLE_ATOMICS)
+    if (MPIDI_OFI_global.settings.have_atomics)
         rx_attr.caps |= FI_ATOMICS;
     rx_attr.caps |= FI_MSG;
     rx_attr.caps |= FI_MULTI_RECV;
@@ -1528,7 +1533,8 @@ static void dump_global_settings(void)
     fprintf(stdout, "MPIDI_OFI_ENABLE_TAGGED: %d\n", MPIDI_OFI_ENABLE_TAGGED);
     fprintf(stdout, "MPIDI_OFI_ENABLE_AM: %d\n", MPIDI_OFI_ENABLE_AM);
     fprintf(stdout, "MPIDI_OFI_ENABLE_RMA: %d\n", MPIDI_OFI_ENABLE_RMA);
-    fprintf(stdout, "MPIDI_OFI_ENABLE_ATOMICS: %d\n", MPIDI_OFI_ENABLE_ATOMICS);
+    fprintf(stdout, "provider has atomics: %d, atomic ordering: 0x%" PRIx64 "\n",
+            MPIDI_OFI_global.settings.have_atomics, MPIDI_OFI_global.settings.atomic_order);
     fprintf(stdout, "MPIDI_OFI_FETCH_ATOMIC_IOVECS: %d\n", MPIDI_OFI_FETCH_ATOMIC_IOVECS);
     fprintf(stdout, "MPIDI_OFI_ENABLE_DATA_AUTO_PROGRESS: %d\n",
             MPIDI_OFI_ENABLE_DATA_AUTO_PROGRESS);

@@ -238,6 +238,16 @@ MPL_STATIC_INLINE_PREFIX void MPIDI_OFI_win_cntr_incr(MPIR_Win * win)
 #endif
 }
 
+/* Undo MPIDI_OFI_win_cntr_incr for an operation that could not be issued */
+MPL_STATIC_INLINE_PREFIX void MPIDI_OFI_win_cntr_decr(MPIR_Win * win)
+{
+#if defined(MPIDI_CH4_USE_MT_RUNTIME) || defined(MPIDI_CH4_USE_MT_LOCKLESS)
+    MPL_atomic_fetch_sub_uint64(MPIDI_OFI_WIN(win).issued_cntr, 1);
+#else
+    (*MPIDI_OFI_WIN(win).issued_cntr)--;
+#endif
+}
+
 /* This is similar to MPIDI_OFI_multx_{sender,receiver}_nic_index, except no hashing */
 MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_get_pref_nic(MPIR_Comm * comm_ptr, int rank)
 {
@@ -437,6 +447,12 @@ int MPIDI_OFI_pack_get(void *origin_addr, MPI_Aint origin_count,
                        MPIDI_av_entry_t * addr, MPIR_Request ** sigreq);
 int MPIDI_OFI_send_ack(MPIR_Request * rreq, int context_id, void *hdr, int hdr_sz,
                        int vci_local, int vci_remote);
+
+/* With native atomics enabled, what can't be done natively is an error. It can't fall back to active
+ * messages, because native and CPU atomics are not atomic to each other. */
+#define MPIDI_OFI_CHECK_ATOMICS(cond, unmet) \
+    MPIR_ERR_CHKANDJUMP1(!(cond), mpi_errno, MPI_ERR_OTHER, "**ofi_atomics", \
+                         "**ofi_atomics %s", unmet)
 
 /* Common Utility functions used by the
  * C and C++ components

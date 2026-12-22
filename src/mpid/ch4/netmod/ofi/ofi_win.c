@@ -7,69 +7,51 @@
 #include "ofi_impl.h"
 #include "ofi_noinline.h"
 
-static void load_acc_hint(MPIR_Win * win);
 static void set_rma_fi_info(MPIR_Win * win, struct fi_info *finfo);
 static int win_allgather(MPIR_Win * win, void *base, int disp_unit);
 static int win_set_per_win_sync(MPIR_Win * win);
 static int win_init_sep(MPIR_Win * win);
 static int win_init_stx(MPIR_Win * win);
 static int win_init_global(MPIR_Win * win);
+static int win_init_atomics(MPIR_Win * win);
 static int win_init(MPIR_Win * win);
 static void win_init_am(MPIR_Win * win);
 
-static void load_acc_hint(MPIR_Win * win)
+/* Return the libfabric flags for the accumulate ordering of the window. */
+static uint64_t get_acc_msg_order(MPIR_Win * win)
 {
-    int op_index = 0, i;
+    uint64_t msg_order = 0;     /* FI_ORDER_NONE is deprecated since OFI 2.0.0 */
 
-    MPIR_FUNC_ENTER;
+    if ((MPIDIG_WIN(win, info_args).accumulate_ordering & MPIDIG_ACCU_ORDER_RAR) ==
+        MPIDIG_ACCU_ORDER_RAR)
+#ifdef FI_ORDER_ATOMIC_RAR
+        msg_order |= FI_ORDER_ATOMIC_RAR;
+#else
+        msg_order |= FI_ORDER_RAR;
+#endif
+    if ((MPIDIG_WIN(win, info_args).accumulate_ordering & MPIDIG_ACCU_ORDER_RAW) ==
+        MPIDIG_ACCU_ORDER_RAW)
+#ifdef FI_ORDER_ATOMIC_RAW
+        msg_order |= FI_ORDER_ATOMIC_RAW;
+#else
+        msg_order |= FI_ORDER_RAW;
+#endif
+    if ((MPIDIG_WIN(win, info_args).accumulate_ordering & MPIDIG_ACCU_ORDER_WAR) ==
+        MPIDIG_ACCU_ORDER_WAR)
+#ifdef FI_ORDER_ATOMIC_WAR
+        msg_order |= FI_ORDER_ATOMIC_WAR;
+#else
+        msg_order |= FI_ORDER_WAR;
+#endif
+    if ((MPIDIG_WIN(win, info_args).accumulate_ordering & MPIDIG_ACCU_ORDER_WAW) ==
+        MPIDIG_ACCU_ORDER_WAW)
+#ifdef FI_ORDER_ATOMIC_WAW
+        msg_order |= FI_ORDER_ATOMIC_WAW;
+#else
+        msg_order |= FI_ORDER_WAW;
+#endif
 
-    if (!MPIDI_OFI_WIN(win).acc_hint)
-        MPIDI_OFI_WIN(win).acc_hint = MPL_malloc(sizeof(MPIDI_OFI_win_acc_hint_t), MPL_MEM_RMA);
-
-    /* TODO: we assume all pes pass the same hint. Allreduce is needed to check
-     * the maximal value or the spec must define it as same value on all pes.
-     * Now we assume the spec requires same value on all pes. */
-
-    /* We translate the atomic op hints to max count allowed for all possible atomics with each
-     * datatype. We do not need more specific info (e.g., <datatype, op>, because any process may use
-     * the op with accumulate or get_accumulate.*/
-    for (i = 0; i < FI_DATATYPE_LAST; i++) {
-        MPIDI_OFI_WIN(win).acc_hint->dtypes_max_count[i] = 0;
-        bool first_valid_op = true;
-
-        for (op_index = 0; op_index < MPIDIG_ACCU_NUM_OP; op_index++) {
-            uint64_t max_count = 0;
-            /* Calculate the max count of all possible atomics if this op is enabled.
-             * If the op is disabled for the datatype, the max counts are set to 0 (see util.c).*/
-            if (MPIDIG_WIN(win, info_args).which_accumulate_ops & (1 << op_index)) {
-                MPI_Op op = MPIDIU_win_acc_get_op(op_index);
-
-                /* Invalid <datatype, op> pairs should be excluded as it is never used in a
-                 * correct program (e.g., <double, MAXLOC>).*/
-                if (!MPIDI_OFI_global.win_op_table[i][op_index].mpi_acc_valid)
-                    continue;
-
-                if (op == MPI_NO_OP)    /* atomic get */
-                    max_count = MPIDI_OFI_global.win_op_table[i][op_index].max_fetch_atomic_count;
-                else if (op == MPI_OP_NULL)     /* compare and swap */
-                    max_count = MPIDI_OFI_global.win_op_table[i][op_index].max_compare_atomic_count;
-                else    /* atomic write and fetch_and_write */
-                    max_count = MPL_MIN(MPIDI_OFI_global.win_op_table[i][op_index].max_atomic_count,
-                                        MPIDI_OFI_global.
-                                        win_op_table[i][op_index].max_fetch_atomic_count);
-
-                /* calculate the minimal max_count. */
-                if (first_valid_op) {
-                    MPIDI_OFI_WIN(win).acc_hint->dtypes_max_count[i] = max_count;
-                    first_valid_op = false;
-                } else
-                    MPIDI_OFI_WIN(win).acc_hint->dtypes_max_count[i] =
-                        MPL_MIN(max_count, MPIDI_OFI_WIN(win).acc_hint->dtypes_max_count[i]);
-            }
-        }
-    }
-
-    MPIR_FUNC_EXIT;
+    return msg_order;
 }
 
 /* Set OFI attributes and capabilities for RMA. */
@@ -82,35 +64,7 @@ static void set_rma_fi_info(MPIR_Win * win, struct fi_info *finfo)
      * Accumulate ordering cannot easily be changed once the window has been created.
      * OFI implementation ignores acc ordering hints issued in MPI_WIN_SET_INFO()
      * after window is created. */
-    finfo->tx_attr->msg_order = 0;      /* FI_ORDER_NONE is deprecated since OFI 2.0.0 */
-    if ((MPIDIG_WIN(win, info_args).accumulate_ordering & MPIDIG_ACCU_ORDER_RAR) ==
-        MPIDIG_ACCU_ORDER_RAR)
-#ifdef FI_ORDER_ATOMIC_RAR
-        finfo->tx_attr->msg_order |= FI_ORDER_ATOMIC_RAR;
-#else
-        finfo->tx_attr->msg_order |= FI_ORDER_RAR;
-#endif
-    if ((MPIDIG_WIN(win, info_args).accumulate_ordering & MPIDIG_ACCU_ORDER_RAW) ==
-        MPIDIG_ACCU_ORDER_RAW)
-#ifdef FI_ORDER_ATOMIC_RAW
-        finfo->tx_attr->msg_order |= FI_ORDER_ATOMIC_RAW;
-#else
-        finfo->tx_attr->msg_order |= FI_ORDER_RAW;
-#endif
-    if ((MPIDIG_WIN(win, info_args).accumulate_ordering & MPIDIG_ACCU_ORDER_WAR) ==
-        MPIDIG_ACCU_ORDER_WAR)
-#ifdef FI_ORDER_ATOMIC_WAR
-        finfo->tx_attr->msg_order |= FI_ORDER_ATOMIC_WAR;
-#else
-        finfo->tx_attr->msg_order |= FI_ORDER_WAR;
-#endif
-    if ((MPIDIG_WIN(win, info_args).accumulate_ordering & MPIDIG_ACCU_ORDER_WAW) ==
-        MPIDIG_ACCU_ORDER_WAW)
-#ifdef FI_ORDER_ATOMIC_WAW
-        finfo->tx_attr->msg_order |= FI_ORDER_ATOMIC_WAW;
-#else
-        finfo->tx_attr->msg_order |= FI_ORDER_WAW;
-#endif
+    finfo->tx_attr->msg_order = get_acc_msg_order(win);
 }
 
 static int win_allgather(MPIR_Win * win, void *base, int disp_unit)
@@ -123,8 +77,6 @@ static int win_allgather(MPIR_Win * win, void *base, int disp_unit)
     int nic = 0;
 
     MPIR_FUNC_ENTER;
-
-    load_acc_hint(win);
 
     if (!MPIDI_OFI_ENABLE_MR_PROV_KEY) {
         if (MPIDIG_WIN(win, info_args).optimized_mr &&
@@ -212,6 +164,8 @@ static int win_allgather(MPIR_Win * win, void *base, int disp_unit)
         if (rc >= 0 && MPIDI_OFI_WIN(win).mr)
             MPIDI_OFI_CALL(fi_close(&MPIDI_OFI_WIN(win).mr->fid), fi_close);
         MPIDI_OFI_WIN(win).mr = NULL;
+        MPIDI_OFI_CHECK_ATOMICS(!(MPIDI_WIN(win, winattr) & MPIDI_WINATTR_NM_NATIVE_ATOMICS),
+                                "the window memory is not registered");
         goto fn_exit;
     } else {
         MPIDI_WIN(win, winattr) |= MPIDI_WINATTR_NM_REACHABLE;  /* enable NM native RMA */
@@ -311,6 +265,11 @@ static int win_set_per_win_sync(MPIR_Win * win)
 static void win_init_am(MPIR_Win * win)
 {
     MPIR_Assert(MPIDI_WIN(win, am_vci) < MPIDI_OFI_global.num_vcis);
+
+    /* Clear the netmod part before anything can fail, so that win_free_hook knows what to free */
+    MPL_COMPILE_TIME_ASSERT(sizeof(MPIDI_Devwin_t) >= sizeof(MPIDI_OFI_win_t));
+
+    memset(&MPIDI_OFI_WIN(win), 0, sizeof(MPIDI_OFI_win_t));
 }
 
 /*
@@ -595,10 +554,6 @@ static int win_init(MPIR_Win * win)
 
     MPIR_FUNC_ENTER;
 
-    MPL_COMPILE_TIME_ASSERT(sizeof(MPIDI_Devwin_t) >= sizeof(MPIDI_OFI_win_t));
-
-    memset(&MPIDI_OFI_WIN(win), 0, sizeof(MPIDI_OFI_win_t));
-
     MPIDI_OFI_WIN(win).win_id =
         MPIDI_OFI_mr_key_alloc(MPIDI_OFI_COLL_MR_KEY, win->comm_ptr->context_id);
     MPIR_ERR_CHKANDJUMP(MPIDI_OFI_WIN(win).win_id == MPIDI_OFI_INVALID_MR_KEY, mpi_errno,
@@ -631,6 +586,51 @@ static int win_init(MPIR_Win * win)
 
     /* Fall back to use global EP, without per-window sync support. */
     win_init_global(win);
+
+  fn_exit:
+    MPIR_FUNC_EXIT;
+    return mpi_errno;
+  fn_fail:
+    goto fn_exit;
+}
+
+/*
+ * Set up native atomics if the user asks for them, or fail if the window can't have them. Whether the
+ * window memory is registered is checked later, in win_allgather.
+ *
+ * A native atomic and a CPU update of the same location are not atomic to each other. Thus, either
+ * all atomics of a window are native, from all processes and including the ones to the same node and
+ * to self, or none is.
+ */
+static int win_init_atomics(MPIR_Win * win)
+{
+    int mpi_errno = MPI_SUCCESS;
+    bool enabled = MPIR_CVAR_CH4_OFI_ENABLE_ATOMICS;
+    const char *unmet = NULL;
+
+    MPIR_FUNC_ENTER;
+
+    if (!MPIDI_OFI_ENABLE_RMA) {
+        unmet = "native RMA is disabled";
+    } else if (!MPIDI_OFI_global.settings.have_atomics) {
+        unmet = "the provider does not support atomics";
+    } else if ((get_acc_msg_order(win) & ~MPIDI_OFI_global.settings.atomic_order) ||
+               MPIDI_OFI_check_acc_order_size(win, 1) == 0) {
+        /* a max_order_*_size of 0 means no ordering for any size */
+        unmet = "the provider does not support the accumulate_ordering of the window";
+    }
+
+    int local[3] = { enabled, !enabled, !unmet };
+    int all[3];
+    mpi_errno = MPIR_Allreduce_fallback(local, all, 3, MPIR_INT_INTERNAL, MPI_MIN, win->comm_ptr,
+                                        MPIR_COLL_ATTR_SYNC);
+    MPIR_ERR_CHECK(mpi_errno);
+
+    MPIDI_OFI_CHECK_ATOMICS(all[0] || all[1], "the CVAR differs between processes");
+    if (enabled) {
+        MPIDI_OFI_CHECK_ATOMICS(all[2], unmet ? unmet : "another process does not support them");
+        MPIDI_WIN(win, winattr) |= MPIDI_WINATTR_ACCU_NO_SHM | MPIDI_WINATTR_NM_NATIVE_ATOMICS;
+    }
 
   fn_exit:
     MPIR_FUNC_EXIT;
@@ -783,6 +783,9 @@ int MPIDI_OFI_mpi_win_create_hook(MPIR_Win * win)
     MPIR_FUNC_ENTER;
     win_init_am(win);
 
+    mpi_errno = win_init_atomics(win);
+    MPIR_ERR_CHECK(mpi_errno);
+
     /* This hook is called by CH4 generic call after CH4 initialization */
     if (MPIDI_OFI_ENABLE_RMA) {
         mpi_errno = win_init(win);
@@ -808,6 +811,9 @@ int MPIDI_OFI_mpi_win_allocate_hook(MPIR_Win * win)
     MPIR_FUNC_ENTER;
     win_init_am(win);
 
+    mpi_errno = win_init_atomics(win);
+    MPIR_ERR_CHECK(mpi_errno);
+
     /* This hook is called by CH4 generic call after CH4 initialization */
     if (MPIDI_OFI_ENABLE_RMA) {
         mpi_errno = win_init(win);
@@ -830,6 +836,9 @@ int MPIDI_OFI_mpi_win_allocate_shared_hook(MPIR_Win * win)
 
     MPIR_FUNC_ENTER;
     win_init_am(win);
+
+    mpi_errno = win_init_atomics(win);
+    MPIR_ERR_CHECK(mpi_errno);
 
     /* This hook is called by CH4 generic call after CH4 initialization */
     if (MPIDI_OFI_ENABLE_RMA) {
@@ -855,6 +864,9 @@ int MPIDI_OFI_mpi_win_create_dynamic_hook(MPIR_Win * win)
     win_init_am(win);
 
     MPIR_CHKPMEM_DECL();
+
+    mpi_errno = win_init_atomics(win);
+    MPIR_ERR_CHECK(mpi_errno);
 
     /* This hook is called by CH4 generic call after CH4 initialization */
     if (MPIDI_OFI_ENABLE_RMA) {
@@ -1064,7 +1076,8 @@ int MPIDI_OFI_mpi_win_free_hook(MPIR_Win * win)
 
     MPIR_FUNC_ENTER;
 
-    if (MPIDI_OFI_ENABLE_RMA) {
+    /* no endpoint if the creation of the window failed before win_init */
+    if (MPIDI_OFI_ENABLE_RMA && MPIDI_OFI_WIN(win).ep) {
         int vci = MPIDI_WIN(win, am_vci);
         int ctx_idx = MPIDI_OFI_get_ctx_index(vci, nic);
         MPIDI_OFI_mr_key_free(MPIDI_OFI_COLL_MR_KEY, MPIDI_OFI_WIN(win).win_id);
@@ -1083,8 +1096,6 @@ int MPIDI_OFI_mpi_win_free_hook(MPIR_Win * win)
             MPIDI_OFI_CALL(fi_close(&MPIDI_OFI_WIN(win).mr->fid), mr_unreg);
         MPL_free(MPIDI_OFI_WIN(win).winfo);
         MPIDI_OFI_WIN(win).winfo = NULL;
-        MPL_free(MPIDI_OFI_WIN(win).acc_hint);
-        MPIDI_OFI_WIN(win).acc_hint = NULL;
 
         /* Free storage of per-attach memory regions for dynamic window */
         if (win->create_flavor == MPI_WIN_FLAVOR_DYNAMIC &&

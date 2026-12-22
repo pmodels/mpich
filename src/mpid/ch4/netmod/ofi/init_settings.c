@@ -83,8 +83,8 @@ int MPIDI_OFI_init_hints(struct fi_info *hints)
     hints->caps |= FI_REMOTE_WRITE;
     hints->caps |= FI_REMOTE_READ;
 
-    if (MPIDI_OFI_ENABLE_ATOMICS) {
-        hints->caps |= FI_ATOMICS;      /* Atomics capabilities    */
+    if (MPIDI_OFI_ENABLE_RMA) {
+        hints->caps |= FI_ATOMICS;      /* Atomics capabilities, only a preference */
     }
 
     if (MPIDI_OFI_ENABLE_DATA) {
@@ -200,15 +200,14 @@ int MPIDI_OFI_init_hints(struct fi_info *hints)
     hints->rx_attr->msg_order = FI_ORDER_SAS;
     /* direct RMA operations supported only with delivery complete mode,
      * else (AM mode) delivery complete is not required */
-    if (MPIDI_OFI_ENABLE_RMA || MPIDI_OFI_ENABLE_ATOMICS) {
+    if (MPIDI_OFI_ENABLE_RMA) {
         hints->tx_attr->op_flags |= FI_DELIVERY_COMPLETE;
         /* Apply most restricted msg order in hints for RMA ATOMICS. */
-        if (MPIDI_OFI_ENABLE_ATOMICS)
-            hints->tx_attr->msg_order |= MPIDI_OFI_ATOMIC_ORDER_FLAGS;
+        hints->tx_attr->msg_order |= MPIDI_OFI_ATOMIC_ORDER_FLAGS;
     }
 
     if (MPIDI_OFI_ENABLE_TRIGGERED) {
-        if (MPIDI_OFI_ENABLE_ATOMICS && MPIDI_OFI_ENABLE_TAGGED) {
+        if (MPIDI_OFI_ENABLE_RMA && MPIDI_OFI_ENABLE_TAGGED) {
             /* needs FI_TAGGED FI_DIRECTED_RECV ... */
             hints->caps |=
                 FI_TRIGGER | FI_DIRECTED_RECV | FI_RMA_EVENT | FI_READ | FI_WRITE | FI_RECV |
@@ -218,7 +217,7 @@ int MPIDI_OFI_init_hints(struct fi_info *hints)
         } else {
             MPL_DBG_MSG_FMT(MPIDI_CH4_DBG_GENERAL, VERBOSE,
                             (MPL_DBG_FDEST,
-                             "Triggered ops cannot be enabled if atomics or tagged is disabled"));
+                             "Triggered ops cannot be enabled if RMA or tagged is disabled"));
             MPIR_ERR_CHKANDJUMP(1, mpi_errno, MPI_ERR_OTHER, "**ofid_enable_trigger");
         }
     }
@@ -304,12 +303,6 @@ void MPIDI_OFI_init_settings(MPIDI_OFI_capabilities_t * p_settings, const char *
     UPDATE_SETTING_BY_CAP(enable_tagged, MPIR_CVAR_CH4_OFI_ENABLE_TAGGED);
     UPDATE_SETTING_BY_CAP(enable_am, MPIR_CVAR_CH4_OFI_ENABLE_AM);
     UPDATE_SETTING_BY_CAP(enable_rma, MPIR_CVAR_CH4_OFI_ENABLE_RMA);
-    /* try to enable atomics only when RMA is enabled */
-    if (p_settings->enable_rma) {
-        UPDATE_SETTING_BY_CAP(enable_atomics, MPIR_CVAR_CH4_OFI_ENABLE_ATOMICS);
-    } else {
-        p_settings->enable_atomics = 0;
-    }
     UPDATE_SETTING_BY_CAP(fetch_atomic_iovecs, MPIR_CVAR_CH4_OFI_FETCH_ATOMIC_IOVECS);
     UPDATE_SETTING_BY_CAP(enable_data_auto_progress, MPIR_CVAR_CH4_OFI_ENABLE_DATA_AUTO_PROGRESS);
     UPDATE_SETTING_BY_CAP(enable_control_auto_progress,
@@ -374,9 +367,12 @@ int MPIDI_OFI_match_provider(struct fi_info *prov,
 #ifdef FI_HMEM
     CHECK_CAP(enable_hmem, !(prov->caps & FI_HMEM));
 #endif
+    /* prefer a provider with ordered atomics, so that users can enable native atomics */
     uint64_t msg_order = MPIDI_OFI_ATOMIC_ORDER_FLAGS;
-    CHECK_CAP(enable_atomics,
-              !(prov->caps & FI_ATOMICS) || (prov->tx_attr->msg_order & msg_order) != msg_order);
+    if (optimal->enable_rma && (prov->caps & FI_ATOMICS) &&
+        (prov->tx_attr->msg_order & msg_order) == msg_order) {
+        score++;
+    }
 
     CHECK_CAP(enable_control_auto_progress,
               !(prov->domain_attr->control_progress & FI_PROGRESS_AUTO));
@@ -429,7 +425,6 @@ void MPIDI_OFI_update_global_settings(struct fi_info *prov)
     UPDATE_SETTING_BY_INFO(enable_am,
                            (prov->caps & (FI_MSG | FI_MULTI_RECV)) == (FI_MSG | FI_MULTI_RECV));
     UPDATE_SETTING_BY_INFO(enable_rma, prov->caps & FI_RMA);
-    UPDATE_SETTING_BY_INFO(enable_atomics, prov->caps & FI_ATOMICS);
 #ifdef FI_HMEM
     UPDATE_SETTING_BY_INFO(enable_hmem, prov->caps & FI_HMEM);
 #endif
