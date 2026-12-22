@@ -59,8 +59,17 @@ typedef struct {
 } MPIDI_Devdt_t;
 #define MPID_DEV_DATATYPE_DECL   MPIDI_Devdt_t   dev;
 
+/* Progress components that a progress state may leave out (see MPIDI_progress_due) */
+enum {
+    MPIDI_COMPONENT_NM,
+    MPIDI_COMPONENT_SHM,
+    MPIDI_COMPONENT_VCIS,       /* the implicit vcis not listed in the state */
+    MPIDI_COMPONENT_NUM
+};
+
 typedef struct {
-    int flag;
+    int flag;                   /* what to poll on every call */
+    int64_t interval[MPIDI_COMPONENT_NUM];      /* longest time to leave a component out */
     int vci_count;              /* number of vcis that need progress */
     uint8_t vci[MPIDI_CH4_MAX_VCIS];    /* list of vcis that need progress */
 } MPID_Progress_state;

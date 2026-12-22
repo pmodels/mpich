@@ -11,19 +11,17 @@
 MPL_STATIC_INLINE_PREFIX void MPIDI_set_progress_vci(MPIR_Request * req,
                                                      MPID_Progress_state * state)
 {
-    state->flag = MPIDI_PROGRESS_ALL;   /* TODO: check request is_local/anysource */
-
     int vci = MPIDI_Request_get_vci(req);
 
     state->vci_count = 1;
     state->vci[0] = vci;
+    /* TODO: check request is_local/anysource */
+    MPIDI_set_progress_flag(state, MPIDI_PROGRESS_ALL);
 }
 
 MPL_STATIC_INLINE_PREFIX void MPIDI_set_progress_vci_n(int n, MPIR_Request ** reqs,
                                                        MPID_Progress_state * state)
 {
-    state->flag = MPIDI_PROGRESS_ALL;   /* TODO: check request is_local/anysource */
-
     int idx = 0;
     for (int i = 0; i < n; i++) {
         if (!MPIR_Request_is_active(reqs[i])) {
@@ -47,6 +45,8 @@ MPL_STATIC_INLINE_PREFIX void MPIDI_set_progress_vci_n(int n, MPIR_Request ** re
         }
     }
     state->vci_count = idx;
+    /* TODO: check request is_local/anysource */
+    MPIDI_set_progress_flag(state, MPIDI_PROGRESS_ALL);
 }
 
 /* MPID_Test, MPID_Testall, MPID_Testany, MPID_Testsome */

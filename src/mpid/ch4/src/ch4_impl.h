@@ -399,6 +399,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDIU_valid_group_rank(MPIR_Comm * comm, int rank,
 
 /* declare to avoid header order dance */
 MPL_STATIC_INLINE_PREFIX int MPIDI_progress_test_vci(int vci);
+MPL_STATIC_INLINE_PREFIX void MPIDI_set_progress_flag(MPID_Progress_state * state, int flag);
 
 #define MPIDIU_PROGRESS_WHILE(cond, vci)         \
 do { \
@@ -926,8 +927,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDIG_wait_am_acc(MPIR_Win * win, int target_rank)
     MPID_Progress_state state;
     state.vci_count = 1;
     state.vci[0] = 0;   /* MPIDIG only uses vci 0 for now */
-    state.flag = MPIDI_PROGRESS_ALL;
-    /* skip other state fields for MPID_Progress_test */
+    MPIDI_set_progress_flag(&state, MPIDI_PROGRESS_ALL);
     while ((target_ptr && MPIR_cc_get(target_ptr->remote_acc_cmpl_cnts) != 0) ||
            MPIR_cc_get(MPIDIG_WIN(win, remote_acc_cmpl_cnts)) != 0) {
         mpi_errno = MPID_Progress_test(&state);
