@@ -15,7 +15,6 @@ int MPIR_TSP_Ialltoallv_sched_intra_blocked(const void *sendbuf, const MPI_Aint 
 {
     int mpi_errno = MPI_SUCCESS;
     MPI_Aint recv_extent, send_extent, sendtype_size, recvtype_size;
-    MPI_Aint recv_lb, send_lb, true_extent;
     int nranks, rank;
     int i, j, comm_block, dst;
     int vtx_id;
@@ -27,13 +26,9 @@ int MPIR_TSP_Ialltoallv_sched_intra_blocked(const void *sendbuf, const MPI_Aint 
     MPIR_COMM_RANK_SIZE(comm, rank, nranks);
 
     MPIR_Datatype_get_extent_macro(recvtype, recv_extent);
-    MPIR_Type_get_true_extent_impl(recvtype, &recv_lb, &true_extent);
-    recv_extent = MPL_MAX(recv_extent, true_extent);
     MPIR_Datatype_get_size_macro(recvtype, recvtype_size);
 
     MPIR_Datatype_get_extent_macro(sendtype, send_extent);
-    MPIR_Type_get_true_extent_impl(sendtype, &send_lb, &true_extent);
-    send_extent = MPL_MAX(send_extent, true_extent);
     MPIR_Datatype_get_size_macro(sendtype, sendtype_size);
 
     if (bblock == 0)
