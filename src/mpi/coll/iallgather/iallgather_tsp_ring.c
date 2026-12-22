@@ -21,9 +21,7 @@ int MPIR_TSP_Iallgather_sched_intra_ring(const void *sendbuf, MPI_Aint sendcount
     MPIR_COMM_RANK_SIZE(comm, rank, size);
     int is_inplace = (sendbuf == MPI_IN_PLACE);
     int vtx_id;
-    MPI_Aint recvtype_lb, recvtype_extent;
-    MPI_Aint sendtype_lb, sendtype_extent;
-    MPI_Aint sendtype_true_extent, recvtype_true_extent;
+    MPI_Aint recvtype_extent;
 
     MPIR_FUNC_ENTER;
 
@@ -35,18 +33,11 @@ int MPIR_TSP_Iallgather_sched_intra_ring(const void *sendbuf, MPI_Aint sendcount
     } else
         data_buf = (char *) sendbuf;
 
-    /* Get datatype info of sendtype and recvtype */
-    MPIR_Datatype_get_extent_macro(sendtype, sendtype_extent);
-    MPIR_Type_get_true_extent_impl(sendtype, &sendtype_lb, &sendtype_true_extent);
-    sendtype_extent = MPL_MAX(sendtype_extent, sendtype_true_extent);
-
     MPIR_Datatype_get_extent_macro(recvtype, recvtype_extent);
-    MPIR_Type_get_true_extent_impl(recvtype, &recvtype_lb, &recvtype_true_extent);
-    recvtype_extent = MPL_MAX(recvtype_extent, recvtype_true_extent);
 
     /* Allocate space for temporary buffers */
-    buf1 = MPIR_TSP_sched_malloc(recvcount * recvtype_extent, sched);
-    buf2 = MPIR_TSP_sched_malloc(recvcount * recvtype_extent, sched);
+    buf1 = MPIR_TSP_sched_alloc_buffer(recvcount, recvtype, sched);
+    buf2 = MPIR_TSP_sched_alloc_buffer(recvcount, recvtype, sched);
 
     int dtcopy_id[3];
     if (is_inplace) {

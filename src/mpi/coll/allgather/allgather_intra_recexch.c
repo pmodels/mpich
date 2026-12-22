@@ -26,7 +26,6 @@ static int MPIR_Allgather_intra_recexch(const void *sendbuf, MPI_Aint sendcount,
     int is_inplace, i, j;
     int nranks, rank;
     MPI_Aint recv_extent;
-    MPI_Aint recv_lb, true_extent;
     int step1_sendto = -1, step2_nphases = 0, step1_nrecvs = 0;
     int partner, offset, count, send_count, recv_count, send_offset, recv_offset, nbr, phase = 0;
     int rank_for_offset, is_instep2 = 1;
@@ -41,8 +40,6 @@ static int MPIR_Allgather_intra_recexch(const void *sendbuf, MPI_Aint sendcount,
     MPIR_COMM_RANK_SIZE(comm, rank, nranks);
 
     MPIR_Datatype_get_extent_macro(recvtype, recv_extent);
-    MPIR_Type_get_true_extent_impl(recvtype, &recv_lb, &true_extent);
-    recv_extent = MPL_MAX(recv_extent, true_extent);
 
     mpi_errno = MPII_Recexchalgo_get_nbrs(comm, k, &nbrs);
     MPIR_ERR_CHECK(mpi_errno);
@@ -62,21 +59,20 @@ static int MPIR_Allgather_intra_recexch(const void *sendbuf, MPI_Aint sendcount,
     if (!is_inplace && is_instep2) {
         /* copy the data to recvbuf but only if you are a rank participating in Step 2 */
         mpi_errno =
-            MPIR_Localcopy(sendbuf, recvcount, recvtype,
+            MPIR_Localcopy(sendbuf, sendcount, sendtype,
                            (char *) recvbuf + rank * recv_extent * recvcount, recvcount, recvtype);
         MPIR_ERR_CHECK(mpi_errno);
     }
 
     if (step1_sendto != -1) {   /* non-participating rank sends the data to a participating rank */
-        void *buf_to_send;
-        send_offset = rank * recv_extent * recvcount;
-        if (is_inplace)
-            buf_to_send = ((char *) recvbuf + send_offset);
-        else
-            buf_to_send = (void *) sendbuf;
-        mpi_errno =
-            MPIC_Send(buf_to_send, recvcount, recvtype, step1_sendto, MPIR_ALLGATHER_TAG, comm,
-                      coll_attr);
+        if (is_inplace) {
+            send_offset = rank * recv_extent * recvcount;
+            mpi_errno = MPIC_Send((char *) recvbuf + send_offset, recvcount, recvtype,
+                                  step1_sendto, MPIR_ALLGATHER_TAG, comm, coll_attr);
+        } else {
+            mpi_errno = MPIC_Send(sendbuf, sendcount, sendtype,
+                                  step1_sendto, MPIR_ALLGATHER_TAG, comm, coll_attr);
+        }
         MPIR_ERR_CHECK(mpi_errno);
     } else {
         if (step1_nrecvs) {

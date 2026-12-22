@@ -38,9 +38,7 @@ MPIR_Allgather_intra_k_brucks(const void *sendbuf, MPI_Aint sendcount,
     MPIR_Request **reqs;
     int num_reqs = 0;
 
-    MPI_Aint sendtype_extent, sendtype_lb;
-    MPI_Aint recvtype_extent, recvtype_lb;
-    MPI_Aint sendtype_true_extent, recvtype_true_extent;
+    MPI_Aint recvtype_extent;
 
 #ifdef MPL_USE_DBG_LOGGING
     MPI_Aint recvtype_size, sendtype_size;
@@ -60,21 +58,14 @@ MPIR_Allgather_intra_k_brucks(const void *sendbuf, MPI_Aint sendcount,
         sendtype = recvtype;
     }
 
-    /* get datatype info of sendtype and recvtype */
-    MPIR_Datatype_get_extent_macro(sendtype, sendtype_extent);
-    MPIR_Type_get_true_extent_impl(sendtype, &sendtype_lb, &sendtype_true_extent);
-    sendtype_extent = MPL_MAX(sendtype_extent, sendtype_true_extent);
-
     MPIR_Datatype_get_extent_macro(recvtype, recvtype_extent);
-    MPIR_Type_get_true_extent_impl(recvtype, &recvtype_lb, &recvtype_true_extent);
-    recvtype_extent = MPL_MAX(recvtype_extent, recvtype_true_extent);
 
 #ifdef MPL_USE_DBG_LOGGING
     MPIR_Datatype_get_size_macro(sendtype, sendtype_size);
     MPIR_Datatype_get_size_macro(recvtype, recvtype_size);
     MPL_DBG_MSG_FMT(MPIR_DBG_COLL, VERBOSE, (MPL_DBG_FDEST,
-                                             "send_type_size: %zu, send_type_extent: %zu, send_count: %ld",
-                                             sendtype_size, sendtype_extent, sendcount));
+                                             "send_type_size: %zu, send_count: %ld",
+                                             sendtype_size, sendcount));
     MPL_DBG_MSG_FMT(MPIR_DBG_COLL, VERBOSE, (MPL_DBG_FDEST,
                                              "recv_type_size: %zu, recv_type_extent: %zu, recv_count: %ld",
                                              recvtype_size, recvtype_extent, recvcount));
@@ -94,8 +85,7 @@ MPIR_Allgather_intra_k_brucks(const void *sendbuf, MPI_Aint sendcount,
     if (rank == 0)
         tmp_recvbuf = recvbuf;
     else {
-        tmp_recvbuf = (int *) MPL_malloc(size * recvcount * recvtype_extent, MPL_MEM_COLL);
-        MPIR_ERR_CHKANDJUMP(!tmp_recvbuf, mpi_errno, MPI_ERR_OTHER, "**nomem");
+        tmp_recvbuf = MPIR_alloc_buffer(size * recvcount, recvtype);
     }
 
     /* Step1: copy own data from sendbuf to top of recvbuf. */
@@ -176,7 +166,7 @@ MPIR_Allgather_intra_k_brucks(const void *sendbuf, MPI_Aint sendcount,
     }
 
     if (rank != 0)
-        MPL_free(tmp_recvbuf);
+        MPIR_free_buffer(tmp_recvbuf, size * recvcount, recvtype);
     MPIR_CHKLMEM_FREEALL();
 
   fn_exit:

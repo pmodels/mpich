@@ -59,7 +59,8 @@ static int MPIR_TSP_Iallgather_sched_intra_recexch_data_exchange(int rank, int n
 
 static int MPIR_TSP_Iallgather_sched_intra_recexch_step1(int step1_sendto, int *step1_recvfrom,
                                                          int step1_nrecvs, int is_inplace, int rank,
-                                                         const void *sendbuf,
+                                                         const void *sendbuf, MPI_Aint sendcount,
+                                                         MPI_Datatype sendtype,
                                                          void *recvbuf, MPI_Aint recv_extent,
                                                          MPI_Aint recvcount, MPI_Datatype recvtype,
                                                          int n_invtcs, int *invtx, MPIR_Comm * comm,
@@ -71,15 +72,14 @@ static int MPIR_TSP_Iallgather_sched_intra_recexch_step1(int step1_sendto, int *
     MPIR_FUNC_ENTER;
 
     if (step1_sendto != -1) {   /* non-participating rank sends the data to a participating rank */
-        void *buf_to_send;
-        MPI_Aint send_offset = rank * recv_extent * recvcount;
-        if (is_inplace)
-            buf_to_send = ((char *) recvbuf + send_offset);
-        else
-            buf_to_send = (void *) sendbuf;
-        mpi_errno =
-            MPIR_TSP_sched_isend(buf_to_send, recvcount, recvtype, step1_sendto, comm, sched,
-                                 0, NULL, &vtx_id);
+        if (is_inplace) {
+            MPI_Aint send_offset = rank * recv_extent * recvcount;
+            mpi_errno = MPIR_TSP_sched_isend((char *) recvbuf + send_offset, recvcount, recvtype,
+                                             step1_sendto, comm, sched, 0, NULL, &vtx_id);
+        } else {
+            mpi_errno = MPIR_TSP_sched_isend(sendbuf, sendcount, sendtype,
+                                             step1_sendto, comm, sched, 0, NULL, &vtx_id);
+        }
         MPIR_ERR_CHECK(mpi_errno);
     } else {
         for (i = 0; i < step1_nrecvs; i++) {    /* participating rank gets the data from non-participating rank */
@@ -229,7 +229,6 @@ static int MPIR_TSP_Iallgather_sched_intra_recexch(const void *sendbuf, MPI_Aint
     int is_inplace, i;
     int nranks, rank;
     MPI_Aint recv_extent;
-    MPI_Aint recv_lb, true_extent;
     int step1_sendto = -1, step2_nphases = 0, step1_nrecvs = 0, p_of_k, T;
     int dtcopy_id, n_invtcs = 0, invtx;
     int is_instep2, log_pofk;
@@ -246,8 +245,6 @@ static int MPIR_TSP_Iallgather_sched_intra_recexch(const void *sendbuf, MPI_Aint
     MPIR_COMM_RANK_SIZE(comm, rank, nranks);
 
     MPIR_Datatype_get_extent_macro(recvtype, recv_extent);
-    MPIR_Type_get_true_extent_impl(recvtype, &recv_lb, &true_extent);
-    recv_extent = MPL_MAX(recv_extent, true_extent);
 
     /* get the neighbors, the function allocates the required memory */
     MPII_Recexchalgo_get_neighbors(rank, nranks, &k, &step1_sendto,
@@ -260,7 +257,7 @@ static int MPIR_TSP_Iallgather_sched_intra_recexch(const void *sendbuf, MPI_Aint
     if (!is_inplace && is_instep2) {
         /* copy the data to recvbuf but only if you are a rank participating in Step 2 */
         mpi_errno =
-            MPIR_TSP_sched_localcopy(sendbuf, recvcount, recvtype,
+            MPIR_TSP_sched_localcopy(sendbuf, sendcount, sendtype,
                                      (char *) recvbuf + rank * recv_extent * recvcount, recvcount,
                                      recvtype, sched, 0, NULL, &dtcopy_id);
         MPIR_ERR_CHECK(mpi_errno);
@@ -272,9 +269,9 @@ static int MPIR_TSP_Iallgather_sched_intra_recexch(const void *sendbuf, MPI_Aint
 
     /* Step 1 */
     MPIR_TSP_Iallgather_sched_intra_recexch_step1(step1_sendto, step1_recvfrom, step1_nrecvs,
-                                                  is_inplace, rank, sendbuf, recvbuf,
-                                                  recv_extent, recvcount, recvtype, n_invtcs,
-                                                  &invtx, comm, sched);
+                                                  is_inplace, rank, sendbuf, sendcount, sendtype,
+                                                  recvbuf, recv_extent, recvcount, recvtype,
+                                                  n_invtcs, &invtx, comm, sched);
     mpi_errno = MPIR_TSP_sched_fence(sched);
     MPIR_ERR_CHECK(mpi_errno);
 
