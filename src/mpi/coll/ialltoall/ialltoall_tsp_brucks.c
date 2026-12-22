@@ -40,13 +40,15 @@ cvars:
 * data from (to) rbuf to (from) pupbuf. It goes to every offset
 * that has the value "digitval" at the "phase"th digit in the
 * base k representation of the offset. The argument phase corresponds
-* to the phase in the brucks algorithm. */
+* to the phase in the brucks algorithm.
+* The blocks in pupbuf are packed bytes: they travel to other ranks, which may use
+* another datatype with the same signature. */
 static int
 brucks_sched_pup(int pack, void *rbuf, void *pupbuf, MPI_Datatype rtype, MPI_Aint count,
                  int phase, int k, int digitval, int comm_size, int *pupsize,
                  MPIR_TSP_sched_t sched, int ninvtcs, int *invtcs, int *sink_id_out)
 {
-    MPI_Aint type_extent, type_lb, type_true_extent;
+    MPI_Aint type_extent, type_size;
     int pow_k_phase, offset, nconsecutive_occurrences, delta;
     int *dtcopy_id;
     int counter;
@@ -55,8 +57,7 @@ brucks_sched_pup(int pack, void *rbuf, void *pupbuf, MPI_Datatype rtype, MPI_Ain
     MPIR_FUNC_ENTER;
 
     MPIR_Datatype_get_extent_macro(rtype, type_extent);
-    MPIR_Type_get_true_extent_impl(rtype, &type_lb, &type_true_extent);
-    type_extent = MPL_MAX(type_extent, type_true_extent);
+    MPIR_Datatype_get_size_macro(rtype, type_size);
 
     pow_k_phase = MPL_ipow(k, phase);
     /* first offset where the phase'th bit has value digitval */
@@ -74,13 +75,14 @@ brucks_sched_pup(int pack, void *rbuf, void *pupbuf, MPI_Datatype rtype, MPI_Ain
         if (pack) {
             mpi_errno =
                 MPIR_TSP_sched_localcopy((char *) rbuf + offset * count * type_extent, count, rtype,
-                                         (char *) pupbuf + *pupsize, count, rtype, sched, ninvtcs,
-                                         invtcs, &vtx_id);
+                                         (char *) pupbuf + *pupsize, count * type_size,
+                                         MPIR_BYTE_INTERNAL, sched, ninvtcs, invtcs, &vtx_id);
             MPIR_ERR_CHECK(mpi_errno);
             dtcopy_id[counter++] = vtx_id;
         } else {
             mpi_errno =
-                MPIR_TSP_sched_localcopy((char *) pupbuf + *pupsize, count, rtype,
+                MPIR_TSP_sched_localcopy((char *) pupbuf + *pupsize, count * type_size,
+                                         MPIR_BYTE_INTERNAL,
                                          (char *) rbuf + offset * count * type_extent, count, rtype,
                                          sched, ninvtcs, invtcs, &vtx_id);
             MPIR_ERR_CHECK(mpi_errno);
@@ -95,7 +97,7 @@ brucks_sched_pup(int pack, void *rbuf, void *pupbuf, MPI_Datatype rtype, MPI_Ain
             nconsecutive_occurrences = pow_k_phase;
         }
 
-        *pupsize += count * type_extent;        /* NOTE: This may not be extent, it might be type_size - CHECK THIS */
+        *pupsize += count * type_size;
     }
 
     mpi_errno = MPIR_TSP_sched_selective_sink(sched, counter, dtcopy_id, &sink_id);
@@ -127,8 +129,7 @@ MPIR_TSP_Ialltoall_sched_intra_brucks(const void *sendbuf, MPI_Aint sendcount,
     int nphases = 0, max;
     int p_of_k;                 /* largest power of k that is (strictly) smaller than 'size' */
     int is_inplace;
-    MPI_Aint s_extent, s_lb, r_extent, r_lb;
-    MPI_Aint s_true_extent, r_true_extent;
+    MPI_Aint s_extent, r_extent, r_size;
     int delta, src, dst, vtx_id;
     void ***tmp_sbuf = NULL, ***tmp_rbuf = NULL;
     int *packids, *sendids = NULL, *recvids = NULL, *unpackids = NULL;
@@ -173,15 +174,12 @@ MPIR_TSP_Ialltoall_sched_intra_brucks(const void *sendbuf, MPI_Aint sendcount,
     }
 
     MPIR_Datatype_get_extent_macro(sendtype, s_extent);
-    MPIR_Type_get_true_extent_impl(sendtype, &s_lb, &s_true_extent);
-    s_extent = MPL_MAX(s_extent, s_true_extent);
 
     MPIR_Datatype_get_extent_macro(recvtype, r_extent);
-    MPIR_Type_get_true_extent_impl(recvtype, &r_lb, &r_true_extent);
-    r_extent = MPL_MAX(r_extent, r_true_extent);
+    MPIR_Datatype_get_size_macro(recvtype, r_size);
 
-    tmp_buf = (void *) MPIR_TSP_sched_malloc(recvcount * size * r_extent, sched);       /* temporary buffer used for rotation
-                                                                                         * also used as sendbuf when inplace is true */
+    /* temporary buffer used for rotation, also used as sendbuf when inplace is true */
+    tmp_buf = MPIR_TSP_sched_alloc_buffer(recvcount * size, recvtype, sched);
     MPIR_Assert(tmp_buf != NULL);
 
     if (is_inplace) {
@@ -223,11 +221,9 @@ MPIR_TSP_Ialltoall_sched_intra_brucks(const void *sendbuf, MPI_Aint sendcount,
         MPIR_Assert(tmp_rbuf[i] != NULL);
         for (j = 0; j < k - 1; j++) {
             if (i == 0 || buffer_per_phase == 1) {      /* allocate new memory if buffer_per_phase is set to true */
-                tmp_sbuf[i][j] =
-                    (void *) MPIR_TSP_sched_malloc((int) r_extent * recvcount * p_of_k, sched);
+                tmp_sbuf[i][j] = MPIR_TSP_sched_malloc(r_size * recvcount * p_of_k, sched);
                 MPIR_Assert(tmp_sbuf[i][j] != NULL);
-                tmp_rbuf[i][j] =
-                    (void *) MPIR_TSP_sched_malloc((int) r_extent * recvcount * p_of_k, sched);
+                tmp_rbuf[i][j] = MPIR_TSP_sched_malloc(r_size * recvcount * p_of_k, sched);
                 MPIR_Assert(tmp_rbuf[i][j] != NULL);
             } else {    /* reuse memory from first phase, make sure task dependencies are set correctly */
                 tmp_sbuf[i][j] = tmp_sbuf[0][j];
@@ -303,10 +299,6 @@ MPIR_TSP_Ialltoall_sched_intra_brucks(const void *sendbuf, MPI_Aint sendcount,
     }
 
     /* Step 3: rotate the buffer */
-    /* TODO: MPICH implementation does some lower_bound adjustment
-     * here for derived datatypes, I am skipping that for now,
-     * will come back to it later on - will require adding API
-     * for getting true_lb */
     mpi_errno =
         MPIR_TSP_sched_localcopy((void *) ((char *) recvbuf + (rank + 1) * recvcount * r_extent),
                                  (size - rank - 1) * recvcount, recvtype, tmp_buf,

@@ -49,9 +49,7 @@ int MPIR_TSP_Ialltoall_sched_intra_ring(const void *sendbuf, MPI_Aint sendcount,
     MPIR_COMM_RANK_SIZE(comm, rank, size);
     int is_inplace = (sendbuf == MPI_IN_PLACE);
 
-    MPI_Aint recvtype_lb, recvtype_extent;
-    MPI_Aint sendtype_lb, sendtype_extent;
-    MPI_Aint sendtype_true_extent, recvtype_true_extent;
+    MPI_Aint recvtype_extent, sendtype_extent;
 
     MPIR_FUNC_ENTER;
 
@@ -65,22 +63,18 @@ int MPIR_TSP_Ialltoall_sched_intra_ring(const void *sendbuf, MPI_Aint sendcount,
 
     /* Get datatype info of sendtype and recvtype */
     MPIR_Datatype_get_extent_macro(sendtype, sendtype_extent);
-    MPIR_Type_get_true_extent_impl(sendtype, &sendtype_lb, &sendtype_true_extent);
-    sendtype_extent = MPL_MAX(sendtype_extent, sendtype_true_extent);
 
     MPIR_Datatype_get_extent_macro(recvtype, recvtype_extent);
-    MPIR_Type_get_true_extent_impl(recvtype, &recvtype_lb, &recvtype_true_extent);
-    recvtype_extent = MPL_MAX(recvtype_extent, recvtype_true_extent);
 
     /* allocate space for temporary buffers */
-    buf1 = MPIR_TSP_sched_malloc(size * recvcount * recvtype_extent, sched);
-    buf2 = MPIR_TSP_sched_malloc(size * recvcount * recvtype_extent, sched);
+    buf1 = MPIR_TSP_sched_alloc_buffer(size * recvcount, recvtype, sched);
+    buf2 = MPIR_TSP_sched_alloc_buffer(size * recvcount, recvtype, sched);
 
     /* copy my data to buf1 which will be forwarded in phase 0 of the ring.
      * TODO: We could avoid this copy but that would make the implementation more
      * complicated */
     int dtcopy_id[3];
-    mpi_errno = MPIR_TSP_sched_localcopy((char *) data_buf, size * recvcount, recvtype,
+    mpi_errno = MPIR_TSP_sched_localcopy((char *) data_buf, size * sendcount, sendtype,
                                          (char *) buf1, size * recvcount, recvtype, sched, 0,
                                          NULL, &dtcopy_id[0]);
     MPIR_ERR_CHECK(mpi_errno);
