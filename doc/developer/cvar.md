@@ -2209,16 +2209,6 @@ Controls whether CH4 stream enqueue operations use the stream work queue path. I
 
 Used in functions: `MPID_Send_enqueue`, `MPID_Recv_enqueue`, `MPID_Isend_enqueue`, `MPID_Irecv_enqueue`, `MPID_Wait_enqueue`, `MPID_Waitall_enqueue`
 
-### MPIR_CVAR_CH4_GLOBAL_PROGRESS
-
-Sets how often CH4 progress polls all VCIs for global progress. It is used only when CH4 is built with support for more than one VCI and the current progress state is not limited to an explicit VCI; if only one VCI is active, global polling is skipped regardless of this CVAR. When global polling is selected, progress is attempted on every active VCI, otherwise progress is attempted only on the VCIs listed in the current progress state. When active, this CVAR sets the frequency for polling every VCI during CH4 progress.
-
-* low - poll all VCIs very infrequently.
-* normal - default, poll all VCIs at the normal frequency for typical applications.
-* high - poll all VCIs on every eligible progress check.
-
-Used in functions: `MPIDI_do_global_progress`, `MPIDI_progress_test`, `MPIDI_progress_test_vci`
-
 ### MPIR_CVAR_CH4_IOV_DENSITY_MIN
 
 Sets the minimum datatype or receive IOV density for choosing direct IOV-based transfer paths instead of packing, unpacking, or active-message fallback paths. It is used for noncontiguous OFI RMA put and get operations after native OFI RMA is available, the target memory region can be prepared, and GPU RMA is permitted; for UCX noncontiguous receives when UCX datatype receives are disabled and UCX IOV receives are compiled in; and for OFI long active-message RDMA-read receives when deciding whether sparse multi-IOV receives should unpack through a temporary buffer. When active, this CVAR sets the density threshold used to select high-density datatype IOV paths for CH4 OFI and UCX communication.
@@ -2873,6 +2863,28 @@ When active, this CVAR sets the per-buffer byte capacity of CH4 active-message p
 
 Used in functions: `MPIDI_init_per_vci`, `allocate_unexp_req_pack_buf`, `MPIDI_OFI_init_fabric`, `MPIDI_OFI_do_am_isend_eager`, `MPIDI_OFI_am_isend_pipeline`, `issue_packed_put`, `issue_packed_get`
 
+### MPIR_CVAR_CH4_PROGRESS_NETMOD_INTERVAL
+
+Sets how often, in microseconds, a wait on local requests polls the netmod. Such a wait polls only shm on every call; the netmod is still polled at this interval, so that traffic that needs it (e.g. passive-target RMA, or a peer's rendezvous) makes progress. This is the longest interval: when these polls make progress while the wait itself is idle, the interval becomes 1/8 of the time since the last such progress. It is kept per thread and checked every 16 progress calls. It applies only to progress with progress hooks, and not to a wait on an explicit VCI, which always polls both transports. When active, this CVAR bounds how long the netmod can go unpolled during a wait on local requests.
+
+* 100 - default, poll at least every 100 microseconds.
+* positive integer - poll at least every this many microseconds.
+* 0 - poll at every check.
+* negative integer - never poll. This may result in deadlocks.
+
+Used in functions: `init_progress_interval`
+
+### MPIR_CVAR_CH4_PROGRESS_SHM_INTERVAL
+
+Sets how often, in microseconds, a wait on remote requests polls shm. Such a wait polls only the netmod on every call; shm is still polled at this interval, so that traffic that needs it (e.g. passive-target RMA, or a peer's rendezvous) makes progress. This is the longest interval: when these polls make progress while the wait itself is idle, the interval becomes 1/8 of the time since the last such progress. It is kept per thread and checked every 16 progress calls. It applies only to progress with progress hooks, and not to a wait on an explicit VCI, which always polls both transports. When active, this CVAR bounds how long shm can go unpolled during a wait on remote requests.
+
+* 100 - default, poll at least every 100 microseconds.
+* positive integer - poll at least every this many microseconds.
+* 0 - poll at every check.
+* negative integer - never poll. This may result in deadlocks.
+
+Used in functions: `init_progress_interval`
+
 ### MPIR_CVAR_CH4_PROGRESS_THROTTLE
 
 Controls whether CH4 progress throttles repeated progress checks that do not make progress. It is used at the end of `MPIDI_progress_test`; successful progress resets the consecutive no-progress counter, while unsuccessful progress increments it until it exceeds `MPIR_CVAR_CH4_PROGRESS_THROTTLE_NO_PROGRESS_COUNT`. This CVAR is used only when enabled, and the threshold for when throttling begins is set by `MPIR_CVAR_CH4_PROGRESS_THROTTLE_NO_PROGRESS_COUNT`. When active, this CVAR enables yielding during CH4 progress after enough consecutive polls fail to make progress.
@@ -2891,6 +2903,17 @@ Sets the consecutive no-progress polling threshold used by CH4 progress throttli
 * negative integer - yield on every no-progress poll check while throttling is enabled.
 
 Used in functions: `MPIDI_progress_test`
+
+### MPIR_CVAR_CH4_PROGRESS_VCI_INTERVAL
+
+Sets how often, in microseconds, CH4 progress polls all VCIs (global progress) instead of only those its requests use. It is used only when more than one implicit VCI is active and the current progress state is not limited to an explicit VCI. This is the longest interval: when these polls make progress while the wait itself is idle, the interval becomes 1/8 of the time since the last such progress. It is kept per thread and checked every 16 progress calls. When active, this CVAR bounds how long the other VCIs can go unpolled by a thread that waits on its own.
+
+* 1000 - default, poll all VCIs at least every 1000 microseconds.
+* positive integer - poll all VCIs at least every this many microseconds.
+* 0 - poll all VCIs at every check.
+* negative integer - never poll all VCIs. This may result in deadlocks.
+
+Used in functions: `init_progress_interval`
 
 ### MPIR_CVAR_CH4_RESERVE_VCIS
 

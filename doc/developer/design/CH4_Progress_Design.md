@@ -19,7 +19,7 @@ The ch3 device has its own progress engine, described in
 | `MPID_Progress_wait(state)` | blocking loops (`MPIR_Wait_state`, ...) | `MPID_Progress_test(state)`, then a yield when multithreaded. It never blocks. |
 | `MPID_Progress_poke()` | | `MPID_Progress_test(NULL)` |
 | `MPID_Progress_start(state)` / `_end` | the legacy `MPIR_*_impl` waits | `start` fills `state` for global progress; `end` does nothing |
-| `MPID_Test*`, `MPID_Wait*` (`ch4_wait.h`) | `MPI_Test`, `MPI_Wait` and their array forms | only the VCIs of the requests (`MPIDI_set_progress_vci`, `_vci_n`) |
+| `MPID_Test*`, `MPID_Wait*` (`ch4_wait.h`) | `MPI_Test`, `MPI_Wait` and their array forms | only the VCIs and transports of the requests (`MPIDI_set_progress_vci`, `_vci_n`) |
 | `MPIDI_progress_test_vci(vci)` | code that waits while holding a VCI lock (`MPIDIU_PROGRESS_WHILE`, RMA) | one VCI, or global progress after releasing the lock |
 | `MPIDI_Progress_test(flags)` | | every implicit VCI, only the parts in `flags` |
 | `MPID_Stream_progress(stream)` | progress threads | the stream's VCI (and its GPU work queue), or everything for `NULL` |
@@ -40,7 +40,8 @@ int MPIR_Wait_state(MPIR_Request * request_ptr, MPI_Status * status, MPID_Progre
 
 ```c
 typedef struct {
-    int flag;
+    int flag;                   /* what to poll on every call */
+    int64_t interval[MPIDI_COMPONENT_NUM];      /* longest time to leave a component out */
     int vci_count;              /* number of vcis that need progress */
     uint8_t vci[MPIDI_CH4_MAX_VCIS];    /* list of vcis that need progress */
 } MPID_Progress_state;
@@ -54,6 +55,7 @@ typedef struct {
 | `MPIDI_PROGRESS_NM` | the netmod |
 | `MPIDI_PROGRESS_SHM` | the shared memory module |
 | `MPIDI_PROGRESS_ALL` | all three |
+| `MPIDI_PROGRESS_VCIS` | every implicit VCI; set only inside a call, by `MPIDI_progress_due` |
 | `MPIDI_PROGRESS_NM_LOCKLESS` | poll the netmod without the VCI lock (lockless MT model) |
 
 `MPIDI_progress_state_init` sets `MPIDI_PROGRESS_ALL` (plus
@@ -75,13 +77,15 @@ One call goes through these steps, in order:
    `state`. Return as soon as one made progress.
 4. **SHM and netmod, per VCI.**
    - With `MPIDI_CH4_MAX_VCIS == 1` (a build without multiple VCIs), poll VCI 0.
-   - Otherwise either do global progress (every implicit VCI) or poll only
-     the VCIs in `state`; see [Per-VCI and global progress](#per-vci-and-global-progress).
-   - For each VCI, `MPIDI_PROGRESS(vci, is_global)` polls `MPIDI_SHM_progress`
+   - Otherwise poll the VCIs in `state`; see
+     [Per-VCI and global progress](#per-vci-and-global-progress).
+   - For each VCI, `MPIDI_PROGRESS(vci, flag, is_due, made_progress)` polls `MPIDI_SHM_progress`
      under the VCI lock, then `MPIDI_NM_progress` (under the VCI lock unless
-     the VCI is explicit or the MT model is lockless). Outside global
-     progress, a part is skipped once something made progress in this
-     call, so the netmod is not polled when shm made progress.
+     the VCI is explicit or the MT model is lockless). A part is skipped once
+     something made progress in this call, so the netmod is not polled when
+     shm made progress.
+   - Then poll what `state` leaves out and is due (`MPIDI_progress_left_out`);
+     see [Left-out components](#left-out-components).
 5. **Throttle** (`MPIR_CVAR_CH4_PROGRESS_THROTTLE`): after
    `MPIR_CVAR_CH4_PROGRESS_THROTTLE_NO_PROGRESS_COUNT` consecutive calls
    without progress, yield the thread (`MPID_Thread_yield`) on each further
@@ -94,8 +98,8 @@ communication those hooks wait for is still polled, by the next call.
 
 `made_progress` drives the early returns and the throttle, so it matters
 which parts report it. The POSIX shm module reports a received message or
-a drained send. The netmods do not report progress at present: OFI never
-sets it, and UCX only through UCC (`MPIDI_common_ucc_progress`).
+a sent segment. OFI reports handled completions, but not the protocol steps
+inside libfabric. UCX reports a nonzero `ucp_worker_progress`.
 
 ## Per-VCI and global progress
 
@@ -126,7 +130,9 @@ global progress.
 
 `MPI_Test` and `MPI_Wait` (through `MPID_Test*` / `MPID_Wait*`) poll only the
 VCIs of their requests. With many threads each on its own VCI, a wait does
-not touch, or lock, the other VCIs.
+not touch, or lock, the other VCIs. On those VCIs they poll only the
+transport the requests use (`MPIDI_request_progress_flag`): shm for a local
+request, the netmod for a remote one, and both when it is not known.
 
 ### Global progress
 
@@ -136,18 +142,54 @@ messages for RMA use VCI 0 (`MPIDIG_wait_am_acc`, `ch4_impl.h`). So, every
 so often, a call does *global progress*: it polls every implicit VCI
 (`0 .. n_vcis - 1`) instead of those in `state`.
 
-`MPIDI_do_global_progress` decides, with a thread-local counter
-(`global_vci_poll_count`) and a mask chosen by `MPIR_CVAR_CH4_GLOBAL_PROGRESS`:
-
-| Value | Mask | Global progress |
-|---|---|---|
-| `normal` (default) | `0xff` | every 256 calls |
-| `low` | `0xfffffff` | every 2^28 calls (minutes) |
-| `high` | `0x1` | every other call |
-
 There is no global progress with a single implicit VCI (`n_vcis == 1`), or
-when `state` holds a single explicit VCI. In global progress every VCI is
-polled even after another one made progress (`is_global`).
+when `state` holds a single explicit VCI.
+
+### Left-out components
+
+Global progress is one case of a more general rule: whatever a call leaves
+out must still be polled now and then, or a wait is delayed or deadlocks.
+There are three such components:
+
+| Component | Left out by | Longest interval |
+|---|---|---|
+| `MPIDI_COMPONENT_NM` | a wait on local requests | `MPIR_CVAR_CH4_PROGRESS_NETMOD_INTERVAL` (100 us) |
+| `MPIDI_COMPONENT_SHM` | a wait on remote requests | `MPIR_CVAR_CH4_PROGRESS_SHM_INTERVAL` (100 us) |
+| `MPIDI_COMPONENT_VCIS` | a wait on some of the implicit VCIs | `MPIR_CVAR_CH4_PROGRESS_VCI_INTERVAL` (1000 us) |
+
+`MPIDI_progress_due` returns the components that are not in the state's flag
+and were last polled this way longer ago than their interval.
+`MPIDI_progress_left_out` polls them, even after something else made progress.
+When the other VCIs are due, every implicit VCI is polled, on all transports.
+
+The interval adapts, separately for each component: it is 1/8 of the time since
+the component last made progress (`MPIDI_PROGRESS_INTERVAL_RATIO`), up to the
+longest interval. The steps in a component's traffic can be short, e.g. an 8 KB
+segment of a large shm send, or long, e.g. a netmod protocol step. Either way, a
+step is noticed late only by a fraction of its length. An idle component reaches
+the longest interval, where it costs little.
+
+Progress only counts if what the states ask for has been idle for the longest
+interval; the wait may then depend on the component. Otherwise, with a thread per
+VCI, the progress is typically the traffic of other threads, which poll for it
+themselves. Polling for it more often only adds contention on their VCI locks.
+
+A step that a transport does not report in `made_progress` cannot shorten the
+interval. In particular, OFI only reports completions, so the first one may be
+noticed late by up to the longest interval.
+
+The longest intervals are in the progress state, so a caller can choose its
+own.
+`MPIDI_set_progress_flag` sets the flag and the default longest intervals; every
+progress state must go through it, after its VCIs are set. It uses
+`MPIDI_PROGRESS_NEVER` for what must not be polled: the left-out transport of
+a caller without progress hooks (reentrant safety), and the other VCIs of a
+wait on an explicit VCI. The latter always polls both transports.
+
+The clock (`MPIDI_progress_clock`) is thread-local and outlives the states, so a
+series of short waits cannot starve a component. It is read with
+`MPL_cycle_read`, every 16 calls. Threads do not track each other's polls: an
+extra poll is cheaper than synchronizing.
 
 ### Progress inside a VCI lock
 
@@ -281,7 +323,7 @@ most one message each way per call:
   it, completing it after the last one. Sets `made_progress`.
 - **Send** (`MPIDI_POSIX_progress_send`): retry the first message in the
   VCI's postponed queue, which holds sends that found the queue full. Sets
-  `made_progress` if it went out.
+  `made_progress` if it, or a segment of it, went out.
 
 The shm module is polled before the netmod, under the VCI lock. Other
 shared memory paths (IPC, the release-gather collectives) have no polling
@@ -299,9 +341,6 @@ of their own here.
 - **UCX** (`netmod/ucx/ucx_progress.h`): `ucp_worker_progress` on the VCI's
   worker, which runs the completion callbacks, then UCC progress if UCC is
   built in.
-
-Neither sets `made_progress` from its own completions (see
-[`MPIDI_progress_test`](#mpidi_progress_test)).
 
 ## Progress threads and streams
 
