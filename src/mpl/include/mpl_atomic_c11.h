@@ -118,7 +118,7 @@ static inline void MPL_atomic_read_barrier(void)
 
 static inline void MPL_atomic_read_write_barrier(void)
 {
-    atomic_thread_fence(memory_order_acq_rel);
+    atomic_thread_fence(memory_order_seq_cst);
 }
 
 static inline void MPL_atomic_compiler_barrier(void)

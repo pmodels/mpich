@@ -107,7 +107,7 @@ static inline void MPL_atomic_read_barrier(void)
 
 static inline void MPL_atomic_read_write_barrier(void)
 {
-    __atomic_thread_fence(__ATOMIC_ACQ_REL);
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
 }
 
 static inline void MPL_atomic_compiler_barrier(void)
