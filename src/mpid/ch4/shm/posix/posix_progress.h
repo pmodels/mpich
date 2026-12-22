@@ -105,6 +105,8 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_progress_send(int vci, int *made_progre
 
     int mpi_errno = MPI_SUCCESS;
     MPIDI_POSIX_am_request_header_t *curr_sreq_hdr = NULL;
+    MPIR_Request *pipeline_sreq = NULL;
+    MPI_Aint offset = 0;
 
     MPIR_FUNC_ENTER;
 
@@ -123,6 +125,8 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_progress_send(int vci, int *made_progre
                 break;
             case MPIDI_POSIX_AM_TYPE__SHORT:
             case MPIDI_POSIX_AM_TYPE__PIPELINE:
+                pipeline_sreq = curr_sreq_hdr->request;
+                offset = MPIDIG_am_send_async_get_offset(pipeline_sreq);
                 mpi_errno = MPIDI_POSIX_do_am_isend(curr_sreq_hdr->dst_grank,
                                                     curr_sreq_hdr->msg_hdr,
                                                     curr_sreq_hdr->am_hdr,
@@ -139,6 +143,9 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_progress_send(int vci, int *made_progre
         }
 
         if (curr_sreq_hdr != MPIDI_POSIX_global.per_vci[vci].postponed_queue) {
+            *made_progress = 1;
+        } else if (pipeline_sreq && MPIDIG_am_send_async_get_offset(pipeline_sreq) != offset) {
+            /* sent a segment, more to send (the request is still in the queue) */
             *made_progress = 1;
         }
     }
