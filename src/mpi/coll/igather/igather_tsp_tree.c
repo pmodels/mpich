@@ -16,8 +16,7 @@ int MPIR_TSP_Igather_sched_intra_tree(const void *sendbuf, MPI_Aint sendcount,
     int mpi_errno = MPI_SUCCESS;
     int size, rank, lrank;
     int i, j, is_inplace = false;
-    MPI_Aint sendtype_lb, sendtype_extent, sendtype_true_extent;
-    MPI_Aint recvtype_lb, recvtype_extent, recvtype_true_extent;
+    MPI_Aint recvtype_extent;
     int dtcopy_id, *recv_id = NULL;
     void *tmp_buf = NULL;
     const void *data_buf = NULL;
@@ -45,18 +44,16 @@ int MPIR_TSP_Igather_sched_intra_tree(const void *sendbuf, MPI_Aint sendcount,
     if (rank == root && is_inplace) {
         sendtype = recvtype;
         sendcount = recvcount;
-    } else if (rank != root) {  /* all non root ranks will forward data in recvtype format */
-        recvtype = sendtype;
-        recvcount = sendcount;
+    } else if (rank != root) {
+        /* Non-root ranks hold and forward the blocks of their subtree as packed bytes. Blocks
+         * laid out as sendtype may overlap, since sendtype only has to describe one block. */
+        MPI_Aint sendtype_size;
+        MPIR_Datatype_get_size_macro(sendtype, sendtype_size);
+        recvtype = MPIR_BYTE_INTERNAL;
+        recvcount = sendcount * sendtype_size;
     }
 
-    MPIR_Datatype_get_extent_macro(sendtype, sendtype_extent);
-    MPIR_Type_get_true_extent_impl(sendtype, &sendtype_lb, &sendtype_true_extent);
-    sendtype_extent = MPL_MAX(sendtype_extent, sendtype_true_extent);
-
     MPIR_Datatype_get_extent_macro(recvtype, recvtype_extent);
-    MPIR_Type_get_true_extent_impl(recvtype, &recvtype_lb, &recvtype_true_extent);
-    recvtype_extent = MPL_MAX(recvtype_extent, recvtype_true_extent);
 
     num_children = my_tree.num_children;
     MPIR_CHKLMEM_MALLOC(child_subtree_size, sizeof(int) * num_children);
@@ -101,23 +98,23 @@ int MPIR_TSP_Igather_sched_intra_tree(const void *sendbuf, MPI_Aint sendcount,
 
     MPIR_Treealgo_tree_free(&parents_tree);
 
-    recv_size *= (lrank == 0) ? recvcount : sendcount;
+    recv_size *= recvcount;
 
     MPI_Aint offset;
-    offset = (lrank == 0) ? recvcount : sendcount;
+    offset = recvcount;
 
     for (i = 0; i < num_children; i++) {
         child_data_offset[i] = offset;
-        offset += (child_subtree_size[i] * ((lrank == 0) ? recvcount : sendcount));
+        offset += child_subtree_size[i] * recvcount;
     }
 
 
     if (root != 0 && lrank == 0) {
-        tmp_buf = MPIR_TSP_sched_malloc(recv_size * recvtype_extent, sched);
+        tmp_buf = MPIR_TSP_sched_alloc_buffer(recv_size, recvtype, sched);
     } else if (root == 0 && lrank == 0) {
         tmp_buf = (void *) recvbuf;
     } else if (num_children > 0 && lrank != 0) {        /* intermediate ranks in the tree */
-        tmp_buf = MPIR_TSP_sched_malloc(recv_size * sendtype_extent, sched);
+        tmp_buf = MPIR_TSP_sched_malloc(recv_size, sched);
     } else {    /* leaf ranks in the tree */
         tmp_buf = (void *) sendbuf;
     }
