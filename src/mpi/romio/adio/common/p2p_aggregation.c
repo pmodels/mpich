@@ -50,7 +50,7 @@ void ADIOI_P2PContigWriteAggregation(ADIO_File fd,
     int naggs = fd->hints->cb_nodes;
     int coll_bufsize = fd->hints->cb_buffer_size;
 #ifdef ROMIO_GPFS
-    if (romio_pthreadio == 1) {
+    if (romio_pthreadio) {
         /* split buffer in half for a kind of double buffering with the threads */
         coll_bufsize = fd->hints->cb_buffer_size / 2;
     }
@@ -579,7 +579,7 @@ void ADIOI_P2PContigReadAggregation(ADIO_File fd,
     int naggs = fd->hints->cb_nodes;
     int coll_bufsize = fd->hints->cb_buffer_size;
 #ifdef ROMIO_GPFS
-    if (romio_pthreadio == 1)
+    if (romio_pthreadio)
         /* share buffer between working threads */
         coll_bufsize = coll_bufsize / 2;
 #endif

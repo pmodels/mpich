@@ -972,19 +972,47 @@ typedef struct wcThreadFuncData {
 
 void *ADIOI_IO_Thread_Func(void *vptr_args);
 
-/* background write of one two-phase round (ROMIO_PTHREADIO) */
+/* background writes of two-phase rounds (ROMIO_PTHREADIO): a ring of up to
+ * depth writes in flight, each from its own buffer */
 #include <pthread.h>
+#define ADIOI_IO_THREAD_MAX_DEPTH 16
 typedef struct {
-    int active;                 /* a write is in flight */
     pthread_t thread;
     ADIOI_IO_ThreadFuncData args;
     ADIO_Status status;
+} ADIOI_IO_Thread_slot;
+
+typedef struct {
+    int depth;                  /* max writes in flight */
+    int head;                   /* oldest write in flight */
+    int n;                      /* writes in flight */
+    ADIOI_IO_Thread_slot slot[ADIOI_IO_THREAD_MAX_DEPTH];
 } ADIOI_IO_Thread;
 
 void ADIOI_IO_Thread_init(ADIOI_IO_Thread * t);
-int ADIOI_IO_Thread_wait(ADIOI_IO_Thread * t);
-int ADIOI_IO_Thread_write(ADIOI_IO_Thread * t, ADIO_File fd, char **buf, char **next_buf,
+int ADIOI_IO_Thread_ready(ADIOI_IO_Thread * t);
+int ADIOI_IO_Thread_start(ADIOI_IO_Thread * t, ADIO_File fd, char *buf,
                           MPI_Count size, ADIO_Offset offset);
+int ADIOI_IO_Thread_wait(ADIOI_IO_Thread * t);
+
+/* staged receive of the two-phase exchange data, copied into place with
+ * threads (ROMIO_PTHREADIO_SCATTER) */
+typedef struct {
+    char *buf;                  /* staging buffer, NULL if not used */
+    MPI_Count size;
+    int nsrcs;                  /* senders of the current round */
+    int *srcs;                  /* their ranks */
+    MPI_Count *pos;             /* where their data starts in buf */
+} ADIOI_Stage;
+
+void ADIOI_Stage_init(ADIOI_Stage * st, MPI_Count size);
+void ADIOI_Stage_free(ADIOI_Stage * st);
+int ADIOI_Stage_use(ADIO_File fd, ADIOI_Stage * st, MPI_Count npieces, int nsrcs, MPI_Count total);
+void ADIOI_Stage_irecv(ADIO_File fd, ADIOI_Stage * st, int staged, MPI_Datatype * recv_types,
+                       MPI_Count * recv_size, int nprocs, int nsrcs, int iter,
+                       MPI_Request * requests);
+void ADIOI_Stage_scatter(ADIOI_Stage * st, ADIOI_Access * others_req, MPI_Count * count,
+                         MPI_Count * start_pos, MPI_Count * partial_recv);
 
 
 #ifdef HAVE_LIMITS_H

@@ -64,7 +64,22 @@ static void ADIOI_LUSTRE_Fill_send_buffer(ADIO_File fd, const void *buf,
                                           MPI_Count * done_to_proc, int iter,
                                           MPI_Aint buftype_extent,
                                           ADIO_Offset iter_st_off, ADIOI_LUSTRE_fsb_cursor * fsb);
+/* With direct I/O, ADIOI_LUSTRE_Directio() copies a write from an unaligned
+ * buffer into a newly allocated aligned one.  Allocate the collective write
+ * buffer aligned so that its writes need no copy. */
+static char *lustre_alloc_write_buf(ADIO_File fd, MPI_Count size)
+{
+    char *buf = NULL;
+
+    if (fd->direct_write && fd->d_mem > 0)
+        buf = (char *) MPL_aligned_alloc(fd->d_mem, size, MPL_MEM_IO);
+    if (buf == NULL)
+        buf = (char *) ADIOI_Malloc(size);
+    return buf;
+}
+
 static void ADIOI_LUSTRE_W_Exchange_data(ADIO_File fd, const void *buf, char *write_buf,
+                                         ADIOI_Stage * stage,
                                          ADIOI_Flatlist_node * flat_buf, ADIO_Offset * offset_list,
                                          ADIO_Offset * len_list, MPI_Count * send_size,
                                          MPI_Count * recv_size, ADIO_Offset off, MPI_Count size,
@@ -418,7 +433,10 @@ static void ADIOI_LUSTRE_Exch_and_write(ADIO_File fd, const void *buf,
     MPI_Count *sent_to_proc, *recv_start_pos;
     MPI_Count *curr_to_proc, *done_to_proc;
     ADIO_Offset *send_buf_idx, *this_buf_idx;
-    char *write_buf = NULL, *write_buf2 = NULL;
+    char *write_buf = NULL;
+    char *write_bufs[ADIOI_IO_THREAD_MAX_DEPTH + 1];
+    int nwrite_bufs = 0, nwrites = 0;
+    ADIOI_Stage stage;
     MPI_Status status;
     ADIOI_IO_Thread io_thread;
     ADIOI_Flatlist_node *flat_buf = NULL;
@@ -473,10 +491,16 @@ static void ADIOI_LUSTRE_Exch_and_write(ADIO_File fd, const void *buf,
     max_ntimes = (max_end_loc - min_st_loc + 1) / step_size
         + (((max_end_loc - min_st_loc + 1) % step_size) ? 1 : 0);
 /*     max_ntimes = (int)((max_end_loc - min_st_loc) / step_size + 1); */
-    if (ntimes)
-        write_buf = (char *) ADIOI_Malloc(stripe_size);
-    if (ntimes && romio_pthreadio == 1)
-        write_buf2 = (char *) ADIOI_Malloc(stripe_size);
+    ADIOI_IO_Thread_init(&io_thread);
+    if (ntimes) {
+        /* with ROMIO_PTHREADIO, up to depth writes are in flight while the
+         * next round is exchanged into one more buffer */
+        nwrite_bufs = romio_pthreadio ? io_thread.depth + 1 : 1;
+        for (i = 0; i < nwrite_bufs; i++)
+            write_bufs[i] = lustre_alloc_write_buf(fd, stripe_size);
+        write_buf = write_bufs[0];
+    }
+    ADIOI_Stage_init(&stage, ntimes ? stripe_size : 0);
 
     /* calculate the start offset for each iteration */
     off_list = (ADIO_Offset *) ADIOI_Malloc((max_ntimes + 2 * nprocs) * sizeof(ADIO_Offset));
@@ -553,8 +577,6 @@ static void ADIOI_LUSTRE_Exch_and_write(ADIO_File fd, const void *buf,
     /* check the hint for data sieving */
     data_sieving = fd->hints->fs_hints.lustre.ds_in_coll;
 
-    ADIOI_IO_Thread_init(&io_thread);
-
     for (m = 0; m < max_ntimes; m++) {
         /* go through all others_req and my_req to check which will be received
          * and sent in this iteration.
@@ -621,7 +643,8 @@ static void ADIOI_LUSTRE_Exch_and_write(ADIO_File fd, const void *buf,
         }
         /* use variable "hole" to pass data_sieving flag into W_Exchange_data */
         hole = data_sieving;
-        ADIOI_LUSTRE_W_Exchange_data(fd, buf, write_buf, flat_buf, offset_list,
+        ADIOI_LUSTRE_W_Exchange_data(fd, buf, write_buf, &stage,
+                                     flat_buf, offset_list,
                                      len_list, send_size, recv_size, off, real_size,
                                      recv_count, recv_start_pos,
                                      sent_to_proc, nprocs, myrank,
@@ -639,19 +662,19 @@ static void ADIOI_LUSTRE_Exch_and_write(ADIO_File fd, const void *buf,
                 flag = 1;
                 break;
             }
-        if (flag && deferred_error == MPI_SUCCESS && romio_pthreadio == 1) {
-            /* complete the I/O of the previous round before this round
-             * writes */
-            *error_code = ADIOI_IO_Thread_wait(&io_thread);
+        if (flag && deferred_error == MPI_SUCCESS && romio_pthreadio) {
+            /* make sure fewer than depth writes are in flight before this
+             * round writes */
+            *error_code = ADIOI_IO_Thread_ready(&io_thread);
             ADIOI_LUSTRE_Defer_error(&deferred_error, error_code);
         }
         if (flag && deferred_error == MPI_SUCCESS) {
-            if (romio_pthreadio == 1 && (data_sieving == ADIOI_HINT_ENABLE || !hole)) {
+            if (romio_pthreadio && (data_sieving == ADIOI_HINT_ENABLE || !hole)) {
                 ADIOI_LUSTRE_WR_LOCK_AHEAD(fd, striping_info[2], off, error_code);
-                /* background I/O works from one buffer while two-phase
-                 * machinery fills up another */
-                *error_code = ADIOI_IO_Thread_write(&io_thread, fd, &write_buf, &write_buf2,
-                                                    real_size, off);
+                /* background I/O works from this buffer while two-phase
+                 * machinery fills up the next one */
+                *error_code = ADIOI_IO_Thread_start(&io_thread, fd, write_buf, real_size, off);
+                write_buf = write_bufs[++nwrites % nwrite_bufs];
             } else if (data_sieving == ADIOI_HINT_ENABLE) {
                 /* check whether to do data sieving */
                 ADIOI_LUSTRE_WR_LOCK_AHEAD(fd, striping_info[2], off, error_code);
@@ -717,10 +740,9 @@ static void ADIOI_LUSTRE_Exch_and_write(ADIO_File fd, const void *buf,
         ADIOI_Free(srt_off);
     if (srt_len)
         ADIOI_Free(srt_len);
-    if (ntimes)
-        ADIOI_Free(write_buf);
-    if (write_buf2)
-        ADIOI_Free(write_buf2);
+    for (i = 0; i < nwrite_bufs; i++)
+        ADIOI_Free(write_bufs[i]);
+    ADIOI_Stage_free(&stage);
     ADIOI_Free(fsb.base_to_proc);
     ADIOI_Free(recv_curr_offlen_ptr);
     ADIOI_Free(off_list);
@@ -730,7 +752,7 @@ static void ADIOI_LUSTRE_Exch_and_write(ADIO_File fd, const void *buf,
  * in the case of error.
  */
 static void ADIOI_LUSTRE_W_Exchange_data(ADIO_File fd, const void *buf,
-                                         char *write_buf,
+                                         char *write_buf, ADIOI_Stage * stage,
                                          ADIOI_Flatlist_node * flat_buf,
                                          ADIO_Offset * offset_list,
                                          ADIO_Offset * len_list, MPI_Count * send_size,
@@ -757,7 +779,7 @@ static void ADIOI_LUSTRE_W_Exchange_data(ADIO_File fd, const void *buf,
     MPI_Request *requests, *send_req;
     MPI_Datatype *recv_types;
     MPI_Status *statuses, status;
-    int sum_recv;
+    int sum_recv, staged, ntypes;
     int data_sieving = *hole;
     static size_t malloc_srt_num = 0;
     size_t send_total_size;
@@ -782,11 +804,17 @@ static void ADIOI_LUSTRE_W_Exchange_data(ADIO_File fd, const void *buf,
 
     *hole = (size > sum_recv) ? 1 : 0;
 
-    recv_types = (MPI_Datatype *) ADIOI_Malloc((nprocs_recv + 1) * sizeof(MPI_Datatype));
+    /* receive into the staging buffer and scatter with threads only if some
+     * sender's data is in more than one piece; otherwise MPI receives it
+     * straight into place */
+    staged = ADIOI_Stage_use(fd, stage, *srt_num, nprocs_recv, sum_recv);
+    ntypes = staged ? 0 : nprocs_recv;
+
+    recv_types = (MPI_Datatype *) ADIOI_Malloc((ntypes + 1) * sizeof(MPI_Datatype));
     /* +1 to avoid a 0-size malloc */
 
     j = 0;
-    for (i = 0; i < nprocs; i++) {
+    for (i = 0; i < nprocs && !staged; i++) {
         if (recv_size[i]) {
             ADIOI_Type_create_hindexed_x(count[i],
                                          &(others_req[i].lens[start_pos[i]]),
@@ -858,14 +886,8 @@ static void ADIOI_LUSTRE_W_Exchange_data(ADIO_File fd, const void *buf,
         /* +1 to avoid a 0-size malloc */
 
         /* post receives */
-        j = 0;
-        for (i = 0; i < nprocs; i++) {
-            if (recv_size[i]) {
-                MPI_Irecv(MPI_BOTTOM, 1, recv_types[j], i, ADIOI_COLL_TAG(i, iter), fd->comm,
-                          requests + j);
-                j++;
-            }
-        }
+        ADIOI_Stage_irecv(fd, stage, staged, recv_types, recv_size, nprocs, nprocs_recv, iter,
+                          requests);
         send_req = requests + nprocs_recv;
     }
 
@@ -911,7 +933,7 @@ static void ADIOI_LUSTRE_W_Exchange_data(ADIO_File fd, const void *buf,
         }
     }
 
-    for (i = 0; i < nprocs_recv; i++)
+    for (i = 0; i < ntypes; i++)
         MPI_Type_free(recv_types + i);
     ADIOI_Free(recv_types);
 
@@ -945,6 +967,9 @@ static void ADIOI_LUSTRE_W_Exchange_data(ADIO_File fd, const void *buf,
     else
         MPI_Waitall(nprocs_send + nprocs_recv, requests, statuses);
 #endif
+
+    if (staged)
+        ADIOI_Stage_scatter(stage, others_req, count, start_pos, NULL);
 
 #ifndef MPI_STATUSES_IGNORE
     ADIOI_Free(statuses);
