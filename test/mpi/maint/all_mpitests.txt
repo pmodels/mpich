@@ -68,6 +68,7 @@ coll/bcasttest
 coll/bcastzerotype
 coll/bcast_noncontig
 coll/coll2
+coll/coll_layouts
 coll/coll4
 coll/coll5
 coll/coll6

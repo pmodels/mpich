@@ -37,6 +37,7 @@ noinst_PROGRAMS =      \
     bcastzerotype      \
     bcast_noncontig    \
     coll2              \
+    coll_layouts       \
     gatherv            \
     coll4              \
     coll5              \

@@ -47,6 +47,14 @@ bcastzerotype 5
 bcastzerotype 10
 bcast_noncontig 4
 coll2 5
+coll_layouts 4
+coll_layouts 9
+coll_layouts 3 arg=-n=600
+coll_layouts 4 arg=-n=600
+coll_layouts 8 arg=-n=40000
+coll_layouts 4 arg=-nonblocking=1
+coll_layouts 9 arg=-nonblocking=1
+coll_layouts 3 arg=-n=600 arg=-nonblocking=1
 gatherv 5
 coll4 4
 coll5 4
