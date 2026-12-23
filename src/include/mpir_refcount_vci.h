@@ -11,9 +11,10 @@ typedef MPL_atomic_int_t MPIR_cc_t;
 
 static inline void MPIR_cc_set(MPIR_cc_t * cc_ptr, int val)
 {
-    /* Using relaxed semantics since this routine should only be used for
-     * request initialization. */
-    MPL_atomic_relaxed_store_int(cc_ptr, val);
+    /* A release store: besides initializing a request, setting the counter to 0 marks
+     * it complete (e.g. MPIR_Request_complete), and a thread that sees the 0 through
+     * MPIR_cc_is_complete must also see what was written before, such as the status. */
+    MPL_atomic_release_store_int(cc_ptr, val);
 }
 
 ATTRIBUTE((unused))
