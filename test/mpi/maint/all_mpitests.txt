@@ -47,6 +47,7 @@ coll/allgather3
 coll/allgatherv2
 coll/allgatherv3
 coll/allgatherv4 -lm
+coll/allgatherv_displs
 coll/allgather_struct
 coll/allred
 coll/allred2
