@@ -759,7 +759,7 @@ int MPII_cga_testall(MPII_cga_request_queue * queue, bool * is_done)
     }
 
     /* free all genq blocks */
-    for (int i = 0; i < queue->num_pending; i++) {
+    for (int i = 0; i < queue->all_size * queue->num_pending; i++) {
         clear_pending(queue, i);
     }
 
