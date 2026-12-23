@@ -36,7 +36,7 @@ MPIR_TSP_Iallgatherv_sched_intra_brucks(const void *sendbuf, MPI_Aint sendcount,
     int nphases = 0;
     int n_invtcs = 0;
     int src, dst, p_of_k = 0;   /* largest power of k that is (strictly) smaller than 'size' */
-    int total_recvcount = 0;
+    MPI_Aint total_recvcount = 0;
     int delta = 1;
 
     int is_inplace, rank, size, max;
@@ -44,15 +44,17 @@ MPIR_TSP_Iallgatherv_sched_intra_brucks(const void *sendbuf, MPI_Aint sendcount,
 
     int *recv_id = NULL;
     MPI_Aint *recv_index = NULL;
-    int *scount_lookup = NULL;
+    MPI_Aint *scount_lookup = NULL;
     MPIR_CHKLMEM_DECL();
     void *tmp_recvbuf = NULL;
-    int **s_counts = NULL;
-    int **r_counts = NULL;
-    int tmp_sum = 0;
-    int idx = 0, vtx_id;
+    MPI_Aint **s_counts = NULL;
+    MPI_Aint **r_counts = NULL;
+    MPI_Aint tmp_sum = 0;
+    MPI_Aint idx = 0;
+    int vtx_id;
     int prev_delta = 0;
-    int count_length, top_count, bottom_count, left_count;
+    int count_length, left_count;
+    MPI_Aint top_count, bottom_count;
     MPIR_FUNC_ENTER;
 
     int mpi_errno = MPI_SUCCESS;
@@ -81,7 +83,7 @@ MPIR_TSP_Iallgatherv_sched_intra_brucks(const void *sendbuf, MPI_Aint sendcount,
 
     /* if nphases=0 then no recv_id needed */
     MPIR_CHKLMEM_MALLOC(recv_id, sizeof(int) * nphases * (k - 1));
-    MPIR_CHKLMEM_MALLOC(scount_lookup, sizeof(int) * nphases);
+    MPIR_CHKLMEM_MALLOC(scount_lookup, sizeof(MPI_Aint) * nphases);
 
     /* To store the index to receive in various phases and steps within */
     MPIR_CHKLMEM_MALLOC(recv_index, sizeof(MPI_Aint) * nphases * (k - 1));
@@ -96,18 +98,18 @@ MPIR_TSP_Iallgatherv_sched_intra_brucks(const void *sendbuf, MPI_Aint sendcount,
     MPIR_ERR_CHKANDJUMP(!tmp_recvbuf, mpi_errno, MPI_ERR_OTHER, "**nomem");
 
 
-    r_counts = (int **) MPL_malloc(sizeof(int *) * nphases, MPL_MEM_COLL);
+    r_counts = (MPI_Aint **) MPL_malloc(sizeof(MPI_Aint *) * nphases, MPL_MEM_COLL);
     if (nphases > 0)
         MPIR_ERR_CHKANDJUMP(!r_counts, mpi_errno, MPI_ERR_OTHER, "**nomem");
 
-    s_counts = (int **) MPL_malloc(sizeof(int *) * nphases, MPL_MEM_COLL);
+    s_counts = (MPI_Aint **) MPL_malloc(sizeof(MPI_Aint *) * nphases, MPL_MEM_COLL);
     if (nphases > 0)
         MPIR_ERR_CHKANDJUMP(!s_counts, mpi_errno, MPI_ERR_OTHER, "**nomem");
 
     for (i = 0; i < nphases; i++) {
-        r_counts[i] = (int *) MPL_malloc(sizeof(int) * (k - 1), MPL_MEM_COLL);
+        r_counts[i] = (MPI_Aint *) MPL_malloc(sizeof(MPI_Aint) * (k - 1), MPL_MEM_COLL);
         MPIR_ERR_CHKANDJUMP(!r_counts[i], mpi_errno, MPI_ERR_OTHER, "**nomem");
-        s_counts[i] = (int *) MPL_malloc(sizeof(int) * (k - 1), MPL_MEM_COLL);
+        s_counts[i] = (MPI_Aint *) MPL_malloc(sizeof(MPI_Aint) * (k - 1), MPL_MEM_COLL);
         MPIR_ERR_CHKANDJUMP(!s_counts[i], mpi_errno, MPI_ERR_OTHER, "**nomem");
     }
 
