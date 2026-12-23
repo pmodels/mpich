@@ -39,7 +39,7 @@ MPIR_TSP_Iallgatherv_sched_intra_brucks(const void *sendbuf, MPI_Aint sendcount,
     MPI_Aint total_recvcount = 0;
     int delta = 1;
 
-    int is_inplace, rank, size, max;
+    int is_inplace, is_displs_ordered, rank, size, max;
     MPI_Aint recvtype_extent;
 
     int *recv_id = NULL;
@@ -91,7 +91,10 @@ MPIR_TSP_Iallgatherv_sched_intra_brucks(const void *sendbuf, MPI_Aint sendcount,
     for (i = 0; i < size; i++)
         total_recvcount += recvcounts[i];
 
-    if (rank == 0)
+    /* rank 0 receives the blocks in rank order, so it only needs a temporary buffer when recvbuf
+     * has a different layout */
+    is_displs_ordered = MPII_Iallgatherv_is_displs_ordered(size, recvcounts, displs);
+    if (rank == 0 && is_displs_ordered)
         tmp_recvbuf = recvbuf;
     else
         tmp_recvbuf = MPIR_TSP_sched_alloc_buffer(total_recvcount, recvtype, sched);
@@ -175,7 +178,7 @@ MPIR_TSP_Iallgatherv_sched_intra_brucks(const void *sendbuf, MPI_Aint sendcount,
     }
 
     /* Step1: copy own data from sendbuf to top of recvbuf */
-    if (is_inplace && rank != 0)
+    if (is_inplace && tmp_recvbuf != recvbuf)
         mpi_errno = MPIR_TSP_sched_localcopy((char *) recvbuf + displs[rank] * recvtype_extent,
                                              recvcounts[rank], recvtype, tmp_recvbuf,
                                              recvcounts[rank], recvtype, sched, 0, NULL, &vtx_id);
@@ -220,10 +223,10 @@ MPIR_TSP_Iallgatherv_sched_intra_brucks(const void *sendbuf, MPI_Aint sendcount,
     mpi_errno = MPIR_TSP_sched_fence(sched);
     MPIR_ERR_CHECK(mpi_errno);
 
-    /* No shift required for rank 0 */
-    if (rank != 0) {
+    /* No shift required if the data is already in recvbuf */
+    if (tmp_recvbuf != recvbuf) {
         idx = 0;
-        if (MPII_Iallgatherv_is_displs_ordered(size, recvcounts, displs)) {
+        if (is_displs_ordered) {
             /* Calculate idx(same as count) till 0th rank's data */
             for (i = 0; i < (size - rank); i++)
                 idx += recvcounts[(rank + i) % size];
