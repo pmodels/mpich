@@ -112,7 +112,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDIG_reply_ssend(MPIR_Request * rreq)
     int remote_vci = MPIDIG_REQUEST(rreq, req->remote_vci);
     CH4_CALL(am_send_hdr_reply(rreq->comm, rreq->status.MPI_SOURCE, MPIDIG_SSEND_ACK,
                                &ack_msg, (MPI_Aint) sizeof(ack_msg), local_vci, remote_vci),
-             MPIDI_REQUEST(rreq, is_local), mpi_errno);
+             MPIDI_REQUEST_IS_SHM(rreq), mpi_errno);
     MPIR_ERR_CHECK(mpi_errno);
   fn_exit:
     MPIR_FUNC_EXIT;
@@ -414,13 +414,9 @@ MPL_STATIC_INLINE_PREFIX int MPIDIG_mpi_cancel_recv(MPIR_Request * rreq, bool is
             MPIR_Datatype_release_if_not_builtin(MPIDIG_REQUEST(rreq, datatype));
         }
 
-        if (is_anysrc_partner) {
-#ifndef MPIDI_CH4_DIRECT_NETMOD
-            /* this is when we want to keep the NM request and cancel the SHM request.
-             * Since the SHM request is user-visible, we shouldn't touch status */
-            rreq->dev.anysrc_partner = NULL;
-#endif
-        } else {
+        /* With is_anysrc_partner, we keep the NM request and cancel the SHM request. Since the
+         * SHM request is user-visible, we shouldn't touch status */
+        if (!is_anysrc_partner) {
             MPIR_STATUS_SET_CANCEL_BIT(rreq->status, TRUE);
             MPIR_STATUS_SET_COUNT(rreq->status, 0);
         }

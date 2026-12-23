@@ -24,6 +24,7 @@
 #include "mpl_bt.h"
 #include "mpl_thread.h"
 #include "mpl_timer.h"
+#include "mpl_cycle.h"
 #include "mpl_yield.h"
 #include "mpl_dbg.h"
 #include "mpl_shm.h"

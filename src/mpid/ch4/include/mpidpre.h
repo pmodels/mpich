@@ -59,8 +59,17 @@ typedef struct {
 } MPIDI_Devdt_t;
 #define MPID_DEV_DATATYPE_DECL   MPIDI_Devdt_t   dev;
 
+/* Progress components that a progress state may leave out (see MPIDI_progress_due) */
+enum {
+    MPIDI_COMPONENT_NM,
+    MPIDI_COMPONENT_SHM,
+    MPIDI_COMPONENT_VCIS,       /* the implicit vcis not listed in the state */
+    MPIDI_COMPONENT_NUM
+};
+
 typedef struct {
-    int flag;
+    int flag;                   /* what to poll on every call */
+    int64_t interval[MPIDI_COMPONENT_NUM];      /* longest time to leave a component out */
     int vci_count;              /* number of vcis that need progress */
     uint8_t vci[MPIDI_CH4_MAX_VCIS];    /* list of vcis that need progress */
 } MPID_Progress_state;
@@ -315,6 +324,13 @@ typedef enum {
     MPIDI_REQ_TYPE_AM,
 } MPIDI_REQ_TYPE;
 
+/* the transport a request goes through */
+enum MPIDI_req_transport {
+    MPIDI_REQ_TRANSPORT_NONE = 0,       /* not set, e.g. a request that is not point-to-point */
+    MPIDI_REQ_TRANSPORT_NM,
+    MPIDI_REQ_TRANSPORT_SHM,
+};
+
 typedef struct MPIDI_Devreq_t {
     /* completion notification counter: this must be decremented by
      * the request completion routine, when the completion count hits
@@ -322,12 +338,15 @@ typedef struct MPIDI_Devreq_t {
      * of multiple requests in a single place. */
     MPIR_cc_t *completion_notification;
 
+    enum MPIDI_req_transport transport;
 #ifndef MPIDI_CH4_DIRECT_NETMOD
-    int is_local;
     /* Anysource handling. Netmod and shm specific requests are cross
      * referenced. This must be present all of the time to avoid lots of extra
      * ifdefs in the code. */
     struct MPIR_Request *anysrc_partner;
+    /* Set when an anysource receive is matched, so that MPI_Cancel can shortcut: a matched
+     * request cannot be cancelled. */
+    bool anysrc_matched;
 #endif
 
     /* initialized to MPIDI_REQ_TYPE_NONE, set when one of the union field is set */
@@ -357,6 +376,7 @@ typedef struct MPIDI_Devreq_t {
 
 #define MPIDI_REQUEST_HDR_SIZE              offsetof(struct MPIR_Request, dev.ch4.netmod)
 #define MPIDI_REQUEST(req,field)       (((req)->dev).field)
+#define MPIDI_REQUEST_IS_SHM(req)      (MPIDI_REQUEST(req, transport) == MPIDI_REQ_TRANSPORT_SHM)
 #define MPIDIG_REQUEST(req,field)       (((req)->dev.ch4.am).field)
 #define MPIDI_PREQUEST(req,field)       (((req)->dev.ch4.preq).field)
 #define MPIDI_PART_REQUEST(req,field)   (((req)->dev.ch4.part_req).field)

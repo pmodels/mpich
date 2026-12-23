@@ -380,7 +380,7 @@ int MPIDI_IPC_do_cts(MPIR_Request * rreq)
 
     CH4_CALL(am_send_hdr_reply(rreq->comm, source_rank, MPIDIG_SEND_CTS,
                                &am_hdr, sizeof(am_hdr), local_vci, remote_vci),
-             MPIDI_REQUEST(rreq, is_local), mpi_errno);
+             MPIDI_REQUEST_IS_SHM(rreq), mpi_errno);
     MPIR_ERR_CHECK(mpi_errno);
 
   fn_exit:

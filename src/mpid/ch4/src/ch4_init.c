@@ -256,6 +256,20 @@ static int set_runtime_configurations(void)
 #error "Thread Granularity:  Invalid"
 #endif
 
+static int64_t interval_to_cycles(int us)
+{
+    return (us < 0) ? MPIDI_PROGRESS_NEVER : (int64_t) (us * 1000.0 * MPL_cycles_per_ns());
+}
+
+static void init_progress_interval(void)
+{
+    MPL_cycle_init();
+    int64_t *interval = MPIDI_global.progress_interval;
+    interval[MPIDI_COMPONENT_NM] = interval_to_cycles(MPIR_CVAR_CH4_PROGRESS_NETMOD_INTERVAL);
+    interval[MPIDI_COMPONENT_SHM] = interval_to_cycles(MPIR_CVAR_CH4_PROGRESS_SHM_INTERVAL);
+    interval[MPIDI_COMPONENT_VCIS] = interval_to_cycles(MPIR_CVAR_CH4_PROGRESS_VCI_INTERVAL);
+}
+
 static void *host_alloc_registered(uintptr_t size)
 {
     void *ptr = MPL_malloc(size, MPL_MEM_BUFFER);
@@ -379,6 +393,8 @@ int MPID_Init(int requested, int *provided)
     mpi_errno = set_runtime_configurations();
     if (mpi_errno != MPI_SUCCESS)
         return mpi_errno;
+
+    init_progress_interval();
 
     /* These mutex are used for the lockless MT model. */
     if (MPIDI_CH4_MT_MODEL == MPIDI_CH4_MT_LOCKLESS) {

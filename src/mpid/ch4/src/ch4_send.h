@@ -160,7 +160,7 @@ MPL_STATIC_INLINE_PREFIX int MPID_Cancel_send(MPIR_Request * sreq)
 #ifdef MPIDI_CH4_DIRECT_NETMOD
         mpi_errno = MPIDI_NM_mpi_cancel_send(sreq);
 #else
-        if (MPIDI_REQUEST(sreq, is_local))
+        if (MPIDI_REQUEST_IS_SHM(sreq))
             mpi_errno = MPIDI_SHM_mpi_cancel_send(sreq);
         else
             mpi_errno = MPIDI_NM_mpi_cancel_send(sreq);

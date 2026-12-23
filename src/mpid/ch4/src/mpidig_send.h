@@ -100,7 +100,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDIG_isend_impl(const void *buf, MPI_Aint count,
     } else {
         /* RNDV send */
 #ifndef MPIDI_CH4_DIRECT_NETMOD
-        MPIDI_REQUEST(sreq, is_local) = is_local;
+        MPIDI_REQUEST_SET_LOCAL(sreq, is_local, NULL);
 #endif
         MPIDIG_REQUEST(sreq, buffer) = (void *) buf;
         MPIDIG_REQUEST(sreq, count) = count;

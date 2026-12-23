@@ -755,7 +755,7 @@ When multiple VCIs are used, MPICH tries to make per-vci progress to avoid lock
 contention inside the progress engine. However, it also progresses all VCIs,
 i.e., make global progress, once in a while to avoid potential deadlocks. Such
 global progress is turned on by default but can be turned off by setting
-`MPIR_CVAR_CH4_GLOBAL_PROGRESS=0`, which can improve performance under the use
+`MPIR_CVAR_CH4_PROGRESS_VCI_INTERVAL=-1`, which can improve performance under the use
 of multiple VCIs. However, caution should be taken as it can result in a deadlock.
 
 ### 3.2 Communicator Info Hints

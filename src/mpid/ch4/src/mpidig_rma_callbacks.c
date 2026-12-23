@@ -471,7 +471,7 @@ static int ack_put(MPIR_Request * rreq)
     ack_msg.preq_ptr = MPIDIG_REQUEST(rreq, req->preq.preq_ptr);
     CH4_CALL(am_send_hdr_reply
              (rreq->u.rma.win->comm_ptr, MPIDIG_REQUEST(rreq, u.target.origin_rank), MPIDIG_PUT_ACK,
-              &ack_msg, sizeof(ack_msg), local_vci, remote_vci), MPIDI_REQUEST(rreq, is_local),
+              &ack_msg, sizeof(ack_msg), local_vci, remote_vci), MPIDI_REQUEST_IS_SHM(rreq),
              mpi_errno);
     MPIR_ERR_CHECK(mpi_errno);
   fn_exit:
@@ -501,7 +501,7 @@ static int ack_cswap(MPIR_Request * rreq)
     CH4_CALL(am_isend_reply(rreq->u.rma.win->comm_ptr, MPIDIG_REQUEST(rreq, u.target.origin_rank),
                             MPIDIG_CSWAP_ACK, &ack_msg, sizeof(ack_msg), result_addr, 1,
                             MPIDIG_REQUEST(rreq, datatype), local_vci, remote_vci, rreq),
-             MPIDI_REQUEST(rreq, is_local), mpi_errno);
+             MPIDI_REQUEST_IS_SHM(rreq), mpi_errno);
     MPIR_ERR_CHECK(mpi_errno);
   fn_exit:
     MPIR_FUNC_EXIT;
@@ -522,7 +522,7 @@ static int ack_acc(MPIR_Request * rreq)
     ack_msg.req_ptr = MPIDIG_REQUEST(rreq, req->areq.req_ptr);
     CH4_CALL(am_send_hdr_reply
              (rreq->u.rma.win->comm_ptr, MPIDIG_REQUEST(rreq, u.target.origin_rank), MPIDIG_ACC_ACK,
-              &ack_msg, sizeof(ack_msg), local_vci, remote_vci), MPIDI_REQUEST(rreq, is_local),
+              &ack_msg, sizeof(ack_msg), local_vci, remote_vci), MPIDI_REQUEST_IS_SHM(rreq),
              mpi_errno);
     MPIR_ERR_CHECK(mpi_errno);
   fn_exit:
@@ -548,7 +548,7 @@ static int ack_get_acc(MPIR_Request * rreq)
                             MPIDIG_GET_ACC_ACK, &ack_msg, sizeof(ack_msg),
                             MPIDIG_REQUEST(rreq, req->areq.data),
                             MPIDIG_REQUEST(rreq, req->areq.result_data_sz), MPIR_BYTE_INTERNAL,
-                            local_vci, remote_vci, rreq), MPIDI_REQUEST(rreq, is_local), mpi_errno);
+                            local_vci, remote_vci, rreq), MPIDI_REQUEST_IS_SHM(rreq), mpi_errno);
     MPIR_ERR_CHECK(mpi_errno);
   fn_exit:
     MPIR_FUNC_EXIT;
@@ -916,14 +916,14 @@ static int get_target_cmpl_cb(MPIR_Request * rreq)
                              MPIDIG_REQUEST(rreq, buffer),
                              MPIDIG_REQUEST(rreq, count),
                              MPIDIG_REQUEST(rreq, datatype), local_vci, remote_vci, rreq),
-                 MPIDI_REQUEST(rreq, is_local), mpi_errno);
+                 MPIDI_REQUEST_IS_SHM(rreq), mpi_errno);
     } else {
         CH4_CALL(am_isend_reply(win->comm_ptr, MPIDIG_REQUEST(rreq, u.target.origin_rank),
                                 MPIDIG_GET_ACK, &get_ack, sizeof(get_ack),
                                 MPIDIG_REQUEST(rreq, buffer),
                                 MPIDIG_REQUEST(rreq, count),
                                 MPIDIG_REQUEST(rreq, datatype), local_vci, remote_vci,
-                                rreq), MPIDI_REQUEST(rreq, is_local), mpi_errno);
+                                rreq), MPIDI_REQUEST_IS_SHM(rreq), mpi_errno);
     }
     MPID_Request_complete(rreq);
     MPIR_ERR_CHECK(mpi_errno);
@@ -983,8 +983,7 @@ static int put_dt_target_cmpl_cb(MPIR_Request * rreq)
                              MPIDIG_REQUEST(rreq, buffer),
                              MPIDIG_REQUEST(rreq, count),
                              MPIDIG_REQUEST(rreq, datatype),
-                             remote_vci, local_vci, rreq),
-                 MPIDI_REQUEST(rreq, is_local), mpi_errno);
+                             remote_vci, local_vci, rreq), MPIDI_REQUEST_IS_SHM(rreq), mpi_errno);
         MPIR_ERR_CHECK(mpi_errno);
     } else {
         ack_msg.am_tag = -1;
@@ -993,7 +992,7 @@ static int put_dt_target_cmpl_cb(MPIR_Request * rreq)
     CH4_CALL(am_send_hdr_reply
              (rreq->u.rma.win->comm_ptr, MPIDIG_REQUEST(rreq, u.target.origin_rank),
               MPIDIG_PUT_DT_ACK, &ack_msg, sizeof(ack_msg), local_vci, remote_vci),
-             MPIDI_REQUEST(rreq, is_local), mpi_errno);
+             MPIDI_REQUEST_IS_SHM(rreq), mpi_errno);
     MPIR_ERR_CHECK(mpi_errno);
 
   fn_exit:
@@ -1018,7 +1017,7 @@ static int acc_dt_target_cmpl_cb(MPIR_Request * rreq)
     CH4_CALL(am_send_hdr_reply
              (rreq->u.rma.win->comm_ptr, MPIDIG_REQUEST(rreq, u.target.origin_rank),
               MPIDIG_ACC_DT_ACK, &ack_msg, sizeof(ack_msg), local_vci, remote_vci),
-             MPIDI_REQUEST(rreq, is_local), mpi_errno);
+             MPIDI_REQUEST_IS_SHM(rreq), mpi_errno);
     MPIR_ERR_CHECK(mpi_errno);
 
   fn_exit:
@@ -1043,7 +1042,7 @@ static int get_acc_dt_target_cmpl_cb(MPIR_Request * rreq)
     CH4_CALL(am_send_hdr_reply
              (rreq->u.rma.win->comm_ptr, MPIDIG_REQUEST(rreq, u.target.origin_rank),
               MPIDIG_GET_ACC_DT_ACK, &ack_msg, sizeof(ack_msg), local_vci, remote_vci),
-             MPIDI_REQUEST(rreq, is_local), mpi_errno);
+             MPIDI_REQUEST_IS_SHM(rreq), mpi_errno);
     MPIR_ERR_CHECK(mpi_errno);
 
   fn_exit:
@@ -1487,7 +1486,7 @@ int MPIDIG_put_target_msg_cb(void *am_hdr, void *data, MPI_Aint in_data_sz,
 
     MPIDIG_REQUEST(rreq, req->target_cmpl_cb) = put_target_cmpl_cb;
 #ifndef MPIDI_CH4_DIRECT_NETMOD
-    MPIDI_REQUEST(rreq, is_local) = (attr & MPIDIG_AM_ATTR__IS_LOCAL) ? 1 : 0;
+    MPIDI_REQUEST_SET_LOCAL(rreq, attr & MPIDIG_AM_ATTR__IS_LOCAL, NULL);
 #endif
 
     offset = win->disp_unit * msg_hdr->target_disp;
@@ -1559,7 +1558,7 @@ int MPIDIG_put_dt_target_msg_cb(void *am_hdr, void *data, MPI_Aint in_data_sz,
 
     MPIDIG_REQUEST(rreq, req->target_cmpl_cb) = put_dt_target_cmpl_cb;
 #ifndef MPIDI_CH4_DIRECT_NETMOD
-    MPIDI_REQUEST(rreq, is_local) = (attr & MPIDIG_AM_ATTR__IS_LOCAL) ? 1 : 0;
+    MPIDI_REQUEST_SET_LOCAL(rreq, attr & MPIDIG_AM_ATTR__IS_LOCAL, NULL);
 #endif
 
     MPIR_Assert(msg_hdr->flattened_sz);
@@ -1850,7 +1849,7 @@ int MPIDIG_cswap_target_msg_cb(void *am_hdr, void *data, MPI_Aint in_data_sz,
     MPIDIG_REQUEST(rreq, req->seq_no) =
         MPL_atomic_fetch_add_uint64(&MPIDI_global.per_vci[local_vci].nxt_seq_no, 1);
 #ifndef MPIDI_CH4_DIRECT_NETMOD
-    MPIDI_REQUEST(rreq, is_local) = (attr & MPIDIG_AM_ATTR__IS_LOCAL) ? 1 : 0;
+    MPIDI_REQUEST_SET_LOCAL(rreq, attr & MPIDIG_AM_ATTR__IS_LOCAL, NULL);
 #endif
 
     MPIDI_Datatype_check_contig_size(msg_hdr->datatype, 1, dt_contig, data_sz);
@@ -1920,7 +1919,7 @@ int MPIDIG_acc_target_msg_cb(void *am_hdr, void *data, MPI_Aint in_data_sz,
     MPIDIG_REQUEST(rreq, req->seq_no) =
         MPL_atomic_fetch_add_uint64(&MPIDI_global.per_vci[local_vci].nxt_seq_no, 1);
 #ifndef MPIDI_CH4_DIRECT_NETMOD
-    MPIDI_REQUEST(rreq, is_local) = (attr & MPIDIG_AM_ATTR__IS_LOCAL) ? 1 : 0;
+    MPIDI_REQUEST_SET_LOCAL(rreq, attr & MPIDIG_AM_ATTR__IS_LOCAL, NULL);
 #endif
 
     /* Note we always init the receive to be the data_sz calculated from the datatype and count.
@@ -2046,7 +2045,7 @@ int MPIDIG_acc_dt_target_msg_cb(void *am_hdr, void *data, MPI_Aint in_data_sz,
     MPIDIG_REQUEST(rreq, req->seq_no) =
         MPL_atomic_fetch_add_uint64(&MPIDI_global.per_vci[local_vci].nxt_seq_no, 1);
 #ifndef MPIDI_CH4_DIRECT_NETMOD
-    MPIDI_REQUEST(rreq, is_local) = (attr & MPIDIG_AM_ATTR__IS_LOCAL) ? 1 : 0;
+    MPIDI_REQUEST_SET_LOCAL(rreq, attr & MPIDIG_AM_ATTR__IS_LOCAL, NULL);
 #endif
 
     if (attr & MPIDIG_AM_ATTR__IS_ASYNC) {
@@ -2115,7 +2114,7 @@ int MPIDIG_get_target_msg_cb(void *am_hdr, void *data, MPI_Aint in_data_sz,
 
     MPIDIG_REQUEST(rreq, req->target_cmpl_cb) = get_target_cmpl_cb;
 #ifndef MPIDI_CH4_DIRECT_NETMOD
-    MPIDI_REQUEST(rreq, is_local) = (attr & MPIDIG_AM_ATTR__IS_LOCAL) ? 1 : 0;
+    MPIDI_REQUEST_SET_LOCAL(rreq, attr & MPIDIG_AM_ATTR__IS_LOCAL, NULL);
 #endif
 
     win = (MPIR_Win *) MPIDIU_map_lookup(MPIDI_global.win_map, msg_hdr->win_id);
@@ -2175,7 +2174,7 @@ int MPIDIG_get_ack_target_msg_cb(void *am_hdr, void *data, MPI_Aint in_data_sz,
 
     MPIDIG_REQUEST(rreq, req->target_cmpl_cb) = get_ack_target_cmpl_cb;
 #ifndef MPIDI_CH4_DIRECT_NETMOD
-    MPIDI_REQUEST(rreq, is_local) = (attr & MPIDIG_AM_ATTR__IS_LOCAL) ? 1 : 0;
+    MPIDI_REQUEST_SET_LOCAL(rreq, attr & MPIDIG_AM_ATTR__IS_LOCAL, NULL);
 #endif
 
     MPIDIG_recv_type_init(msg_hdr->target_data_sz, rreq);

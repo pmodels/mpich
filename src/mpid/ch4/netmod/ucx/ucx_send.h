@@ -164,7 +164,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_mpi_isend(const void *buf,
     MPIDI_UCX_REQ(*request).s.am_req = NULL;
     MPIDI_UCX_THREAD_CS_EXIT_VCI(vci_src);
 #ifndef MPIDI_CH4_DIRECT_NETMOD
-    MPIDI_REQUEST(*request, is_local) = 0;
+    MPIDI_REQUEST_SET_LOCAL(*request, 0, NULL);
 #endif
 
     MPIR_FUNC_EXIT;

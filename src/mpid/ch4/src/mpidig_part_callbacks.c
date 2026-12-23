@@ -86,7 +86,7 @@ int MPIDIG_part_send_init_target_msg_cb(void *am_hdr, void *data,
                             "**nomemreq");
 
 #ifndef MPIDI_CH4_DIRECT_NETMOD
-        MPIDI_REQUEST(unexp_req, is_local) = is_local;
+        MPIDI_REQUEST_SET_LOCAL(unexp_req, is_local, NULL);
 #endif
         MPIDI_PART_REQUEST(unexp_req, u.recv.context_id) = msg_hdr->context_id;
         part_rreq_update_sinfo(unexp_req, msg_hdr);

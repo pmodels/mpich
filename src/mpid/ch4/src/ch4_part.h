@@ -17,7 +17,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_part_start(MPIR_Request * request)
 #ifdef MPIDI_CH4_DIRECT_NETMOD
     mpi_errno = MPIDI_NM_part_start(request);
 #else
-    if (MPIDI_REQUEST(request, is_local)) {
+    if (MPIDI_REQUEST_IS_SHM(request)) {
         mpi_errno = MPIDI_SHM_part_start(request);
     } else {
         mpi_errno = MPIDI_NM_part_start(request);
@@ -42,7 +42,7 @@ MPL_STATIC_INLINE_PREFIX int MPID_Pready_range(int partition_low, int partition_
 #ifdef MPIDI_CH4_DIRECT_NETMOD
     mpi_errno = MPIDI_NM_mpi_pready_range(partition_low, partition_high, request);
 #else
-    if (MPIDI_REQUEST(request, is_local)) {
+    if (MPIDI_REQUEST_IS_SHM(request)) {
         mpi_errno = MPIDI_SHM_mpi_pready_range(partition_low, partition_high, request);
     } else {
         mpi_errno = MPIDI_NM_mpi_pready_range(partition_low, partition_high, request);
@@ -67,7 +67,7 @@ MPL_STATIC_INLINE_PREFIX int MPID_Pready_list(int length, const int array_of_par
 #ifdef MPIDI_CH4_DIRECT_NETMOD
     mpi_errno = MPIDI_NM_mpi_pready_list(length, array_of_partitions, request);
 #else
-    if (MPIDI_REQUEST(request, is_local)) {
+    if (MPIDI_REQUEST_IS_SHM(request)) {
         mpi_errno = MPIDI_SHM_mpi_pready_list(length, array_of_partitions, request);
     } else {
         mpi_errno = MPIDI_NM_mpi_pready_list(length, array_of_partitions, request);
@@ -91,7 +91,7 @@ MPL_STATIC_INLINE_PREFIX int MPID_Parrived(MPIR_Request * request, int partition
 #ifdef MPIDI_CH4_DIRECT_NETMOD
     mpi_errno = MPIDI_NM_mpi_parrived(request, partition, flag);
 #else
-    if (MPIDI_REQUEST(request, is_local)) {
+    if (MPIDI_REQUEST_IS_SHM(request)) {
         mpi_errno = MPIDI_SHM_mpi_parrived(request, partition, flag);
     } else {
         mpi_errno = MPIDI_NM_mpi_parrived(request, partition, flag);

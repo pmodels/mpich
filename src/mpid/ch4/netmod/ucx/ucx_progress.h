@@ -20,8 +20,9 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_progress(int vci, int *made_progress)
         return MPI_SUCCESS;
     }
 
-    ucp_worker_progress(MPIDI_UCX_global.ctx[vci].worker);
-
+    if (ucp_worker_progress(MPIDI_UCX_global.ctx[vci].worker)) {
+        *made_progress = 1;
+    }
 #ifdef HAVE_UCC
     MPIDI_common_ucc_progress(made_progress);
 #endif

@@ -29,7 +29,13 @@
 #define MPIDI_PROGRESS_HOOKS  (1)
 #define MPIDI_PROGRESS_NM     (1<<1)
 #define MPIDI_PROGRESS_SHM    (1<<2)
-#define MPIDI_PROGRESS_NM_LOCKLESS     (1<<3)   /* to support lockless MT model */
+#define MPIDI_PROGRESS_VCIS   (1<<3)    /* all implicit vcis (set only by MPIDI_progress_due) */
+#define MPIDI_PROGRESS_NM_LOCKLESS     (1<<4)   /* to support lockless MT model */
+
+/* the flag of a progress component, MPIDI_COMPONENT_{NM,SHM,VCIS} */
+#define MPIDI_PROGRESS_COMPONENT(i)    (MPIDI_PROGRESS_NM << (i))
+
+#define MPIDI_PROGRESS_NEVER  INT64_MAX /* interval of a component that must not be polled */
 
 #define MPIDI_PROGRESS_ALL (MPIDI_PROGRESS_HOOKS|MPIDI_PROGRESS_NM|MPIDI_PROGRESS_SHM)
 
@@ -292,6 +298,9 @@ typedef struct MPIDI_CH4_Global_t {
     MPIDI_per_vci_t per_vci[MPIDI_CH4_MAX_VCIS];
 
     MPIDI_CH4_configurations_t settings;
+
+    /* default MPID_Progress_state intervals, in cycles of MPL_cycle_read() */
+    int64_t progress_interval[MPIDI_COMPONENT_NUM];
 
 #ifndef MPIDI_CH4_DIRECT_NETMOD
     MPIDI_SHM_Global_t shm;

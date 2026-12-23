@@ -145,7 +145,7 @@ MPL_STATIC_INLINE_PREFIX bool MPIDIG_can_do_tag(MPIR_Request * rreq)
 #ifdef MPIDI_CH4_DIRECT_NETMOD
     return MPIDI_NM_am_can_do_tag(rreq);
 #else
-    return MPIDI_REQUEST(rreq, is_local) ?
+    return MPIDI_REQUEST_IS_SHM(rreq) ?
         MPIDI_SHM_am_can_do_tag(rreq) : MPIDI_NM_am_can_do_tag(rreq);
 #endif
 }

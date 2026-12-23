@@ -28,7 +28,7 @@ int MPIDIG_do_cts(MPIR_Request * rreq)
                              MPIDIG_TAG_RECV_COMPLETE, am_hdr.tag,
                              MPIDIG_REQUEST(rreq, buffer), MPIDIG_REQUEST(rreq, count),
                              MPIDIG_REQUEST(rreq, datatype), remote_vci, local_vci, rreq),
-                 MPIDI_REQUEST(rreq, is_local), mpi_errno);
+                 MPIDI_REQUEST_IS_SHM(rreq), mpi_errno);
         MPIR_ERR_CHECK(mpi_errno);
     } else {
         am_hdr.tag = -1;
@@ -40,7 +40,7 @@ int MPIDIG_do_cts(MPIR_Request * rreq)
 
     CH4_CALL(am_send_hdr_reply(rreq->comm, source_rank, MPIDIG_SEND_CTS,
                                &am_hdr, sizeof(am_hdr), local_vci, remote_vci),
-             MPIDI_REQUEST(rreq, is_local), mpi_errno);
+             MPIDI_REQUEST_IS_SHM(rreq), mpi_errno);
     MPIR_ERR_CHECK(mpi_errno);
 
   fn_exit:
@@ -257,7 +257,7 @@ static int create_unexp_rreq(int rank, int tag, int context_id,
     MPIDIG_REQUEST(rreq, req->status) |= MPIDIG_REQ_UNEXPECTED;
     MPIDIG_REQUEST(rreq, req->rreq.match_req) = NULL;
 #ifndef MPIDI_CH4_DIRECT_NETMOD
-    MPIDI_REQUEST(rreq, is_local) = is_local;
+    MPIDI_REQUEST_SET_LOCAL(rreq, is_local, NULL);
 #endif
 
     rreq->status.MPI_SOURCE = rank;
@@ -332,7 +332,7 @@ static void set_matched_rreq_fields(MPIR_Request * rreq, int rank, int tag,
     MPIR_FUNC_ENTER;
     MPIDIG_REQUEST(rreq, u.recv.context_id) = context_id;
 #ifndef MPIDI_CH4_DIRECT_NETMOD
-    MPIDI_REQUEST(rreq, is_local) = is_local;
+    MPIDI_REQUEST_SET_LOCAL(rreq, is_local, NULL);
 #endif
 
     rreq->status.MPI_SOURCE = rank;
@@ -532,7 +532,7 @@ int MPIDIG_send_cts_target_msg_cb(void *am_hdr, void *data, MPI_Aint in_data_sz,
                              MPIDIG_REQUEST(sreq, buffer),
                              MPIDIG_REQUEST(sreq, count),
                              MPIDIG_REQUEST(sreq, datatype), local_vci, remote_vci, sreq),
-                 MPIDI_REQUEST(sreq, is_local), mpi_errno);
+                 MPIDI_REQUEST_IS_SHM(sreq), mpi_errno);
         MPIR_ERR_CHECK(mpi_errno);
     } else {
         send_hdr.rreq_ptr = msg_hdr->rreq_ptr;
@@ -542,7 +542,7 @@ int MPIDIG_send_cts_target_msg_cb(void *am_hdr, void *data, MPI_Aint in_data_sz,
                                 MPIDIG_REQUEST(sreq, buffer),
                                 MPIDIG_REQUEST(sreq, count),
                                 MPIDIG_REQUEST(sreq, datatype), local_vci, remote_vci, sreq),
-                 MPIDI_REQUEST(sreq, is_local), mpi_errno);
+                 MPIDI_REQUEST_IS_SHM(sreq), mpi_errno);
         MPIR_ERR_CHECK(mpi_errno);
     }
 
