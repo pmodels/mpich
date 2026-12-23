@@ -21,8 +21,8 @@
 static const char *json =
     "{\n"
     "  \"name=bcast-intra-10\": \"dispatch(10)\",\n"
-    "  \"name=bcast-intra-200\": \"dispatch(200)\",\n"
-    "  \"name=bcast-intra-210\": \"dispatch(210)\",\n"
+    "  \"name=bcast-intra-100\": \"dispatch(100)\",\n"
+    "  \"name=bcast-intra-110\": \"dispatch(110)\",\n"
     "  \"name=bcast-intra-0\": {\n"
     "    \"msg_size(16384)\": {\"algorithm=MPIR_Bcast_intra_tree\": {}},\n"
     "    \"any\": {\"algorithm=MPIR_Bcast_intra_binomial\": {}}\n"

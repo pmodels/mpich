@@ -10,20 +10,20 @@
             },
             "any": {"algorithm=MPIR_Coll_nb": {}}
     },
-    "name=bcast-intra-400":
+    "name=bcast-intra-200":
     {
             "comm_size(64)": {"algorithm=MPIR_Coll_buffer_swap": {}},
-            "any": "dispatch(400)"
+            "any": "dispatch(200)"
     },
     "name=bcast-intra-10":
     {
             "algorithm=MPIR_Bcast_intra_smp": {}
     },
-    "name=bcast-intra-200":
+    "name=bcast-intra-100":
     {
             "algorithm=MPIDI_POSIX_mpi_bcast_release_gather": {}
     },
-    "name=bcast-intra-210": "dispatch(200)",
+    "name=bcast-intra-110": "dispatch(100)",
     "name=bcast-intra-0-gpu":
     {
             "algorithm=MPIR_Coll_nb": {}
@@ -33,7 +33,7 @@
             "msg_size(262144)": {"algorithm=MPIR_Bcast_intra_smp_node_first": {}},
             "any": {"algorithm=MPIR_Coll_nb": {}}
     },
-    "name=bcast-intra-800": "dispatch(800)",
+    "name=bcast-intra-400": "dispatch(400)",
     "name=bcast-inter-0":
     {
             "algorithm=MPIR_Bcast_inter_remote_send_local_bcast":{}
@@ -46,25 +46,25 @@
             },
             "any": {"algorithm=MPIR_Coll_nb": {}}
     },
-    "name=allreduce-intra-400":
+    "name=allreduce-intra-200":
     {
             "comm_size(64)": {
                 "msg_size(16384)": {"algorithm=MPIR_Coll_buffer_swap": {}},
-                "any": "dispatch(400)"
+                "any": "dispatch(200)"
             },
-            "any": "dispatch(400)"
+            "any": "dispatch(200)"
     },
     "name=allreduce-intra-1c":
     {
             "msg_size(65536)": {"algorithm=MPIR_Allreduce_intra_smp": {}},
             "any": {"algorithm=MPIR_Coll_nb": {}}
     },
-    "name=allreduce-intra-20c":
+    "name=allreduce-intra-10c":
     {
             "msg_size(4096)": {"algorithm=MPIDI_POSIX_mpi_allreduce_release_gather": {}},
             "any": {"algorithm=MPIR_Coll_nb": {}}
     },
-    "name=allreduce-intra-20d":
+    "name=allreduce-intra-10d":
     {
             "msg_size(4096)": {"algorithm=MPIDI_POSIX_mpi_allreduce_release_gather": {}},
             "msg_size(262144)": {
@@ -73,13 +73,13 @@
             },
             "any": {"algorithm=MPIR_Coll_nb": {}}
     },
-    "name=allreduce-intra-21c": "dispatch(201)",
-    "name=allreduce-intra-21d": "dispatch(10)",
+    "name=allreduce-intra-11c": "dispatch(101)",
+    "name=allreduce-intra-11d": "dispatch(10)",
     "name=allreduce-intra-0-gpu":
     {
             "algorithm=MPIR_Coll_nb": {}
     },
-    "name=allreduce-intra-20c-gpu":
+    "name=allreduce-intra-10c-gpu":
     {
             "comm_size(64)": {
                 "msg_size(65536)": {
@@ -100,9 +100,9 @@
                 "any": {"algorithm=MPIR_Coll_nb": {}}
             }
     },
-    "name=allreduce-intra-800": "dispatch(800)",
-    "name=allreduce-intra-81c": "dispatch(800)",
-    "name=allreduce-intra-a0c": "dispatch(800)",
+    "name=allreduce-intra-400": "dispatch(400)",
+    "name=allreduce-intra-41c": "dispatch(400)",
+    "name=allreduce-intra-50c": "dispatch(400)",
     "name=allreduce-inter-0":
     {
             "algorithm=MPIR_Allreduce_inter_reduce_exchange_bcast":{}
@@ -111,10 +111,10 @@
     {
             "algorithm=MPIR_Coll_nb": {}
     },
-    "name=allgather-intra-400":
+    "name=allgather-intra-200":
     {
             "comm_size(64)": {"algorithm=MPIR_Coll_buffer_swap": {}},
-            "any": "dispatch(400)"
+            "any": "dispatch(200)"
     },
     "name=allgather-intra-2":
     {
@@ -132,7 +132,7 @@
     {
             "algorithm=MPIR_Coll_nb": {}
     },
-    "name=allgather-intra-800": "dispatch(800)",
+    "name=allgather-intra-400": "dispatch(400)",
     "name=allgather-inter-0":
     {
             "algorithm=MPIR_Allgather_inter_local_gather_remote_bcast":{}
@@ -141,10 +141,10 @@
     {
             "algorithm=MPIR_Coll_nb": {}
     },
-    "name=allgatherv-intra-400":
+    "name=allgatherv-intra-200":
     {
             "comm_size(64)": {"algorithm=MPIR_Coll_buffer_swap": {}},
-            "any": "dispatch(400)"
+            "any": "dispatch(200)"
     },
     "name=allgatherv-intra-2":
     {
@@ -173,8 +173,8 @@
     {
             "algorithm=MPIR_Coll_nb": {}
     },
-    "name=allgatherv-intra-800": "dispatch(800)",
-    "name=allgatherv-intra-803": "dispatch(800)",
+    "name=allgatherv-intra-400": "dispatch(400)",
+    "name=allgatherv-intra-403": "dispatch(400)",
     "name=allgatherv-inter-0":
     {
             "algorithm=MPIR_Allgatherv_inter_remote_gather_local_bcast":{}
@@ -184,33 +184,33 @@
             "msg_size(65536)": {"algorithm=MPIR_Reduce_intra_binomial": {}},
             "any": {"algorithm=MPIR_Coll_nb": {}}
     },
-    "name=reduce-intra-400":
+    "name=reduce-intra-200":
     {
             "comm_size(64)": {"algorithm=MPIR_Coll_buffer_swap": {}},
-            "any": "dispatch(400)"
+            "any": "dispatch(200)"
     },
     "name=reduce-intra-1c":
     {
             "algorithm=MPIR_Coll_nb": {}
     },
-    "name=reduce-intra-20c":
+    "name=reduce-intra-10c":
     {
             "msg_size(16384)": {"algorithm=MPIDI_POSIX_mpi_reduce_release_gather": {}},
             "msg_size(4194304)": {"algorithm=MPIR_Coll_nb": {}},
             "any": {"algorithm=MPIR_Reduce_intra_circ_graph": {"chunk_size": 131072, "q_len": 8}}
     },
-    "name=reduce-intra-21c": "dispatch(200)",
+    "name=reduce-intra-11c": "dispatch(100)",
     "name=reduce-intra-0-gpu":
     {
             "algorithm=MPIR_Coll_nb": {}
     },
-    "name=reduce-intra-20c-gpu":
+    "name=reduce-intra-10c-gpu":
     {
             "msg_size(65536)": {"algorithm=MPIR_Coll_nb": {}},
             "any": {"algorithm=MPIR_Reduce_intra_circ_graph": {"chunk_size": 131072, "q_len": 8}}
     },
-    "name=reduce-intra-800": "dispatch(800)",
-    "name=reduce-intra-a0c": "dispatch(800)",
+    "name=reduce-intra-400": "dispatch(400)",
+    "name=reduce-intra-50c": "dispatch(400)",
     "name=reduce-inter-0":
     {
             "algorithm=MPIR_Reduce_inter_local_reduce_remote_send":{}
@@ -219,12 +219,12 @@
     {
             "algorithm=MPIR_Coll_nb": {}
     },
-    "name=reduce_scatter-intra-400":
+    "name=reduce_scatter-intra-200":
     {
             "comm_size(64)": {"algorithm=MPIR_Coll_buffer_swap": {}},
-            "any": "dispatch(400)"
+            "any": "dispatch(200)"
     },
-    "name=reduce_scatter-intra-10f":
+    "name=reduce_scatter-intra-8f":
     {
             "comm_size(64)": {
                 "comm_size(8)": {"algorithm=MPIR_Reduce_scatter_intra_noncommutative": {}},
@@ -252,7 +252,7 @@
                 "any": {"algorithm=MPIR_Coll_nb": {}}
             }
     },
-    "name=reduce_scatter-intra-10e-gpu":
+    "name=reduce_scatter-intra-8e-gpu":
     {
             "comm_size(64)": {
                 "comm_size(4)": {"algorithm=MPIR_Coll_nb": {}},
@@ -264,9 +264,9 @@
                 "any": {"algorithm=MPIR_Reduce_scatter_intra_noncommutative": {}}
             }
     },
-    "name=reduce_scatter-intra-10f-gpu": "dispatch(103)",
-    "name=reduce_scatter-intra-800": "dispatch(800)",
-    "name=reduce_scatter-intra-90f": "dispatch(800)",
+    "name=reduce_scatter-intra-8f-gpu": "dispatch(83)",
+    "name=reduce_scatter-intra-400": "dispatch(400)",
+    "name=reduce_scatter-intra-48f": "dispatch(400)",
     "name=reduce_scatter-inter-0":
     {
             "algorithm=MPIR_Reduce_scatter_inter_remote_reduce_local_scatter":{}
@@ -275,10 +275,10 @@
     {
             "algorithm=MPIR_Coll_nb": {}
     },
-    "name=reduce_scatter_block-intra-400":
+    "name=reduce_scatter_block-intra-200":
     {
             "comm_size(64)": {"algorithm=MPIR_Coll_buffer_swap": {}},
-            "any": "dispatch(400)"
+            "any": "dispatch(200)"
     },
     "name=reduce_scatter_block-intra-e":
     {
@@ -311,8 +311,8 @@
                 "any": {"algorithm=MPIR_Coll_nb": {}}
             }
     },
-    "name=reduce_scatter_block-intra-800": "dispatch(800)",
-    "name=reduce_scatter_block-intra-80e": "dispatch(800)",
+    "name=reduce_scatter_block-intra-400": "dispatch(400)",
+    "name=reduce_scatter_block-intra-40e": "dispatch(400)",
     "name=reduce_scatter_block-inter-0":
     {
             "algorithm=MPIR_Reduce_scatter_block_inter_remote_reduce_local_scatter":{}
@@ -329,19 +329,19 @@
                 "any": {"algorithm=MPIR_Coll_nb": {}}
             }
     },
-    "name=gather-intra-400":
+    "name=gather-intra-200":
     {
             "comm_size(64)": {
                 "msg_size(1024)": {"algorithm=MPIR_Coll_buffer_swap": {}},
-                "any": "dispatch(400)"
+                "any": "dispatch(200)"
             },
-            "any": "dispatch(400)"
+            "any": "dispatch(200)"
     },
     "name=gather-intra-0-gpu":
     {
             "algorithm=MPIR_Coll_nb": {}
     },
-    "name=gather-intra-800": "dispatch(800)",
+    "name=gather-intra-400": "dispatch(400)",
     "name=gather-inter-0":
     {
             "msg_size<256":
@@ -361,17 +361,17 @@
             },
             "any": {"algorithm=MPIR_Coll_nb": {}}
     },
-    "name=scatter-intra-400":
+    "name=scatter-intra-200":
     {
             "comm_size(64)": {"algorithm=MPIR_Coll_buffer_swap": {}},
-            "any": "dispatch(400)"
+            "any": "dispatch(200)"
     },
     "name=scatter-intra-0-gpu":
     {
             "msg_size(16384)": {"algorithm=MPIR_Scatter_intra_binomial": {}},
             "any": {"algorithm=MPIR_Coll_nb": {}}
     },
-    "name=scatter-intra-800": "dispatch(800)",
+    "name=scatter-intra-400": "dispatch(400)",
     "name=scatter-inter-0":
     {
             "msg_size<256":
@@ -387,10 +387,10 @@
     {
             "algorithm=MPIR_Gatherv_allcomm_linear": {}
     },
-    "name=gatherv-intra-400":
+    "name=gatherv-intra-200":
     {
             "comm_size(64)": {"algorithm=MPIR_Coll_buffer_swap": {}},
-            "any": "dispatch(400)"
+            "any": "dispatch(200)"
     },
     "name=gatherv-inter-0":
     {
@@ -415,14 +415,14 @@
             },
             "any": {"algorithm=MPIR_Coll_nb": {}}
     },
-    "name=scan-intra-400":
+    "name=scan-intra-200":
     {
             "comm_size(64)": {
-                "msg_size(65536)": "dispatch(400)",
+                "msg_size(65536)": "dispatch(200)",
                 "comm_size(4)": {"algorithm=MPIR_Coll_buffer_swap": {}},
-                "any": "dispatch(400)"
+                "any": "dispatch(200)"
             },
-            "any": "dispatch(400)"
+            "any": "dispatch(200)"
     },
     "name=scan-intra-0-gpu":
     {
@@ -452,19 +452,19 @@
             },
             "any": {"algorithm=MPIR_Scan_intra_smp": {}}
     },
-    "name=scan-intra-800": "dispatch(800)",
+    "name=scan-intra-400": "dispatch(400)",
     "name=exscan-intra-0":
     {
             "msg_size(4096)": {"algorithm=MPIR_Exscan_intra_recursive_doubling": {}},
             "any": {"algorithm=MPIR_Coll_nb": {}}
     },
-    "name=exscan-intra-400":
+    "name=exscan-intra-200":
     {
             "comm_size(64)": {
-                "msg_size(1048576)": "dispatch(400)",
+                "msg_size(1048576)": "dispatch(200)",
                 "any": {"algorithm=MPIR_Coll_buffer_swap": {}}
             },
-            "any": "dispatch(400)"
+            "any": "dispatch(200)"
     },
     "name=exscan-intra-0-gpu":
     {
@@ -482,29 +482,29 @@
                 "any": {"algorithm=MPIR_Coll_nb": {}}
             }
     },
-    "name=exscan-intra-800": "dispatch(800)",
+    "name=exscan-intra-400": "dispatch(400)",
     "name=barrier-intra-0":
     {
             "algorithm=MPIR_Barrier_intra_recexch": {"k": 2, "single_phase_recv": 0}
     },
-    "name=barrier-intra-400":
+    "name=barrier-intra-200":
     {
             "comm_size(64)": {
-                "comm_size(12)": "dispatch(400)",
+                "comm_size(12)": "dispatch(200)",
                 "comm_size(16)": {"algorithm=MPIR_Coll_buffer_swap": {}},
-                "any": "dispatch(400)"
+                "any": "dispatch(200)"
             },
-            "any": "dispatch(400)"
+            "any": "dispatch(200)"
     },
     "name=barrier-intra-10":
     {
             "algorithm=MPIR_Barrier_intra_smp": {}
     },
-    "name=barrier-intra-200":
+    "name=barrier-intra-100":
     {
             "algorithm=MPIDI_POSIX_mpi_barrier_release_gather": {}
     },
-    "name=barrier-intra-210": "dispatch(200)",
+    "name=barrier-intra-110": "dispatch(100)",
     "name=barrier-intra-0-gpu":
     {
             "comm_size(64)": {
@@ -524,12 +524,12 @@
             },
             "any": {"algorithm=MPIR_Barrier_intra_smp": {}}
     },
-    "name=barrier-intra-200-gpu":
+    "name=barrier-intra-100-gpu":
     {
             "algorithm=MPIDI_POSIX_mpi_barrier_release_gather": {}
     },
-    "name=barrier-intra-210-gpu": "dispatch(200)",
-    "name=barrier-intra-800": "dispatch(800)",
+    "name=barrier-intra-110-gpu": "dispatch(100)",
+    "name=barrier-intra-400": "dispatch(400)",
     "name=barrier-inter-0":
     {
             "algorithm=MPIR_Barrier_inter_bcast":{}
@@ -539,10 +539,10 @@
             "msg_size(4096)": {"algorithm=MPIR_Alltoall_intra_k_brucks": {"k": 2}},
             "any": {"algorithm=MPIR_Coll_nb": {}}
     },
-    "name=alltoall-intra-400":
+    "name=alltoall-intra-200":
     {
             "comm_size(64)": {"algorithm=MPIR_Coll_buffer_swap": {}},
-            "any": "dispatch(400)"
+            "any": "dispatch(200)"
     },
     "name=alltoall-intra-1":
     {
@@ -558,7 +558,7 @@
             "msg_size(16384)": {"algorithm=MPIR_Alltoall_intra_scattered": {}},
             "any": {"algorithm=MPIR_Coll_nb": {}}
     },
-    "name=alltoall-intra-800": "dispatch(800)",
+    "name=alltoall-intra-400": "dispatch(400)",
     "name=alltoall-inter-0":
     {
             "algorithm=MPIR_Alltoall_inter_pairwise_exchange":{}
@@ -629,7 +629,7 @@
     {
             "algorithm=MPIR_Ibarrier_intra_sched_recursive_doubling": {}
     },
-    "name=ibarrier-intra-800": "dispatch(800)",
+    "name=ibarrier-intra-400": "dispatch(400)",
     "name=ibarrier-inter-0":
     {
             "algorithm=MPIR_Ibarrier_inter_sched_bcast":{}
@@ -657,8 +657,8 @@
     {
             "algorithm=MPIR_Iallreduce_intra_sched_smp": {}
     },
-    "name=iallreduce-intra-800": "dispatch(800)",
-    "name=iallreduce-intra-80c": "dispatch(800)",
+    "name=iallreduce-intra-400": "dispatch(400)",
+    "name=iallreduce-intra-40c": "dispatch(400)",
     "name=iallreduce-inter-0":
     {
             "algorithm=MPIR_Iallreduce_inter_sched_remote_reduce_local_bcast":{}
@@ -697,7 +697,7 @@
             },
             "any": "dispatch(1)"
     },
-    "name=iallgather-intra-800": "dispatch(800)",
+    "name=iallgather-intra-400": "dispatch(400)",
     "name=iallgather-inter-0":
     {
             "algorithm=MPIR_Iallgather_inter_sched_local_gather_remote_bcast":{}
@@ -771,8 +771,8 @@
             },
             "any": "dispatch(1)"
     },
-    "name=iallgatherv-intra-800": "dispatch(800)",
-    "name=iallgatherv-intra-803": "dispatch(800)",
+    "name=iallgatherv-intra-400": "dispatch(400)",
+    "name=iallgatherv-intra-403": "dispatch(400)",
     "name=iallgatherv-inter-0":
     {
             "algorithm=MPIR_Iallgatherv_inter_sched_remote_gather_local_bcast":{}
@@ -865,8 +865,8 @@
             },
             "any": "dispatch(2)"
     },
-    "name=ibcast-intra-800": "dispatch(800)",
-    "name=ibcast-intra-812": "dispatch(800)",
+    "name=ibcast-intra-400": "dispatch(400)",
+    "name=ibcast-intra-412": "dispatch(400)",
     "name=ibcast-inter-0":
     {
             "algorithm=MPIR_Ibcast_inter_sched_flat":{}
@@ -901,8 +901,8 @@
             "msg_size(65536)": {"algorithm=MPIR_Ireduce_intra_sched_binomial": {}},
             "any": {"algorithm=MPIR_Ireduce_intra_sched_reduce_scatter_gather": {}}
     },
-    "name=ireduce-intra-800": "dispatch(800)",
-    "name=ireduce-intra-80c": "dispatch(800)",
+    "name=ireduce-intra-400": "dispatch(400)",
+    "name=ireduce-intra-40c": "dispatch(400)",
     "name=ireduce-inter-0":
     {
             "algorithm=MPIR_Ireduce_inter_sched_local_reduce_remote_send":{}
@@ -916,15 +916,15 @@
             "msg_size(16384)": {"algorithm=MPIR_Ireduce_scatter_intra_sched_recursive_halving": {}},
             "any": {"algorithm=MPIR_Ireduce_scatter_intra_sched_pairwise": {}}
     },
-    "name=ireduce_scatter-intra-10e":
+    "name=ireduce_scatter-intra-8e":
     {
             "comm_size(64)": {
-                "comm_size(8)": "dispatch(103)",
+                "comm_size(8)": "dispatch(83)",
                 "any": {"algorithm=MPIR_Ireduce_scatter_intra_sched_noncommutative": {}}
             },
             "any": {"algorithm=MPIR_Ireduce_scatter_intra_sched_noncommutative": {}}
     },
-    "name=ireduce_scatter-intra-10f":
+    "name=ireduce_scatter-intra-8f":
     {
             "algorithm=MPIR_Ireduce_scatter_intra_sched_noncommutative": {}
     },
@@ -936,7 +936,7 @@
     {
             "algorithm=MPIR_Ireduce_scatter_intra_sched_recursive_halving": {}
     },
-    "name=ireduce_scatter-intra-10e-gpu":
+    "name=ireduce_scatter-intra-8e-gpu":
     {
             "comm_size(64)": {
                 "comm_size(4)": {"algorithm=MPIR_Ireduce_scatter_intra_sched_recursive_halving": {}},
@@ -948,9 +948,9 @@
                 "any": {"algorithm=MPIR_Ireduce_scatter_intra_sched_noncommutative": {}}
             }
     },
-    "name=ireduce_scatter-intra-800": "dispatch(800)",
-    "name=ireduce_scatter-intra-80c": "dispatch(800)",
-    "name=ireduce_scatter-intra-90e": "dispatch(800)",
+    "name=ireduce_scatter-intra-400": "dispatch(400)",
+    "name=ireduce_scatter-intra-40c": "dispatch(400)",
+    "name=ireduce_scatter-intra-48e": "dispatch(400)",
     "name=ireduce_scatter-inter-0":
     {
             "algorithm=MPIR_Ireduce_scatter_inter_sched_remote_reduce_local_scatterv":{}
@@ -979,7 +979,7 @@
                 "any": {"algorithm=MPIR_TSP_Igather_sched_intra_tree": {"k": 2}}
             }
     },
-    "name=igather-intra-800": "dispatch(800)",
+    "name=igather-intra-400": "dispatch(400)",
     "name=igather-inter-0":
     {
             "msg_size<256":
@@ -1007,7 +1007,7 @@
     {
             "algorithm=MPIR_TSP_Iscatter_sched_intra_tree": {"k": 2}
     },
-    "name=iscatter-intra-800": "dispatch(800)",
+    "name=iscatter-intra-400": "dispatch(400)",
     "name=iscatter-inter-0":
     {
             "msg_size<256":
@@ -1081,7 +1081,7 @@
     {
             "algorithm=MPIR_Ialltoall_intra_sched_permuted_sendrecv": {}
     },
-    "name=ialltoall-intra-800": "dispatch(800)",
+    "name=ialltoall-intra-400": "dispatch(400)",
     "name=ialltoall-inter-0":
     {
             "algorithm=MPIR_Ialltoall_inter_sched_pairwise_exchange":{}
@@ -1159,8 +1159,8 @@
             }
     },
     "name=ireduce_scatter_block-intra-f-gpu": "dispatch(1)",
-    "name=ireduce_scatter_block-intra-800": "dispatch(800)",
-    "name=ireduce_scatter_block-intra-80c": "dispatch(800)",
+    "name=ireduce_scatter_block-intra-400": "dispatch(400)",
+    "name=ireduce_scatter_block-intra-40c": "dispatch(400)",
     "name=ireduce_scatter_block-inter-0":
     {
             "algorithm=MPIR_Ireduce_scatter_block_inter_sched_remote_reduce_local_scatterv":{}
@@ -1215,8 +1215,8 @@
                 "any": {"algorithm=MPIR_Iscan_intra_sched_smp": {}}
             }
     },
-    "name=iscan-intra-800": "dispatch(800)",
-    "name=iscan-intra-82c": "dispatch(800)",
+    "name=iscan-intra-400": "dispatch(400)",
+    "name=iscan-intra-42c": "dispatch(400)",
     "name=ineighbor_allgather-intra-0":
     {
         "algorithm=MPIR_Ineighbor_allgather_allcomm_sched_linear":{}

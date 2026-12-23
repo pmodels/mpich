@@ -27,7 +27,7 @@
 #     call's arguments. These are the conditions that can be used as algorithm
 #     restrictions. The index is the condition's position in the table, starting at 0, and
 #     gen_coll.py checks it. It is also the restriction's bit in the masks of the restriction
-#     set names of a tuning file, e.g. bcast-intra-210. Removing a restriction renumbers the
+#     set names of a tuning file, e.g. bcast-intra-110. Removing a restriction renumbers the
 #     ones after it, so tuning files and masks that use bit numbers must be regenerated; add new
 #     ones at the end.
 #     A restriction's name tells how a JSON tree can use it, because all ranks of a call must reach
@@ -41,7 +41,7 @@
 #       - <name>_coll is the same on all ranks, by a promise of the user or by a check. It can
 #         select completely separate subtrees, like every condition without a suffix, which
 #         is the same on all ranks because the arguments it depends on are. A set with it in
-#         its mask, e.g. bcast-intra-800, is where an algorithm restricted on it goes, and its
+#         its mask, e.g. bcast-intra-400, is where an algorithm restricted on it goes, and its
 #         "dispatch(<mask>)" leaving it out prefers the -<name> variants of the sets, tuned
 #         under it. It excludes the _local restrictions: a call where it holds takes no local set.
 #   - conditions: "name(thresh): func", a threshold condition whose checker returns a value:
@@ -140,14 +140,13 @@ restrictions:
     4  - hierarchical:             MPIR_Csel_is_hierarchical
     5  - node_consecutive:         MPIR_Csel_is_node_consecutive
     6  - node_regular:             MPIR_Csel_is_node_canonical
-    7  - displs_ordered:           MPIR_Csel_displs_ordered
-    8  - block_regular:            MPIR_Csel_block_regular
+    7  - block_regular:            MPIR_Csel_block_regular
     # conditional conditions - only call the condition function under macro_guard
-    9  - MPIDI_CH4_release_gather: MPIDI_POSIX_check_release_gather #if defined(MPIDI_CH4_SHM_POSIX)
+    8  - MPIDI_CH4_release_gather: MPIDI_POSIX_check_release_gather #if defined(MPIDI_CH4_SHM_POSIX)
     # set by MPIR_Coll_sig_prepare_gpu before the selection
-    10 - gpu_local:                MPIR_Csel_is_gpu_local
-    11 - gpu_coll:                 MPIR_Csel_is_gpu_coll
-    12 - ccl_supported:            MPIR_Csel_ccl_supported
+    9  - gpu_local:                MPIR_Csel_is_gpu_local
+    10 - gpu_coll:                 MPIR_Csel_is_gpu_coll
+    11 - ccl_supported:            MPIR_Csel_ccl_supported
 
 conditions:
     comm_size(thresh):      MPIR_Csel_comm_size

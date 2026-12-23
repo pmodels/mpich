@@ -707,7 +707,7 @@ static int parse_json_names(const MPII_Csel_json_s * obj)
             return MPII_Csel_json_error(val, "malformed restriction set name: the mask is in "
                                         "lowercase hex without leading zeros, and a variant "
                                         "-xxx names a restriction xxx_coll, e.g. "
-                                        "bcast-intra-210-gpu");
+                                        "bcast-intra-110-gpu");
         }
     }
 
