@@ -386,11 +386,9 @@ iallgatherv-intra:
         restrictions: pof2
     sched_ring
     tsp_recexch_doubling
-        restrictions: displs_ordered
         extra_params: k
         cvar_params: RECEXCH_KVAL
     tsp_recexch_halving
-        restrictions: displs_ordered
         extra_params: k
         cvar_params: RECEXCH_KVAL
     tsp_ring

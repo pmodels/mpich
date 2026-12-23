@@ -5,6 +5,7 @@
 
 #include "mpiimpl.h"
 #include "recexchalgo.h"
+#include "iallgatherv.h"
 
 static int MPIR_TSP_Iallgatherv_sched_intra_recexch_data_exchange(int rank, int nranks, int k,
                                                                   int p_of_k, int log_pofk, int T,
@@ -251,6 +252,9 @@ static int MPIR_TSP_Iallgatherv_sched_intra_recexch(const void *sendbuf, MPI_Ain
     int **step2_nbrs = NULL;
     int nrecvs;
     int *recv_id = NULL;
+    void *user_recvbuf = NULL;
+    const MPI_Aint *user_displs = NULL;
+    MPI_Aint *tmp_displs = NULL;
 
     MPIR_FUNC_ENTER;
 
@@ -259,6 +263,30 @@ static int MPIR_TSP_Iallgatherv_sched_intra_recexch(const void *sendbuf, MPI_Ain
 
     MPIR_Datatype_get_extent_macro(recvtype, recv_extent);
 
+    /* The algorithm sends and receives ranges of consecutive blocks. When the blocks of the user
+     * are not consecutive in rank order, receive into a temporary buffer. */
+    if (!MPII_Iallgatherv_is_displs_ordered(nranks, recvcounts, displs)) {
+        MPI_Aint total_count = 0;
+        tmp_displs = (MPI_Aint *) MPL_malloc(nranks * sizeof(MPI_Aint), MPL_MEM_COLL);
+        MPIR_ERR_CHKANDJUMP(!tmp_displs, mpi_errno, MPI_ERR_OTHER, "**nomem");
+        for (i = 0; i < nranks; i++) {
+            tmp_displs[i] = total_count;
+            total_count += recvcounts[i];
+        }
+
+        if (is_inplace) {
+            sendbuf = (char *) recvbuf + displs[rank] * recv_extent;
+            sendcount = recvcounts[rank];
+            sendtype = recvtype;
+            is_inplace = 0;
+        }
+
+        user_recvbuf = recvbuf;
+        user_displs = displs;
+        recvbuf = MPIR_TSP_sched_alloc_buffer(total_count, recvtype, sched);
+        MPIR_ERR_CHKANDJUMP(!recvbuf, mpi_errno, MPI_ERR_OTHER, "**nomem");
+        displs = tmp_displs;
+    }
 
     /* get the neighbors, the function allocates the required memory */
     MPII_Recexchalgo_get_neighbors(rank, nranks, &k, &step1_sendto,
@@ -314,6 +342,21 @@ static int MPIR_TSP_Iallgatherv_sched_intra_recexch(const void *sendbuf, MPI_Ain
                                                    step2_nphases, recvbuf, recvcounts, nranks, k,
                                                    nrecvs, recv_id, recvtype, comm, sched);
 
+    if (tmp_displs) {
+        mpi_errno = MPIR_TSP_sched_fence(sched);
+        MPIR_ERR_CHECK(mpi_errno);
+        for (i = 0; i < nranks; i++) {
+            if (recvcounts[i] == 0)
+                continue;
+            mpi_errno =
+                MPIR_TSP_sched_localcopy((char *) recvbuf + tmp_displs[i] * recv_extent,
+                                         recvcounts[i], recvtype,
+                                         (char *) user_recvbuf + user_displs[i] * recv_extent,
+                                         recvcounts[i], recvtype, sched, 0, NULL, &dtcopy_id);
+            MPIR_ERR_CHECK(mpi_errno);
+        }
+    }
+
   fn_exit:
     /* free the memory */
     for (i = 0; i < step2_nphases; i++)
@@ -321,6 +364,7 @@ static int MPIR_TSP_Iallgatherv_sched_intra_recexch(const void *sendbuf, MPI_Ain
     MPL_free(step2_nbrs);
     MPL_free(step1_recvfrom);
     MPL_free(recv_id);
+    MPL_free(tmp_displs);
 
     MPIR_FUNC_EXIT;
 
