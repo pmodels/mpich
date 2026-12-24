@@ -70,6 +70,10 @@
  *         // 2. free released requests, under the VCI it polls
  *         for t in swap(release_stack):
  *             free(t.req); free(t)
+ *
+ * Persistent start: the caller marks the persistent request active and incomplete and
+ * waits on it. MPID_Startall, run by the hook, points its cc_ptr at the real
+ * request; with nothing issued (MPI_PROC_NULL), the hook completes it.
  */
 
 /* Lock-free stack pushed by any thread and swapped out whole by the progress thread.
@@ -84,6 +88,10 @@ static struct task_stack task_stack = { MPL_ATOMIC_PTR_T_INITIALIZER(NULL) };
 static struct task_stack release_stack = { MPL_ATOMIC_PTR_T_INITIALIZER(NULL) };
 
 static struct handoff_task *pending_tasks;      /* issued blocking tasks; progress thread only */
+/* Set while handoff_progress runs. An issued task can poll progress itself (a bsend
+ * waits for buffer space), and the nested call must not issue the next task inside it:
+ * that would break the issue order and can relock what the task holds. */
+static bool in_handoff_progress;
 static int handoff_hook_id = -1;
 
 /* MPIR_async_handoff_drain asks for DRAIN_REQUESTED; the progress thread answers with
@@ -209,6 +217,32 @@ int MPII_async_handoff_new_nonblocking(MPIR_Request_kind_t kind, MPIR_Comm * com
     goto fn_exit;
 }
 
+/* Takes a task for the start of preq and marks preq active and incomplete until the
+ * progress thread has started it; the caller fills in issue, then pushes it */
+int MPII_async_handoff_new_pstart(MPIR_Request * preq, struct handoff_task **task)
+{
+    int mpi_errno = MPI_SUCCESS;
+
+    struct handoff_task *t = MPL_malloc(sizeof(struct handoff_task), MPL_MEM_OTHER);
+    MPIR_ERR_CHKANDJUMP(!t, mpi_errno, MPI_ERR_OTHER, "**nomem");
+
+    preq->u.persist.is_active = true;
+    preq->u.persist.real_request = NULL;
+    preq->cc_ptr = &preq->cc;
+    MPIR_cc_set(&preq->cc, 1);
+    /* the task's reference, released after the start */
+    MPIR_Request_add_ref(preq);
+
+    t->mode = HANDOFF_PSTART;
+    t->u.pstart.preq = preq;
+    *task = t;
+
+  fn_exit:
+    return mpi_errno;
+  fn_fail:
+    goto fn_exit;
+}
+
 /* ---- handoff requests ---- */
 
 /* Copies the status of the real request into a completed handoff request whose cc_ptr
@@ -282,6 +316,20 @@ static void hand_over(struct handoff_task *t, int mpi_errno)
     MPIR_Request_free(req);
 }
 
+/* Persistent start: completes preq when nothing was issued (MPI_PROC_NULL) */
+static void finish_pstart(struct handoff_task *t)
+{
+    MPIR_Request *preq = t->u.pstart.preq;
+
+    if (preq->cc_ptr == &preq->cc && !MPIR_cc_is_complete(&preq->cc)) {
+        int incomplete;
+        MPIR_cc_decr(&preq->cc, &incomplete);
+    }
+    /* drops the task's reference */
+    MPIR_Request_free(preq);
+    MPL_free(t);
+}
+
 static void issue_task(struct handoff_task *t)
 {
     int mpi_errno = t->issue(t);
@@ -301,6 +349,9 @@ static void issue_task(struct handoff_task *t)
         case HANDOFF_NONBLOCKING:
             MPIR_Datatype_release_if_not_builtin(t->datatype);
             hand_over(t, mpi_errno);
+            break;
+        case HANDOFF_PSTART:
+            finish_pstart(t);
             break;
     }
 }
@@ -358,9 +409,10 @@ static void release_freed_requests(void)
 
 static int handoff_progress(int vci, int *made_progress)
 {
-    if (!MPIR_is_progress_thread) {
+    if (!MPIR_is_progress_thread || in_handoff_progress) {
         return MPI_SUCCESS;
     }
+    in_handoff_progress = true;
 
     issue_new_tasks();
     poll_pending_tasks();
@@ -372,5 +424,6 @@ static int handoff_progress(int vci, int *made_progress)
         MPL_atomic_release_store_int(&drain_state, DRAIN_DONE);
     }
 
+    in_handoff_progress = false;
     return MPI_SUCCESS;
 }

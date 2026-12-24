@@ -17,6 +17,7 @@
 enum handoff_mode {
     HANDOFF_BLOCKING,           /* the caller spins on done */
     HANDOFF_NONBLOCKING,        /* the caller holds a handoff request */
+    HANDOFF_PSTART,             /* the caller waits on the persistent request */
 };
 
 struct handoff_send {
@@ -39,6 +40,10 @@ struct handoff_recv {
     int attr;
 };
 
+struct handoff_pstart {
+    MPIR_Request *preq;
+};
+
 struct handoff_task {
     /* nonblocking: the handoff request; only its fields before u are used */
     MPIR_Request req_head;
@@ -50,6 +55,7 @@ struct handoff_task {
     union {
         struct handoff_send send;
         struct handoff_recv recv;
+        struct handoff_pstart pstart;
     } u;
     MPIR_Request *req;          /* the real request, issued by the progress thread */
     MPI_Datatype datatype;      /* nonblocking: its reference is dropped after the issue */
@@ -64,6 +70,7 @@ int MPII_async_handoff_run_blocking(struct handoff_task *t, MPI_Status * status)
 int MPII_async_handoff_new_nonblocking(MPIR_Request_kind_t kind, MPIR_Comm * comm,
                                        MPI_Datatype datatype, struct handoff_task **task,
                                        MPIR_Request ** request);
+int MPII_async_handoff_new_pstart(MPIR_Request * preq, struct handoff_task **task);
 void MPII_async_handoff_push(struct handoff_task *t);
 
 /* mpir_async_handoff_request.c */
