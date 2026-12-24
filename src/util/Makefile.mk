@@ -4,6 +4,7 @@
 ##
 
 include $(top_srcdir)/src/util/ccl/Makefile.mk
+include $(top_srcdir)/src/util/async_handoff/Makefile.mk
 
 mpi_core_sources +=   \
     src/util/mpir_assert.c     \
