@@ -155,6 +155,21 @@ MPL_STATIC_INLINE_PREFIX void MPIDI_set_progress_flag(MPID_Progress_state * stat
     state->flag = flag;
 }
 
+/* Whether the async progress thread polls every VCI in state for the caller. Explicit
+ * VCIs (streams) are not covered by the default progress thread. */
+MPL_STATIC_INLINE_PREFIX bool MPIDI_skip_progress(MPID_Progress_state * state)
+{
+    if (!MPL_atomic_relaxed_load_int(&MPIR_async_progress.active) || MPIR_is_progress_thread) {
+        return false;
+    }
+    for (int i = 0; i < state->vci_count; i++) {
+        if (MPIDI_VCI_IS_EXPLICIT(state->vci[i])) {
+            return false;
+        }
+    }
+    return true;
+}
+
 #define MPIDI_THREAD_CS_ENTER_VCI_OPTIONAL(vci, flag)         \
     if (!MPIDI_VCI_IS_EXPLICIT(vci) && !((flag) & MPIDI_PROGRESS_NM_LOCKLESS)) {	\
         MPID_THREAD_VCI_ENTER(vci);                     \
@@ -281,6 +296,10 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_progress_test(MPID_Progress_state * state)
     }
 #endif
 
+    if (MPIDI_skip_progress(state)) {
+        goto fn_exit;
+    }
+
     if (flag & MPIDI_PROGRESS_HOOKS) {
         mpi_errno = MPIR_Progress_hook_exec_all(-1, &made_progress);
         MPIR_ERR_CHECK(mpi_errno);
@@ -370,6 +389,12 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_Progress_test(int flags)
 MPL_STATIC_INLINE_PREFIX int MPIDI_progress_test_vci(int vci)
 {
     int mpi_errno = MPI_SUCCESS;
+
+    /* callers yield the VCI lock between calls, so the progress thread can poll */
+    if (!MPIDI_VCI_IS_EXPLICIT(vci) && MPL_atomic_relaxed_load_int(&MPIR_async_progress.active) &&
+        !MPIR_is_progress_thread) {
+        return MPI_SUCCESS;
+    }
 
     if (MPIDI_global.n_vcis > 1 && !MPIDI_VCI_IS_EXPLICIT(vci) &&
         MPIDI_progress_due(MPIDI_PROGRESS_NM | MPIDI_PROGRESS_SHM,
