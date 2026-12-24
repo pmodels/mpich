@@ -291,16 +291,24 @@ void MPIR_async_handoff_request_sync(MPIR_Request * req);
     (((handle) & REQUEST_POOL_MASK) >> REQUEST_POOL_SHIFT) : 0)
 #define MPIR_REQUEST_POOL(req_) MPIR_REQUEST_POOL_FROM_HANDLE((req_)->handle)
 
-/* A completed handoff request takes its status from the real request
- * (mpir_async_handoff.c). It is done here, since code checks that a request is complete
- * before it reads the status. */
 MPL_STATIC_INLINE_PREFIX bool MPIR_Request_is_complete(MPIR_Request * req)
 {
     if (!MPIR_cc_is_complete(req->cc_ptr)) {
         return false;
     }
-    if (MPIR_REQUEST_POOL(req) == MPIR_ASYNC_HANDOFF_POOL) {
-        MPIR_async_handoff_request_sync(req);
+    if (req->cc_ptr != &req->cc) {
+        /* The counter is another request's, e.g. the real request of a handoff request or
+         * of a persistent request, which the async thread may have issued and switched
+         * cc_ptr to after a write barrier (mpir_async_handoff.c). This read barrier pairs
+         * with it, so the real request is visible to the caller. The counter alone does
+         * not order it: a real request that completed as it was issued decremented its
+         * counter before it was stored. */
+        MPL_atomic_read_barrier();
+        /* a handoff request takes its status from the real request; it is done here,
+         * since code checks that a request is complete before it reads the status */
+        if (MPIR_REQUEST_POOL(req) == MPIR_ASYNC_HANDOFF_POOL) {
+            MPIR_async_handoff_request_sync(req);
+        }
     }
     return true;
 }

@@ -23,6 +23,9 @@
  *   with it, and MPIR_Request_is_complete takes its status from the real request when it
  *   finds it complete. Code must check completion with MPIR_Request_is_complete before
  *   it reads the status.
+ * - A persistent send or receive is started on the progress thread, which points the
+ *   persistent request's cc_ptr at the real request's counter
+ *   (MPIR_async_handoff_prequest_start).
  * - Tasks are issued in the order they are added, so handed-off operations keep MPI's
  *   non-overtaking order among themselves. An operation that is not handed off can
  *   overtake a handed-off one still in the list.
@@ -47,6 +50,10 @@ int MPIR_async_handoff_isend(const void *buf, MPI_Aint count, MPI_Datatype datat
                              int tag, MPIR_Comm * comm, int attr, MPIR_Request ** request);
 int MPIR_async_handoff_irecv(void *buf, MPI_Aint count, MPI_Datatype datatype, int rank,
                              int tag, MPIR_Comm * comm, int attr, MPIR_Request ** request);
+
+/* Persistent send or receive: the async thread starts preq with MPID_Startall, which
+ * issues the real request and points preq->cc_ptr at its counter after a write barrier. */
+int MPIR_async_handoff_prequest_start(MPIR_Request * preq);
 
 int MPIR_async_handoff_init(void);
 int MPIR_async_handoff_finalize(void);

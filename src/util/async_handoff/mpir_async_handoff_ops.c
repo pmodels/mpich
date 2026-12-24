@@ -95,3 +95,25 @@ int MPIR_async_handoff_irecv(void *buf, MPI_Aint count, MPI_Datatype datatype, i
     }
     return mpi_errno;
 }
+
+/* ---- persistent start ---- */
+
+/* MPID_Startall issues the real request into preq->u.persist.real_request and points
+ * preq->cc_ptr at its counter after a write barrier, or completes preq with the error in
+ * its status, where the wait finds it */
+static int issue_pstart(struct handoff_task *t)
+{
+    MPID_Startall(1, &t->u.pstart.preq);
+    return MPI_SUCCESS;
+}
+
+int MPIR_async_handoff_prequest_start(MPIR_Request * preq)
+{
+    struct handoff_task *t;
+    int mpi_errno = MPII_async_handoff_new_pstart(preq, &t);
+    if (mpi_errno == MPI_SUCCESS) {
+        t->issue = issue_pstart;
+        MPII_async_handoff_push(t);
+    }
+    return mpi_errno;
+}
