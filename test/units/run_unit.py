@@ -49,7 +49,7 @@ def main():
     parser.add_argument("--no-sanitize", action="store_true",
                         help="do not build with -fsanitize=address,undefined")
     parser.add_argument("--timeout", type=int, default=60,
-                        help="seconds before a test is killed (default: 60)")
+                        help="seconds before a test, build or probe is killed (default: 60)")
     parser.add_argument("--junit", metavar="FILE", help="also write the results as JUnit XML to FILE")
     opts = parser.parse_args()
     G.timeout = opts.timeout
@@ -192,25 +192,29 @@ def build_unit():
     cmd += ["-o", "t"] + srcs
 
     t0 = time.time()
-    ret = subprocess.run(cmd, encoding='utf-8', errors='replace',
-                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
+    ret = run_cmd(cmd)
+    output = ret.stdout + ret.stderr
     ok = ret.returncode == 0 and os.path.exists("t")
     if ok:
         # show warnings, if any
-        report(ok, "build", ret.stdout, time.time() - t0)
+        report(ok, "build", output, time.time() - t0)
     else:
-        report(ok, "build", ' '.join(cmd) + "\n" + ret.stdout, time.time() - t0)
+        if ret.returncode is None:
+            output = "timed out after %d seconds\n" % G.timeout + output
+        report(ok, "build", ' '.join(cmd) + "\n" + output, time.time() - t0)
     return ok
 
 def probe(flags, src="int main(void) { return 0; }\n"):
     """Return True if a test program builds and runs with the extra flags"""
     with open("probe.c", "w") as Out:
         Out.write(src)
-    ret = subprocess.run(G.cc + G.cflags + flags + ["-o", "probe", "probe.c"],
-                         stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    if ret.returncode == 0:
-        ret = subprocess.run(["./probe"], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
-    return ret.returncode == 0
+    for cmd in (G.cc + G.cflags + flags + ["-o", "probe", "probe.c"], ["./probe"]):
+        ret = run_cmd(cmd)
+        if ret.returncode is None:
+            print("# timed out after %d seconds: %s" % (G.timeout, ' '.join(cmd)))
+        if ret.returncode != 0:
+            return False
+    return True
 
 def probe_sanitizers():
     """Return the sanitizer flags if a test program builds and runs with them"""
@@ -253,8 +257,9 @@ def run_tests():
         report(ok, test['cmd'], diag, seconds)
 
 def run_cmd(cmd):
-    """Run a test command in its own process group; returncode is None if it timed out"""
-    proc = subprocess.Popen(cmd, shell=True, encoding='utf-8', errors='replace',
+    """Run a command (a shell string or an argument list) in its own process group;
+    returncode is None if it timed out"""
+    proc = subprocess.Popen(cmd, shell=isinstance(cmd, str), encoding='utf-8', errors='replace',
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             start_new_session=True)
     try:
