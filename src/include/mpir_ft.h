@@ -6,6 +6,40 @@
 #ifndef MPIR_FT_H_INCLUDED
 #define MPIR_FT_H_INCLUDED
 
+/* Fault tolerance (ULFM) for MPI_ANY_SOURCE receives, with MPIR_CVAR_ENABLE_FT.
+ *
+ * When a process of a communicator fails, a pending anysource receive on it
+ * may wait for a message that never comes. ULFM requires such a receive to
+ * report the failure until the user acknowledges it with
+ * MPIX_Comm_failure_ack. The device keeps that state per communicator:
+ * MPID_Comm_AS_enabled is false from the detection of a failure until the
+ * ack (ch3: comm->dev.anysource_enabled). MPIR marks the receives it posts
+ * with MPI_ANY_SOURCE (MPIR_REQUEST_FLAG__ANYSRC). An incomplete marked receive
+ * on such a communicator needs a user ack (MPIR_FT_ANYSRC_NEED_USER_ACK): the
+ * call returns an error code, which is how the user learns of the failure.
+ *
+ * The request paths check for it after each progress step, and react by
+ * pattern; each pattern has a macro below, so a call site only names it:
+ * - WAIT: a blocking wait cannot return the request pending, so it cancels
+ *   the receive and fails with MPIX_ERR_PROC_FAILED.
+ * - TEST, TESTANY: a test reports MPIX_ERR_PROC_FAILED_PENDING and keeps the
+ *   request, which may still match once the failure is acknowledged.
+ * - TEST_ARRAY: testall and testsome put the pending error in the status of
+ *   each such request and return MPI_ERR_IN_STATUS.
+ * - CHECK: waitall, waitany and waitsome note such a request while they scan;
+ *   on one they run the matching test, so they do not block in progress.
+ * - SENDRECV: fails the receive as WAIT does and cancels the send.
+ *
+ * Limits:
+ * - The check reads the communicator state when the waiter polls. A failure
+ *   acknowledged by another thread before that poll is never reported to a
+ *   receive that was pending at the failure.
+ * - After WAIT fails, the request is left uncompleted, and the caller skips
+ *   its completion processing.
+ * - Only RECV requests count; a persistent receive is not checked.
+ * - ch4 does not implement FT: its MPID_Comm_AS_enabled asserts.
+ */
+
 MPL_STATIC_INLINE_PREFIX int MPID_Comm_AS_enabled(MPIR_Comm *);
 extern int MPIR_CVAR_ENABLE_FT;
 
