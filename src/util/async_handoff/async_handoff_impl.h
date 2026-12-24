@@ -10,7 +10,8 @@
  * - mpir_async_handoff.c: the task queue, the completion of tasks and the progress hook
  *   that issues them;
  * - mpir_async_handoff_ops.c: the operations, each with its arguments, its API and its
- *   issue function. */
+ *   issue function;
+ * - mpir_async_handoff_request.c: the handles of handoff requests. */
 
 struct handoff_send {
     const void *buf;
@@ -50,5 +51,10 @@ struct handoff_task {
 
 /* mpir_async_handoff.c: the ops fill in issue and u, then call this */
 int MPII_async_handoff_run_blocking(struct handoff_task *t, MPI_Status * status);
+
+/* mpir_async_handoff_request.c */
+void MPII_async_handoff_request_init(void);
+void MPII_async_handoff_request_finalize(void);
+void MPII_async_handoff_request_unmap(MPIR_Request * req);
 
 #endif /* ASYNC_HANDOFF_IMPL_H_INCLUDED */

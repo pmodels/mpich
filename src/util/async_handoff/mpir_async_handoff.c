@@ -61,6 +61,8 @@ int MPIR_async_handoff_init(void)
     MPIR_ERR_CHECK(mpi_errno);
     MPIR_Progress_hook_activate(handoff_hook_id);
 
+    MPII_async_handoff_request_init();
+
   fn_exit:
     return mpi_errno;
   fn_fail:
@@ -74,6 +76,8 @@ int MPIR_async_handoff_finalize(void)
         MPIR_Progress_hook_deactivate(handoff_hook_id);
         MPIR_Progress_hook_deregister(handoff_hook_id);
         handoff_hook_id = -1;
+
+        MPII_async_handoff_request_finalize();
     }
     return MPI_SUCCESS;
 }
@@ -123,6 +127,18 @@ int MPII_async_handoff_run_blocking(struct handoff_task *t, MPI_Status * status)
         cpu_pause();
     }
     return t->mpi_errno;
+}
+
+/* ---- handoff requests ---- */
+
+/* Called when the last reference of a handoff request is released */
+void MPIR_async_handoff_request_free(MPIR_Request * req)
+{
+    MPII_async_handoff_request_unmap(req);
+    if (req->comm) {
+        MPIR_Comm_release(req->comm);
+    }
+    MPL_free(req);
 }
 
 /* ---- progress thread side ---- */

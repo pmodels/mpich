@@ -278,6 +278,14 @@ void MPIR_Persist_coll_free_cb(MPIR_Request * request);
 #define MPIR_MAX_VCIS REQUEST_POOL_MAX
 #define MPIR_REQUEST_NUM_POOLS REQUEST_POOL_MAX
 
+/* Pool MPIR_ASYNC_HANDOFF_POOL holds no MPIR_Request objects: its handles name handoff
+ * requests (mpir_async_handoff.h), which these functions create, map and free. */
+#define MPIR_ASYNC_HANDOFF_POOL (MPIR_REQUEST_NUM_POOLS - 1)
+MPIR_Request *MPIR_async_handoff_request_create(MPIR_Request_kind_t kind, int ref_count,
+                                                size_t size);
+MPIR_Request *MPIR_async_handoff_request_ptr(int blk, int idx);
+void MPIR_async_handoff_request_free(MPIR_Request * req);
+
 #define MPIR_REQUEST_POOL_FROM_HANDLE(handle) (((handle) & REQUEST_POOL_FLAG) ? \
     (((handle) & REQUEST_POOL_MASK) >> REQUEST_POOL_SHIFT) : 0)
 #define MPIR_REQUEST_POOL(req_) MPIR_REQUEST_POOL_FROM_HANDLE((req_)->handle)
@@ -310,7 +318,11 @@ extern MPIR_Request MPIR_Request_direct[MPIR_REQUEST_PREALLOC];
                 blk = ((a) & REQUEST_BLOCK_MASK) >> REQUEST_BLOCK_SHIFT; \
             } \
             idx = ((a) & REQUEST_OBJECT_MASK) >> REQUEST_OBJECT_SHIFT; \
-            ptr = ((MPIR_Request *) MPIR_Request_mem[pool].indirect[blk]) + idx; \
+            if (pool == MPIR_ASYNC_HANDOFF_POOL) { \
+                ptr = MPIR_async_handoff_request_ptr(blk, idx); \
+            } else { \
+                ptr = ((MPIR_Request *) MPIR_Request_mem[pool].indirect[blk]) + idx; \
+            } \
             break; \
         default: \
             ptr = NULL; \
@@ -565,6 +577,15 @@ static inline void MPIR_Request_free_with_safety(MPIR_Request * req,
     }
 
     int pool = MPIR_REQUEST_POOL(req);
+
+    if (pool == MPIR_ASYNC_HANDOFF_POOL) {
+        int inuse;
+        MPIR_Request_release_ref(req, &inuse);
+        if (inuse == 0) {
+            MPIR_async_handoff_request_free(req);
+        }
+        return;
+    }
 
     if (need_safety) {
         MPID_THREAD_VCI_ENTER(pool);
