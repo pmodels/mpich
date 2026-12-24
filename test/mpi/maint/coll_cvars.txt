@@ -48,6 +48,7 @@ tests:
             allgatherv4 4 timeLimit=600
             coll_layouts 9
             coll_layouts 5 arg=-n=600
+            allgatherv_displs 7
         persistent:
             p_allgatherv 10
     allreduce:

@@ -15,6 +15,7 @@ noinst_PROGRAMS =      \
     allgatherv2        \
     allgatherv3        \
     allgatherv4        \
+    allgatherv_displs  \
     allgather_struct   \
     allred             \
     allred2            \

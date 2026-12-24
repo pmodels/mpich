@@ -176,7 +176,7 @@ fails, the next sibling is tried. A leaf is an `algorithm=` key.
 | `any` | Always true. Every object except an `algorithm=` leaf must have `any` as its last key, so a search never runs past the last case. |
 | `algorithm=MPIR_Barrier_intra_k_dissemination` | Leaf. Its object holds the algorithm's extra parameters, e.g. `{"k": 2}`, or is `{}` to take them from the algorithm's parameter tree; see below. |
 | `"call=my-bcast"` | A string value in place of an object: continue the search in that named subtree, which must have a free name (see "Names" below). |
-| `"dispatch(200)"` | A string value in place of an object, in a restriction set or a subtree it calls: select the restriction set of the call again, leaving out the restrictions in the mask (nonzero, lowercase hex). See "Restriction sets and the dispatch" below. |
+| `"dispatch(100)"` | A string value in place of an object, in a restriction set or a subtree it calls: select the restriction set of the call again, leaving out the restrictions in the mask (nonzero, lowercase hex). See "Restriction sets and the dispatch" below. |
 | `"error"` | A string value in place of an object: end the search without an algorithm, e.g. `"any": "error"` after a list that should cover every case. The collective returns an error. |
 
 The file is a dictionary of named subtrees:
@@ -218,7 +218,7 @@ The file is a dictionary of named subtrees:
 |---|---|
 | `auto` | Not used (the legacy routing): `name=auto` cannot be defined. |
 | `main` | Not used: `name=main` cannot be defined. |
-| `<coll>-<intra\|inter>-<mask>` | Reserved: a restriction set, e.g. `bcast-intra-0` or `bcast-intra-210`. |
+| `<coll>-<intra\|inter>-<mask>` | Reserved: a restriction set, e.g. `bcast-intra-0` or `bcast-intra-110`. |
 | `<coll>-<intra\|inter>-<mask>-<xxx>` | Reserved: a variant of that set, tuned under the restriction `xxx_coll`, e.g. `bcast-intra-0-gpu` for `gpu_coll`. |
 | `params-<algorithm>-<mask>[-<xxx>]` | Reserved: a parameter tree of the algorithm, e.g. `params-MPIR_Allreduce_intra_recexch-0`; see "Parameter trees" below. |
 | anything else | A free name: the user's own subtree, reached only by an explicit `call=`. |
@@ -232,12 +232,12 @@ the `restrictions:` section of `coll_algorithms.txt`, in lowercase hex
 without `0x` or leading zeros. Any name that starts with a collective type
 name, a dash and hex digits, ending there or followed by a dash, has the
 reserved form, and loading fails unless it is a valid set name: the mask is
-canonical (`bcast-intra-800`, not `bcast-intra-0800`), each suffix `-xxx`
+canonical (`bcast-intra-400`, not `bcast-intra-0400`), each suffix `-xxx`
 names a restriction `xxx_coll` (in the order of their bits), the restrictions
 in the mask and the variants are ones the collective defines (e.g. not
 `inplace` for bcast, not `gpu_coll` for gatherv), the set does not have both a
 `_coll` and a `_local` restriction, and a variant is not also in the mask
-(not `bcast-intra-800-gpu`). A typo therefore cannot turn a tuned set
+(not `bcast-intra-400-gpu`). A typo therefore cannot turn a tuned set
 into a free subtree that nothing reaches. Old names such as
 `bcast-intra-auto` or `bcast-intra-main` are free names.
 
@@ -246,8 +246,8 @@ into a free subtree that nothing reaches. Old names such as
 A restriction set is the subtree for the calls where the restrictions in its
 mask hold. Restrictions are positive conditions, so the algorithms that a
 set may select also run where more restrictions hold. Each set must select
-only algorithms whose restrictions hold under its mask: `bcast-intra-200` may
-select `release_gather` (restriction 9, `MPIDI_CH4_release_gather`),
+only algorithms whose restrictions hold under its mask: `bcast-intra-100` may
+select `release_gather` (restriction 8, `MPIDI_CH4_release_gather`),
 `bcast-intra-0` may not; an algorithm selected where its restriction does not
 hold can fail or hang (e.g. `release_gather` before its shared memory exists).
 The tree can still test any condition, restrictions included.
@@ -280,23 +280,23 @@ evaluation and a scan of its sets that stops at the first one that matches.
 {
     "name=bcast-intra-0":   { "msg_size(16384)": { "algorithm=MPIR_Bcast_intra_binomial": {} },
                               "any": { "algorithm=MPIR_Bcast_intra_scatter_ring_allgather": {} } },
-    "name=bcast-intra-200": { "msg_size(262144)": { "algorithm=MPIDI_POSIX_mpi_bcast_release_gather": {} },
-                              "any": "dispatch(200)" },
+    "name=bcast-intra-100": { "msg_size(262144)": { "algorithm=MPIDI_POSIX_mpi_bcast_release_gather": {} },
+                              "any": "dispatch(100)" },
     "name=bcast-intra-10":  { "msg_size(65536)": "dispatch(10)",
                               "any": { "algorithm=MPIR_Bcast_intra_smp": {} } },
-    "name=bcast-intra-210": "dispatch(200)"
+    "name=bcast-intra-110": "dispatch(100)"
 }
 ```
 
-Here `0x10` is `hierarchical` (bit 4) and `0x200` is
-`MPIDI_CH4_release_gather` (bit 9). The bit numbers in these examples may be
+Here `0x10` is `hierarchical` (bit 4) and `0x100` is
+`MPIDI_CH4_release_gather` (bit 8). The bit numbers in these examples may be
 out of date: a restriction's bit is its index in `coll_algorithms.txt`, which
 changes when restrictions are removed, so read the current index there. A comm
-on one node where release_gather can run gets `200`; a comm on several nodes
+on one node where release_gather can run gets `100`; a comm on several nodes
 with several ranks per node gets `10`; any other comm, e.g. one rank per node
 or release_gather unavailable under `MPI_THREAD_MULTIPLE`, gets `0`. Without
-`bcast-intra-210`, a call where both hold would take `200`, the larger mask;
-here it takes what `10` takes. `bcast-intra-200`
+`bcast-intra-110`, a call where both hold would take `100`, the larger mask;
+here it takes what `10` takes. `bcast-intra-100`
 falls back to `bcast-intra-0` for large messages by leaving its restriction
 out. csel_tuner (https://github.com/hzhou-muse/csel_tuner)
 writes files of this shape, with one set per restriction set it measured.
@@ -621,8 +621,8 @@ sets two flags, which two restrictions read:
 
 | Restriction | Flag | Holds when |
 |---|---|---|
-| 10 `gpu_local` | `MPIR_COLL_SIG_FLAG__GPU_LOCAL` | a buffer is device memory (`MPL_gpu_attr_is_dev`) |
-| 11 `gpu_coll` | `MPIR_COLL_SIG_FLAG__GPU_COLL` | every buffer is device memory (`MPL_gpu_attr_is_dev`) and `MPIR_CVAR_ENABLE_GPU_COLL` is on |
+| 9 `gpu_local` | `MPIR_COLL_SIG_FLAG__GPU_LOCAL` | a buffer is device memory (`MPL_gpu_attr_is_dev`) |
+| 10 `gpu_coll` | `MPIR_COLL_SIG_FLAG__GPU_COLL` | every buffer is device memory (`MPL_gpu_attr_is_dev`) and `MPIR_CVAR_ENABLE_GPU_COLL` is on |
 
 Buffers that are neither host nor device memory, such as registered host or
 managed memory, count as host memory here: the CPU can access them, so the
@@ -646,17 +646,17 @@ must reach the same algorithm:
   `inner: $coll-intra@comm[<name>_local=0]`. Only algorithms clear a flag.
 
 A local set, a restriction set with a `_local` restriction such as
-`bcast-intra-400` (`gpu_local`), is where the dispatch goes first when the
+`bcast-intra-200` (`gpu_local`), is where the dispatch goes first when the
 restriction holds. It can split on conditions that are the same on every rank
 (`msg_size`, `comm_size`, ...), and each leaf is the restricted algorithm or
 a `dispatch(<mask>)` that leaves out its local restriction, and only local
-ones, e.g. `dispatch(400)`: that is where the ranks without the restriction
+ones, e.g. `dispatch(200)`: that is where the ranks without the restriction
 go. So all ranks reach the same algorithm, and it cannot loop.
 
 ```
-"name=reduce-intra-400": {
+"name=reduce-intra-200": {
     "msg_size(4096)": { "algorithm=MPIR_Coll_buffer_swap": {} },
-    "any": "dispatch(400)"
+    "any": "dispatch(200)"
 }
 ```
 
@@ -676,7 +676,7 @@ its mask whose `dispatch(<mask>)` leaves it out, so without such a set the
 `-gpu` sets are never selected:
 
 ```
-"name=bcast-intra-800": "dispatch(800)"
+"name=bcast-intra-400": "dispatch(400)"
 ```
 
 A set with `gpu_coll` in its mask is also where an algorithm restricted on
@@ -718,7 +718,7 @@ default tree does not use it; a tuning file opts in with local sets, e.g. for
 bcast:
 
 ```
-"name=bcast-intra-400": { "algorithm=MPIR_Coll_buffer_swap": {} }
+"name=bcast-intra-200": { "algorithm=MPIR_Coll_buffer_swap": {} }
 ```
 
 An algorithm with `gpu_swap: 1` gets the same swap for itself: its

@@ -36,23 +36,25 @@ MPIR_TSP_Iallgatherv_sched_intra_brucks(const void *sendbuf, MPI_Aint sendcount,
     int nphases = 0;
     int n_invtcs = 0;
     int src, dst, p_of_k = 0;   /* largest power of k that is (strictly) smaller than 'size' */
-    int total_recvcount = 0;
+    MPI_Aint total_recvcount = 0;
     int delta = 1;
 
-    int is_inplace, rank, size, max;
+    int is_inplace, is_displs_ordered, rank, size, max;
     MPI_Aint recvtype_extent;
 
     int *recv_id = NULL;
     MPI_Aint *recv_index = NULL;
-    int *scount_lookup = NULL;
+    MPI_Aint *scount_lookup = NULL;
     MPIR_CHKLMEM_DECL();
     void *tmp_recvbuf = NULL;
-    int **s_counts = NULL;
-    int **r_counts = NULL;
-    int tmp_sum = 0;
-    int idx = 0, vtx_id;
+    MPI_Aint **s_counts = NULL;
+    MPI_Aint **r_counts = NULL;
+    MPI_Aint tmp_sum = 0;
+    MPI_Aint idx = 0;
+    int vtx_id;
     int prev_delta = 0;
-    int count_length, top_count, bottom_count, left_count;
+    int count_length, left_count;
+    MPI_Aint top_count, bottom_count;
     MPIR_FUNC_ENTER;
 
     int mpi_errno = MPI_SUCCESS;
@@ -81,7 +83,7 @@ MPIR_TSP_Iallgatherv_sched_intra_brucks(const void *sendbuf, MPI_Aint sendcount,
 
     /* if nphases=0 then no recv_id needed */
     MPIR_CHKLMEM_MALLOC(recv_id, sizeof(int) * nphases * (k - 1));
-    MPIR_CHKLMEM_MALLOC(scount_lookup, sizeof(int) * nphases);
+    MPIR_CHKLMEM_MALLOC(scount_lookup, sizeof(MPI_Aint) * nphases);
 
     /* To store the index to receive in various phases and steps within */
     MPIR_CHKLMEM_MALLOC(recv_index, sizeof(MPI_Aint) * nphases * (k - 1));
@@ -89,25 +91,28 @@ MPIR_TSP_Iallgatherv_sched_intra_brucks(const void *sendbuf, MPI_Aint sendcount,
     for (i = 0; i < size; i++)
         total_recvcount += recvcounts[i];
 
-    if (rank == 0)
+    /* rank 0 receives the blocks in rank order, so it only needs a temporary buffer when recvbuf
+     * has a different layout */
+    is_displs_ordered = MPII_Iallgatherv_is_displs_ordered(size, recvcounts, displs);
+    if (rank == 0 && is_displs_ordered)
         tmp_recvbuf = recvbuf;
     else
         tmp_recvbuf = MPIR_TSP_sched_alloc_buffer(total_recvcount, recvtype, sched);
     MPIR_ERR_CHKANDJUMP(!tmp_recvbuf, mpi_errno, MPI_ERR_OTHER, "**nomem");
 
 
-    r_counts = (int **) MPL_malloc(sizeof(int *) * nphases, MPL_MEM_COLL);
+    r_counts = (MPI_Aint **) MPL_malloc(sizeof(MPI_Aint *) * nphases, MPL_MEM_COLL);
     if (nphases > 0)
         MPIR_ERR_CHKANDJUMP(!r_counts, mpi_errno, MPI_ERR_OTHER, "**nomem");
 
-    s_counts = (int **) MPL_malloc(sizeof(int *) * nphases, MPL_MEM_COLL);
+    s_counts = (MPI_Aint **) MPL_malloc(sizeof(MPI_Aint *) * nphases, MPL_MEM_COLL);
     if (nphases > 0)
         MPIR_ERR_CHKANDJUMP(!s_counts, mpi_errno, MPI_ERR_OTHER, "**nomem");
 
     for (i = 0; i < nphases; i++) {
-        r_counts[i] = (int *) MPL_malloc(sizeof(int) * (k - 1), MPL_MEM_COLL);
+        r_counts[i] = (MPI_Aint *) MPL_malloc(sizeof(MPI_Aint) * (k - 1), MPL_MEM_COLL);
         MPIR_ERR_CHKANDJUMP(!r_counts[i], mpi_errno, MPI_ERR_OTHER, "**nomem");
-        s_counts[i] = (int *) MPL_malloc(sizeof(int) * (k - 1), MPL_MEM_COLL);
+        s_counts[i] = (MPI_Aint *) MPL_malloc(sizeof(MPI_Aint) * (k - 1), MPL_MEM_COLL);
         MPIR_ERR_CHKANDJUMP(!s_counts[i], mpi_errno, MPI_ERR_OTHER, "**nomem");
     }
 
@@ -173,7 +178,7 @@ MPIR_TSP_Iallgatherv_sched_intra_brucks(const void *sendbuf, MPI_Aint sendcount,
     }
 
     /* Step1: copy own data from sendbuf to top of recvbuf */
-    if (is_inplace && rank != 0)
+    if (is_inplace && tmp_recvbuf != recvbuf)
         mpi_errno = MPIR_TSP_sched_localcopy((char *) recvbuf + displs[rank] * recvtype_extent,
                                              recvcounts[rank], recvtype, tmp_recvbuf,
                                              recvcounts[rank], recvtype, sched, 0, NULL, &vtx_id);
@@ -218,10 +223,10 @@ MPIR_TSP_Iallgatherv_sched_intra_brucks(const void *sendbuf, MPI_Aint sendcount,
     mpi_errno = MPIR_TSP_sched_fence(sched);
     MPIR_ERR_CHECK(mpi_errno);
 
-    /* No shift required for rank 0 */
-    if (rank != 0) {
+    /* No shift required if the data is already in recvbuf */
+    if (tmp_recvbuf != recvbuf) {
         idx = 0;
-        if (MPII_Iallgatherv_is_displs_ordered(size, recvcounts, displs)) {
+        if (is_displs_ordered) {
             /* Calculate idx(same as count) till 0th rank's data */
             for (i = 0; i < (size - rank); i++)
                 idx += recvcounts[(rank + i) % size];

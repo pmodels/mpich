@@ -274,31 +274,6 @@ MPL_STATIC_INLINE_PREFIX bool MPIR_Csel_block_regular(MPIR_Csel_coll_sig_s * col
     return true;
 }
 
-MPL_STATIC_INLINE_PREFIX bool MPIR_Csel_displs_ordered(MPIR_Csel_coll_sig_s * coll_sig,
-                                                       bool * is_comm_const)
-{
-    const MPI_Aint *counts = NULL;
-    const MPI_Aint *displs = NULL;
-    switch (coll_sig->coll_type) {
-          COLL_TYPE_ALL_CASE(ALLGATHERV):
-            counts = coll_sig->u.allgatherv.recvcounts;
-            displs = coll_sig->u.allgatherv.displs;
-            break;
-        default:
-            *is_comm_const = true;
-            return false;
-    }
-
-    *is_comm_const = false;
-    MPI_Aint pos = 0;
-    for (int i = 0; i < coll_sig->comm_ptr->local_size; i++) {
-        if (pos != displs[i])
-            return false;
-        pos += counts[i];
-    }
-    return true;
-}
-
 /* The collectives where every rank passes MPI_IN_PLACE when one does, so the value is the same
  * on every rank of the call. Not defined for the rooted ones (gather, gatherv, scatter, scatterv,
  * reduce): there MPI_IN_PLACE is given at the root only, so the value would differ between ranks

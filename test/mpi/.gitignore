@@ -47,6 +47,7 @@
 /coll/allgatherv2
 /coll/allgatherv3
 /coll/allgatherv4
+/coll/allgatherv_displs
 /coll/allred
 /coll/allred2
 /coll/allred3

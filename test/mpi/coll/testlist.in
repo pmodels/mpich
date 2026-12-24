@@ -37,6 +37,8 @@ allgather3 10
 allgatherv2 10
 allgatherv3 10
 allgatherv4 4
+allgatherv_displs 4
+allgatherv_displs 7
 allgather_struct 10
 bcasttest 4
 bcasttest 8
