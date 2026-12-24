@@ -192,6 +192,7 @@ typedef struct MPIR_Stream MPIR_Stream;
 #include "mpir_group.h"
 #include "mpir_comm.h"
 #include "mpir_request.h"
+#include "mpir_ft.h"
 #include "mpir_progress_hook.h"
 #include "mpir_win.h"
 #include "mpir_coll.h"
