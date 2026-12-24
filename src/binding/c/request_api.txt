@@ -110,14 +110,13 @@ MPI_Request_get_status_some:
 MPI_Start:
     .desc: Initiates a communication with a persistent request handle
 {
-    mpi_errno = MPID_Startall(1, &request_ptr);
+    mpi_errno = MPIR_Startall_impl(1, &request_ptr);
     if (mpi_errno != MPI_SUCCESS)
         goto fn_fail;
 }
 
 MPI_Startall:
     .desc: Starts a collection of persistent requests
-    .impl: mpid
 
 MPI_Status_get_error:
     .desc: Get MPI_ERROR field from the status
