@@ -72,6 +72,10 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_prequest_start(MPIR_Request * preq)
     if (mpi_errno == MPI_SUCCESS) {
         preq->status.MPI_ERROR = MPI_SUCCESS;
         if (preq->u.persist.real_request) {
+            /* With the async handoff, this runs on the async thread while another thread
+             * waits on preq. The write barrier makes real_request visible before the switch
+             * of cc_ptr; it pairs with the read barrier in MPIR_Request_is_complete. */
+            MPL_atomic_write_barrier();
             preq->cc_ptr = &preq->u.persist.real_request->cc;
         } else {
             preq->cc_ptr = &preq->cc;

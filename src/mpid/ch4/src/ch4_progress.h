@@ -297,6 +297,11 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_progress_test(MPID_Progress_state * state)
 #endif
 
     if (MPIDI_skip_progress(state)) {
+        /* The async thread may switch the cc_ptr of a handoff request this thread waits on
+         * (see mpir_async_handoff.c). The compiler barrier makes the caller's loop reload
+         * cc_ptr on each check instead of keeping it in a register; a hardware barrier is
+         * not needed, since a late view of the switch only delays the wait. */
+        MPL_atomic_compiler_barrier();
         goto fn_exit;
     }
 
@@ -393,6 +398,8 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_progress_test_vci(int vci)
     /* callers yield the VCI lock between calls, so the progress thread can poll */
     if (!MPIDI_VCI_IS_EXPLICIT(vci) && MPL_atomic_relaxed_load_int(&MPIR_async_progress.active) &&
         !MPIR_is_progress_thread) {
+        /* see the compiler barrier in MPIDI_progress_test */
+        MPL_atomic_compiler_barrier();
         return MPI_SUCCESS;
     }
 
