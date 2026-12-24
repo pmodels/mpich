@@ -45,6 +45,15 @@ extern MPIR_Thread_info_t MPIR_ThreadInfo;
 #define MPIR_IS_THREADED    0
 #endif
 
+/* active is set while the default async progress thread runs. Other threads then leave
+ * the polling of the implicit VCIs to it. It is read on hot paths by every thread, so it
+ * has a cache line to itself. */
+struct MPIR_async_progress_state {
+    MPL_atomic_int_t active;
+} MPL_ATTR_ALIGNED(MPL_CACHELINE_SIZE);
+extern struct MPIR_async_progress_state MPIR_async_progress;
+extern MPL_TLS int MPIR_is_progress_thread;
+
 /* ------------------------------------------------------------ */
 /* Global thread model, used for non-performance-critical paths */
 /* CONSIDER:
