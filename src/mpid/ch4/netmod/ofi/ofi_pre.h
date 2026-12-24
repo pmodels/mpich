@@ -418,6 +418,9 @@ typedef struct {
      * supply automatic progress. This can make a big performance difference when doing
      * large, non-contiguous RMA operations. */
     int progress_counter;
+
+    /* RMA get traffic control state, created at the first get when enabled (ofi_rma_tc.c) */
+    struct MPIDI_OFI_tc *tc;
 } MPIDI_OFI_win_t;
 
 /* Maximum number of network interfaces CH4 can support. */

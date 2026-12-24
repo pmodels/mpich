@@ -110,6 +110,10 @@ int MPIDIG_get_acc_dt_target_msg_cb(void *am_hdr, void *data, MPI_Aint in_data_s
                                     uint32_t attr, MPIR_Request ** req);
 int MPIDIG_get_target_msg_cb(void *am_hdr, void *data, MPI_Aint in_data_sz,
                              uint32_t attr, MPIR_Request ** req);
+int MPIDIG_get_batch_target_msg_cb(void *am_hdr, void *data, MPI_Aint in_data_sz,
+                                   uint32_t attr, MPIR_Request ** req);
+int MPIDIG_get_batch(MPIR_Win * win, int target_rank, int n, void *const *origin_ptrs,
+                     MPIDIG_get_batch_desc_t * descs, int vci, MPIR_Request ** sreq_ptr);
 int MPIDIG_get_ack_target_msg_cb(void *am_hdr, void *data, MPI_Aint in_data_sz,
                                  uint32_t attr, MPIR_Request ** req);
 int MPIDIG_tag_get_complete(MPIR_Request * req, MPI_Status * status);

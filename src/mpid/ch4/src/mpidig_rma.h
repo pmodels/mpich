@@ -202,6 +202,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDIG_do_get(void *origin_addr, MPI_Aint origin_co
     MPIDIG_REQUEST(sreq, datatype) = origin_datatype;
     MPIDIG_REQUEST(sreq, u.origin.target_datatype) = target_datatype;
     MPIDIG_REQUEST(sreq, u.origin.target_rank) = target_rank;
+    MPIDIG_REQUEST(sreq, u.origin.batch) = NULL;
     MPIR_Datatype_add_ref_if_not_builtin(origin_datatype);
     MPIR_Datatype_add_ref_if_not_builtin(target_datatype);
 
