@@ -178,6 +178,10 @@ MPL_STATIC_INLINE_PREFIX int MPID_Recv(void *buf,
                                        MPIR_Comm * comm,
                                        int attr, MPI_Status * status, MPIR_Request ** request)
 {
+    if (MPIR_async_handoff_active(comm)) {
+        *request = NULL;
+        return MPIR_async_handoff_recv(buf, count, datatype, rank, tag, comm, attr, status);
+    }
     return MPID_Irecv(buf, count, datatype, rank, tag, comm, attr, request);
 }
 
