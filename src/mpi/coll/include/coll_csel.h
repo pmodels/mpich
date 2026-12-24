@@ -140,14 +140,16 @@ MPL_STATIC_INLINE_PREFIX int MPIR_Csel_ppn(MPIR_Csel_coll_sig_s * coll_sig)
     case MPIR_CSEL_COLL_TYPE__INTRA_  ## NAME: \
     case MPIR_CSEL_COLL_TYPE__INTRA_I ## NAME
 
-/* the mean of a recvcounts array, at least 1 when any count is nonzero */
-MPL_STATIC_INLINE_PREFIX MPI_Aint MPIR_Csel_mean_count(const MPI_Aint * counts, int n)
+/* the mean of a recvcounts array times elem_size, rounded up, so it is at least 1 when any count
+ * is nonzero */
+MPL_STATIC_INLINE_PREFIX MPI_Aint MPIR_Csel_mean_count(const MPI_Aint * counts, int n,
+                                                       MPI_Aint elem_size)
 {
     MPI_Aint sum = 0;
     for (int i = 0; i < n; i++) {
         sum += counts[i];
     }
-    return (sum + n - 1) / n;
+    return (sum * elem_size + n - 1) / n;
 }
 
 /* The message size in bytes. Only applicable to coll_types that every rank can have the same
@@ -183,8 +185,11 @@ MPL_STATIC_INLINE_PREFIX MPI_Aint MPIR_Csel_msg_size(MPIR_Csel_coll_sig_s * coll
             count = coll_sig->u.allgather.recvcount;
             break;
           COLL_TYPE_INTRA_CASE(ALLGATHERV):
-            datatype = coll_sig->u.allgatherv.recvtype;
-            count = MPIR_Csel_mean_count(coll_sig->u.allgatherv.recvcounts, comm_size);
+            /* the mean of the bytes, not of the elements: the ranks may use datatypes of
+             * different sizes, and the rounded value must be the same on all of them */
+            MPIR_Datatype_get_size_macro(coll_sig->u.allgatherv.recvtype, type_size);
+            datatype = MPIR_BYTE_INTERNAL;
+            count = MPIR_Csel_mean_count(coll_sig->u.allgatherv.recvcounts, comm_size, type_size);
             break;
           COLL_TYPE_ALL_CASE(GATHER):
             /* the receive side is valid only at the root, the send side elsewhere and at an
@@ -212,7 +217,7 @@ MPL_STATIC_INLINE_PREFIX MPI_Aint MPIR_Csel_msg_size(MPIR_Csel_coll_sig_s * coll
             break;
           COLL_TYPE_INTRA_CASE(REDUCE_SCATTER):
             datatype = coll_sig->u.reduce_scatter.datatype;
-            count = MPIR_Csel_mean_count(coll_sig->u.reduce_scatter.recvcounts, comm_size);
+            count = MPIR_Csel_mean_count(coll_sig->u.reduce_scatter.recvcounts, comm_size, 1);
             break;
           COLL_TYPE_ALL_CASE(REDUCE_SCATTER_BLOCK):
             datatype = coll_sig->u.reduce_scatter_block.datatype;

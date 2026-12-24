@@ -15,7 +15,6 @@ int MPIR_TSP_Ialltoallv_sched_intra_inplace(const void *sendbuf, const MPI_Aint 
 {
     int mpi_errno = MPI_SUCCESS;
     MPI_Aint recv_extent;
-    MPI_Aint recv_lb, true_extent;
     int nranks, rank, nvtcs;
     int i, dst, send_id, recv_id, dtcopy_id = -1, vtcs[2];
     void *tmp_buf = NULL;
@@ -25,8 +24,6 @@ int MPIR_TSP_Ialltoallv_sched_intra_inplace(const void *sendbuf, const MPI_Aint 
     MPIR_COMM_RANK_SIZE(comm, rank, nranks);
 
     MPIR_Datatype_get_extent_macro(recvtype, recv_extent);
-    MPIR_Type_get_true_extent_impl(recvtype, &recv_lb, &true_extent);
-    recv_extent = MPL_MAX(recv_extent, true_extent);
 
     MPI_Aint max_count;
     max_count = 0;
@@ -34,7 +31,7 @@ int MPIR_TSP_Ialltoallv_sched_intra_inplace(const void *sendbuf, const MPI_Aint 
         max_count = MPL_MAX(max_count, recvcounts[i]);
     }
 
-    tmp_buf = MPIR_TSP_sched_malloc(max_count * recv_extent, sched);
+    tmp_buf = MPIR_TSP_sched_alloc_buffer(max_count, recvtype, sched);
 
     for (i = 0; i < nranks; ++i) {
         if (rank != i) {

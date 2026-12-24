@@ -22,6 +22,74 @@
  * Myrinet and IBM SP).
  */
 
+/* Run the ring on bytes. The pipeline chunks must be the same on all ranks, but the ranks may
+ * use datatypes with different sizes and layouts, so they can only be a number of bytes. */
+static int allgatherv_ring_bytes(const void *sendbuf, MPI_Aint sendcount, MPI_Datatype sendtype,
+                                 void *recvbuf, const MPI_Aint * recvcounts,
+                                 const MPI_Aint * displs, MPI_Datatype recvtype,
+                                 MPIR_Comm * comm_ptr, int coll_attr)
+{
+    int mpi_errno = MPI_SUCCESS;
+    int comm_size, rank, is_contig;
+    MPI_Aint extent, size, true_lb, total;
+    MPI_Aint *byte_counts, *byte_displs;
+    char *buf;
+    MPIR_CHKLMEM_DECL();
+
+    MPIR_COMM_RANK_SIZE(comm_ptr, rank, comm_size);
+    MPIR_Datatype_get_extent_macro(recvtype, extent);
+    MPIR_Datatype_get_size_macro(recvtype, size);
+    MPIR_Datatype_get_true_lb(recvtype, &true_lb);
+    MPIR_Datatype_is_contig(recvtype, &is_contig);
+
+    MPIR_CHKLMEM_MALLOC(byte_counts, comm_size * sizeof(MPI_Aint));
+    MPIR_CHKLMEM_MALLOC(byte_displs, comm_size * sizeof(MPI_Aint));
+    total = 0;
+    for (int i = 0; i < comm_size; i++) {
+        byte_counts[i] = recvcounts[i] * size;
+        byte_displs[i] = is_contig ? displs[i] * extent : total;
+        total += byte_counts[i];
+    }
+
+    /* a noncontiguous recvbuf is received packed */
+    if (is_contig) {
+        buf = (char *) recvbuf + true_lb;
+    } else {
+        MPIR_CHKLMEM_MALLOC(buf, total);
+    }
+
+    bool is_inplace = (sendbuf == MPI_IN_PLACE);
+    if (is_inplace) {
+        sendbuf = (char *) recvbuf + displs[rank] * extent;
+        sendcount = recvcounts[rank];
+        sendtype = recvtype;
+    }
+    if (!is_inplace || !is_contig) {
+        mpi_errno = MPIR_Localcopy(sendbuf, sendcount, sendtype, buf + byte_displs[rank],
+                                   byte_counts[rank], MPIR_BYTE_INTERNAL);
+        MPIR_ERR_CHECK(mpi_errno);
+    }
+
+    mpi_errno = MPIR_Allgatherv_intra_ring(MPI_IN_PLACE, 0, MPI_DATATYPE_NULL, buf, byte_counts,
+                                           byte_displs, MPIR_BYTE_INTERNAL, comm_ptr, coll_attr);
+    MPIR_ERR_CHECK(mpi_errno);
+
+    if (!is_contig) {
+        for (int i = 0; i < comm_size; i++) {
+            mpi_errno = MPIR_Localcopy(buf + byte_displs[i], byte_counts[i], MPIR_BYTE_INTERNAL,
+                                       (char *) recvbuf + displs[i] * extent, recvcounts[i],
+                                       recvtype);
+            MPIR_ERR_CHECK(mpi_errno);
+        }
+    }
+
+  fn_exit:
+    MPIR_CHKLMEM_FREEALL();
+    return mpi_errno;
+  fn_fail:
+    goto fn_exit;
+}
+
 int MPIR_Allgatherv_intra_ring(const void *sendbuf,
                                MPI_Aint sendcount,
                                MPI_Datatype sendtype,
@@ -33,7 +101,7 @@ int MPIR_Allgatherv_intra_ring(const void *sendbuf,
     int comm_size, rank, i, left, right;
     int mpi_errno = MPI_SUCCESS;
     MPI_Status status;
-    MPI_Aint recvtype_extent;
+    MPI_Aint recvtype_extent, recvtype_size;
     MPI_Aint total_count;
 
     MPIR_COMM_RANK_SIZE(comm_ptr, rank, comm_size);
@@ -42,10 +110,27 @@ int MPIR_Allgatherv_intra_ring(const void *sendbuf,
     for (i = 0; i < comm_size; i++)
         total_count += recvcounts[i];
 
-    if (total_count == 0)
+    MPIR_Datatype_get_extent_macro(recvtype, recvtype_extent);
+    MPIR_Datatype_get_size_macro(recvtype, recvtype_size);
+
+    if (total_count == 0 || recvtype_size == 0)
         goto fn_exit;
 
-    MPIR_Datatype_get_extent_macro(recvtype, recvtype_extent);
+    MPI_Aint torecv, tosend, max, chunk_count;
+    max = recvcounts[0];
+    for (i = 1; i < comm_size; i++)
+        if (max < recvcounts[i])
+            max = recvcounts[i];
+    chunk_count = max;
+    if (MPIR_CVAR_ALLGATHERV_PIPELINE_MSG_SIZE > 0 &&
+        max * recvtype_size > MPIR_CVAR_ALLGATHERV_PIPELINE_MSG_SIZE) {
+        if (recvtype != MPIR_BYTE_INTERNAL) {
+            mpi_errno = allgatherv_ring_bytes(sendbuf, sendcount, sendtype, recvbuf, recvcounts,
+                                              displs, recvtype, comm_ptr, coll_attr);
+            goto fn_exit;
+        }
+        chunk_count = MPIR_CVAR_ALLGATHERV_PIPELINE_MSG_SIZE;
+    }
 
     if (sendbuf != MPI_IN_PLACE) {
         /* First, load the "local" version in the recvbuf. */
@@ -58,26 +143,8 @@ int MPIR_Allgatherv_intra_ring(const void *sendbuf,
     left = (comm_size + rank - 1) % comm_size;
     right = (rank + 1) % comm_size;
 
-    MPI_Aint torecv, tosend, max, chunk_count;
     torecv = total_count - recvcounts[rank];
     tosend = total_count - recvcounts[right];
-
-    chunk_count = 0;
-    max = recvcounts[0];
-    for (i = 1; i < comm_size; i++)
-        if (max < recvcounts[i])
-            max = recvcounts[i];
-    if (MPIR_CVAR_ALLGATHERV_PIPELINE_MSG_SIZE > 0 &&
-        max * recvtype_extent > MPIR_CVAR_ALLGATHERV_PIPELINE_MSG_SIZE) {
-        chunk_count = MPIR_CVAR_ALLGATHERV_PIPELINE_MSG_SIZE / recvtype_extent;
-        /* Handle the case where the datatype extent is larger than
-         * the pipeline size. */
-        if (!chunk_count)
-            chunk_count = 1;
-    }
-    /* pipeline is disabled */
-    if (!chunk_count)
-        chunk_count = max;
 
     MPI_Aint soffset, roffset;
     int sidx, ridx;

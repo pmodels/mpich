@@ -38,6 +38,7 @@ tests:
         intra-blocking:
             allgather2 10
             allgather3 10
+            coll_layouts 9
         persistent:
             p_allgather 10
     allgatherv:
@@ -45,6 +46,8 @@ tests:
             allgatherv2 10
             allgatherv3 10
             allgatherv4 4 timeLimit=600
+            coll_layouts 9
+            coll_layouts 5 arg=-n=600
         persistent:
             p_allgatherv 10
     allreduce:
@@ -63,12 +66,14 @@ tests:
     alltoall:
         intra-blocking:
             alltoall1 8
+            coll_layouts 9
         persistent:
             p_alltoall 8
     alltoallv:
         intra-blocking:
             alltoallv 8
             alltoallv0 10
+            coll_layouts 9
         persistent:
             p_alltoallv 10
     alltoallw:
@@ -92,6 +97,7 @@ tests:
         intra-blocking:
             gather 4
             gather2 4
+            coll_layouts 9
         persistent:
             p_gather 4
     gatherv:
@@ -164,6 +170,7 @@ tests:
             scattern 4
             scatter2 4
             scatter3 4
+            coll_layouts 9
         persistent:
             p_scatter 4
     scatterv:

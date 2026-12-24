@@ -24,9 +24,7 @@ MPIR_TSP_Iallgather_sched_intra_brucks(const void *sendbuf, MPI_Aint sendcount,
     int max = size - 1;
     int vtx_id;
 
-    MPI_Aint sendtype_extent, sendtype_lb;
-    MPI_Aint recvtype_extent, recvtype_lb;
-    MPI_Aint sendtype_true_extent, recvtype_true_extent;
+    MPI_Aint recvtype_extent;
 
     int delta = 1;
     int i_recv = 0;
@@ -42,14 +40,7 @@ MPIR_TSP_Iallgather_sched_intra_brucks(const void *sendbuf, MPI_Aint sendcount,
         sendtype = recvtype;
     }
 
-    /* get datatype info of sendtype and recvtype */
-    MPIR_Datatype_get_extent_macro(sendtype, sendtype_extent);
-    MPIR_Type_get_true_extent_impl(sendtype, &sendtype_lb, &sendtype_true_extent);
-    sendtype_extent = MPL_MAX(sendtype_extent, sendtype_true_extent);
-
     MPIR_Datatype_get_extent_macro(recvtype, recvtype_extent);
-    MPIR_Type_get_true_extent_impl(recvtype, &recvtype_lb, &recvtype_true_extent);
-    recvtype_extent = MPL_MAX(recvtype_extent, recvtype_true_extent);
 
     while (max) {
         nphases++;
@@ -65,7 +56,7 @@ MPIR_TSP_Iallgather_sched_intra_brucks(const void *sendbuf, MPI_Aint sendcount,
     if (rank == 0)
         tmp_recvbuf = recvbuf;
     else
-        tmp_recvbuf = MPIR_TSP_sched_malloc(size * recvcount * recvtype_extent, sched);
+        tmp_recvbuf = MPIR_TSP_sched_alloc_buffer(size * recvcount, recvtype, sched);
 
     /* Step1: copy own data from sendbuf to top of recvbuf. */
     if (is_inplace && rank != 0) {

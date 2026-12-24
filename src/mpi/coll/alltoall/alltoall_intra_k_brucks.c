@@ -28,18 +28,19 @@ cvars:
  * that has the value "digitval" at the "phase"th digit in the
  * base k representation of the offset. The argument pow_k_phase
  * is MPL_ipow(k, phase) where  phase corresponds to the phase in
- * the brucks algorithm. */
+ * the brucks algorithm.
+ * The blocks in pupbuf are packed bytes: they travel to other ranks, which may use
+ * another datatype with the same signature. */
 static int
 brucks_sched_pup(int pack, void *rbuf, void *pupbuf, MPI_Datatype rtype, MPI_Aint count,
                  int pow_k_phase, int k, int digitval, int comm_size, int *pupsize)
 {
-    MPI_Aint type_extent, type_lb, type_true_extent;
+    MPI_Aint type_extent, type_size;
     int offset, nconsecutive_occurrences, delta;
     int mpi_errno = MPI_SUCCESS;
 
     MPIR_Datatype_get_extent_macro(rtype, type_extent);
-    MPIR_Type_get_true_extent_impl(rtype, &type_lb, &type_true_extent);
-    type_extent = MPL_MAX(type_extent, type_true_extent);
+    MPIR_Datatype_get_size_macro(rtype, type_size);
 
     /* first offset where the phase'th bit has value digitval */
     offset = pow_k_phase * digitval;
@@ -52,13 +53,15 @@ brucks_sched_pup(int pack, void *rbuf, void *pupbuf, MPI_Datatype rtype, MPI_Ain
     while (offset < comm_size) {
         if (pack) {
             mpi_errno = MPIR_Localcopy((char *) rbuf + offset * count * type_extent, count, rtype,
-                                       (char *) pupbuf + *pupsize, count, rtype);
+                                       (char *) pupbuf + *pupsize, count * type_size,
+                                       MPIR_BYTE_INTERNAL);
             MPIR_ERR_CHECK(mpi_errno);
             MPL_DBG_MSG_FMT(MPIR_DBG_COLL, VERBOSE,
                             (MPL_DBG_FDEST, "packing rbuf+%ld to pupbuf+%d\n",
                              offset * count * type_extent, *pupsize));
         } else {
-            mpi_errno = MPIR_Localcopy((char *) pupbuf + *pupsize, count, rtype,
+            mpi_errno = MPIR_Localcopy((char *) pupbuf + *pupsize, count * type_size,
+                                       MPIR_BYTE_INTERNAL,
                                        (char *) rbuf + offset * count * type_extent, count, rtype);
             MPIR_ERR_CHECK(mpi_errno);
             MPL_DBG_MSG_FMT(MPIR_DBG_COLL, VERBOSE,
@@ -74,7 +77,7 @@ brucks_sched_pup(int pack, void *rbuf, void *pupbuf, MPI_Datatype rtype, MPI_Ain
             nconsecutive_occurrences = pow_k_phase;
         }
 
-        *pupsize += count * type_extent;
+        *pupsize += count * type_size;
     }
   fn_exit:
     return mpi_errno;
@@ -112,8 +115,7 @@ int MPIR_Alltoall_intra_k_brucks(const void *sendbuf,
     int nphases, max;
     int p_of_k;                 /* largest power of k that is smaller than 'size' */
     int is_inplace;
-    MPI_Aint s_extent, s_lb, r_extent, r_lb;
-    MPI_Aint s_true_extent, r_true_extent;
+    MPI_Aint s_extent, r_extent, r_size;
     int delta, src, dst;
     void **tmp_sbuf = NULL, **tmp_rbuf = NULL;
     int packsize;
@@ -157,12 +159,9 @@ int MPIR_Alltoall_intra_k_brucks(const void *sendbuf,
     }
 
     MPIR_Datatype_get_extent_macro(sendtype, s_extent);
-    MPIR_Type_get_true_extent_impl(sendtype, &s_lb, &s_true_extent);
-    s_extent = MPL_MAX(s_extent, s_true_extent);
 
     MPIR_Datatype_get_extent_macro(recvtype, r_extent);
-    MPIR_Type_get_true_extent_impl(recvtype, &r_lb, &r_true_extent);
-    r_extent = MPL_MAX(r_extent, r_true_extent);
+    MPIR_Datatype_get_size_macro(recvtype, r_size);
 
 #ifdef MPL_USE_DBG_LOGGING
     {
@@ -175,7 +174,7 @@ int MPIR_Alltoall_intra_k_brucks(const void *sendbuf,
     }
 #endif
     /* temporary buffer used for rotation, so used as sendbuf when inplace is true */
-    MPIR_CHKLMEM_MALLOC(tmp_buf, recvcnt * size * r_extent);
+    tmp_buf = MPIR_alloc_buffer(recvcnt * size, recvtype);
 
     if (is_inplace) {
         mpi_errno =
@@ -204,9 +203,9 @@ int MPIR_Alltoall_intra_k_brucks(const void *sendbuf,
     MPIR_CHKLMEM_MALLOC(tmp_rbuf, sizeof(void *) * (k - 1));
 
     for (j = 0; j < k - 1; j++) {
-        tmp_sbuf[j] = (void *) MPL_malloc(r_extent * recvcnt * p_of_k, MPL_MEM_COLL);
+        tmp_sbuf[j] = (void *) MPL_malloc(r_size * recvcnt * p_of_k, MPL_MEM_COLL);
         MPIR_ERR_CHKANDJUMP(!tmp_sbuf[j], mpi_errno, MPI_ERR_OTHER, "**nomem");
-        tmp_rbuf[j] = (void *) MPL_malloc(r_extent * recvcnt * p_of_k, MPL_MEM_COLL);
+        tmp_rbuf[j] = (void *) MPL_malloc(r_size * recvcnt * p_of_k, MPL_MEM_COLL);
         MPIR_ERR_CHKANDJUMP(!tmp_rbuf[j], mpi_errno, MPI_ERR_OTHER, "**nomem");
     }
 
@@ -265,10 +264,6 @@ int MPIR_Alltoall_intra_k_brucks(const void *sendbuf,
     MPL_DBG_MSG_FMT(MPIR_DBG_COLL, VERBOSE, (MPL_DBG_FDEST, "Step 2 scheduled\n"));
 
     /* Step 3: rotate the buffer */
-    /* TODO: MPICH implementation does some lower_bound adjustment here for
-     * derived datatypes, skipping that for now, will come back
-     * to it later on - will require adding API for getting true_lb */
-
     mpi_errno = MPIR_Localcopy((void *) ((char *) recvbuf + (rank + 1) * recvcnt * r_extent),
                                (size - rank - 1) * recvcnt, recvtype, tmp_buf,
                                (size - rank - 1) * recvcnt, recvtype);
@@ -295,6 +290,7 @@ int MPIR_Alltoall_intra_k_brucks(const void *sendbuf,
         MPL_free(tmp_sbuf[i]);
         MPL_free(tmp_rbuf[i]);
     }
+    MPIR_free_buffer(tmp_buf, recvcnt * size, recvtype);
 
     MPIR_CHKLMEM_FREEALL();
 

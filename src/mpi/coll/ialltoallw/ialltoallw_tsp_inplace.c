@@ -15,8 +15,7 @@ int MPIR_TSP_Ialltoallw_sched_intra_inplace(const void *sendbuf, const MPI_Aint 
                                             MPIR_TSP_sched_t sched)
 {
     int mpi_errno = MPI_SUCCESS;
-    MPI_Aint recv_extent;
-    MPI_Aint true_extent, true_lb;
+    MPI_Aint shift, span;
     int nranks, rank, nvtcs;
     int i, dst, send_id, recv_id, dtcopy_id = -1, vtcs[2];
     void *tmp_buf = NULL, *adj_tmp_buf = NULL;
@@ -37,9 +36,8 @@ int MPIR_TSP_Ialltoallw_sched_intra_inplace(const void *sendbuf, const MPI_Aint 
         /* only look at recvtypes/recvcounts because the send vectors are
          * ignored when sendbuf==MPI_IN_PLACE */
         if (recvcounts[i] > 0) {
-            MPIR_Type_get_true_extent_impl(recvtypes[i], &true_lb, &true_extent);
-            MPIR_Datatype_get_extent_macro(recvtypes[i], recv_extent);
-            max_size = MPL_MAX(max_size, recvcounts[i] * MPL_MAX(recv_extent, true_extent));
+            MPIR_Datatype_get_buffer_span(recvtypes[i], recvcounts[i], &shift, &span);
+            max_size = MPL_MAX(max_size, span);
         }
     }
 
@@ -55,8 +53,8 @@ int MPIR_TSP_Ialltoallw_sched_intra_inplace(const void *sendbuf, const MPI_Aint 
             /* the type of an empty entry is not held by the schedule and may not be valid
              * anymore */
             MPI_Datatype dt = (recvcounts[dst] > 0) ? recvtypes[dst] : MPIR_BYTE_INTERNAL;
-            MPIR_Type_get_true_extent_impl(dt, &true_lb, &true_extent);
-            adj_tmp_buf = (void *) ((char *) tmp_buf - true_lb);
+            MPIR_Datatype_get_buffer_span(dt, recvcounts[dst], &shift, &span);
+            adj_tmp_buf = (void *) ((char *) tmp_buf - shift);
 
             mpi_errno = MPIR_TSP_sched_isend((char *) recvbuf + rdispls[dst],
                                              recvcounts[dst], dt, dst, comm, sched,

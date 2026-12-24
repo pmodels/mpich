@@ -27,9 +27,7 @@ int MPIR_TSP_Ialltoallv_sched_intra_scattered(const void *sendbuf, const MPI_Ain
     int rank;
     MPIR_COMM_RANK_SIZE(comm, rank, size);
 
-    MPI_Aint recvtype_lb, recvtype_extent;
-    MPI_Aint sendtype_lb, sendtype_extent;
-    MPI_Aint sendtype_true_extent, recvtype_true_extent;
+    MPI_Aint recvtype_extent, sendtype_extent;
 
     MPIR_FUNC_ENTER;
 
@@ -47,12 +45,8 @@ int MPIR_TSP_Ialltoallv_sched_intra_scattered(const void *sendbuf, const MPI_Ain
 
     /* Get datatype info of sendtype and recvtype */
     MPIR_Datatype_get_extent_macro(recvtype, recvtype_extent);
-    MPIR_Type_get_true_extent_impl(recvtype, &recvtype_lb, &recvtype_true_extent);
-    recvtype_extent = MPL_MAX(recvtype_extent, recvtype_true_extent);
 
     MPIR_Datatype_get_extent_macro(sendtype, sendtype_extent);
-    MPIR_Type_get_true_extent_impl(sendtype, &sendtype_lb, &sendtype_true_extent);
-    sendtype_extent = MPL_MAX(sendtype_extent, sendtype_true_extent);
 
 
     /* First, post bblock number of sends/recvs */
