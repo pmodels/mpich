@@ -156,14 +156,15 @@ MPL_STATIC_INLINE_PREFIX void MPIDI_set_progress_flag(MPID_Progress_state * stat
 }
 
 /* Whether the async progress thread polls every VCI in state for the caller. Explicit
- * VCIs (streams) are not covered by the default progress thread. */
+ * VCIs (streams) are not covered by the default progress thread; the VCI of handoff
+ * proxy requests is, since the progress thread completes them. */
 MPL_STATIC_INLINE_PREFIX bool MPIDI_skip_progress(MPID_Progress_state * state)
 {
     if (!MPL_atomic_relaxed_load_int(&MPIR_async_progress.active) || MPIR_is_progress_thread) {
         return false;
     }
     for (int i = 0; i < state->vci_count; i++) {
-        if (MPIDI_VCI_IS_EXPLICIT(state->vci[i])) {
+        if (MPIDI_VCI_IS_EXPLICIT(state->vci[i]) && state->vci[i] != MPIR_ASYNC_HANDOFF_POOL) {
             return false;
         }
     }
