@@ -12,6 +12,27 @@ static int copy_iovs(pid_t pid, MPI_Aint src_data_sz,
                      struct iovec *src_iovs, MPI_Aint src_iov_len,
                      struct iovec *dst_iovs, MPI_Aint dst_iov_len);
 
+/* Receive in a contiguous buffer and unpack if the average block of the receive datatype has at most
+ * this many bytes. For larger blocks, the extra copy costs more than the iovecs. */
+#define CMA_PACK_MAX_DENSITY 64
+
+/* Whether the receive datatype has small blocks on average */
+static bool is_recv_fragmented(MPIR_Request * rreq, MPI_Aint src_data_sz)
+{
+    MPI_Datatype datatype = MPIDIG_REQUEST(rreq, datatype);
+    MPI_Aint data_sz, density;
+
+    /* copy_iovs reports the error if the message is truncated */
+    MPIR_Datatype_get_size_macro(datatype, data_sz);
+    data_sz *= MPIDIG_REQUEST(rreq, count);
+    if (data_sz == 0 || src_data_sz > data_sz) {
+        return false;
+    }
+
+    MPIR_Datatype_get_density(datatype, density);
+    return density <= CMA_PACK_MAX_DENSITY;
+}
+
 int MPIDI_CMA_copy_data(MPIDI_IPC_hdr * ipc_hdr, MPIR_Request * rreq, MPI_Aint src_data_sz,
                         bool need_pack)
 {
@@ -23,6 +44,9 @@ int MPIDI_CMA_copy_data(MPIDI_IPC_hdr * ipc_hdr, MPIR_Request * rreq, MPI_Aint s
     struct iovec static_dst_iov;
     struct iovec *dst_iovs;
     MPI_Aint dst_iov_len;
+    if (!need_pack) {
+        need_pack = is_recv_fragmented(rreq, src_data_sz);
+    }
     if (need_pack) {
         MPIR_CHKLMEM_MALLOC(pack_buf, src_data_sz);
         dst_iovs = &static_dst_iov;
