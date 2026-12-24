@@ -1,0 +1,46 @@
+/*
+ * Copyright (C) by Argonne National Laboratory
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+#ifndef MPIR_ASYNC_HANDOFF_H_INCLUDED
+#define MPIR_ASYNC_HANDOFF_H_INCLUDED
+
+/* Handing off operations to the async progress thread.
+ *
+ * With async progress, a thread that issues an operation takes the VCI lock that the
+ * progress thread holds while it polls, and the two contend for it. Instead, the
+ * issuing thread hands the operation to the progress thread as a task on a lock-free
+ * list, and the progress thread issues it. A call site is one line, e.g. at the top of
+ * MPID_Send:
+ *
+ *     if (MPIR_async_handoff_active(comm)) {
+ *         *request = NULL;
+ *         return MPIR_async_handoff_send(buf, count, datatype, rank, tag, comm, attr);
+ *     }
+ *
+ * - A blocking operation waits for its task, which lives on the caller's stack.
+ * - Tasks are issued in the order they are added, so handed-off operations keep MPI's
+ *   non-overtaking order among themselves. An operation that is not handed off can
+ *   overtake a handed-off one still in the list.
+ */
+
+/* Whether an operation on comm by the calling thread should be handed off */
+MPL_STATIC_INLINE_PREFIX bool MPIR_async_handoff_active(MPIR_Comm * comm)
+{
+    return MPL_atomic_relaxed_load_int(&MPIR_async_progress.active) && !MPIR_is_progress_thread
+        && comm->stream_comm_type == MPIR_STREAM_COMM_NONE;
+}
+
+/* Blocking: return the result of completion processing. There is no request; a call site
+ * that returns one sets it to NULL. */
+int MPIR_async_handoff_send(const void *buf, MPI_Aint count, MPI_Datatype datatype, int rank,
+                            int tag, MPIR_Comm * comm, int attr);
+int MPIR_async_handoff_recv(void *buf, MPI_Aint count, MPI_Datatype datatype, int rank,
+                            int tag, MPIR_Comm * comm, int attr, MPI_Status * status);
+
+int MPIR_async_handoff_init(void);
+int MPIR_async_handoff_finalize(void);
+void MPIR_async_handoff_drain(void);
+
+#endif /* MPIR_ASYNC_HANDOFF_H_INCLUDED */
