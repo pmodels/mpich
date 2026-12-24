@@ -106,6 +106,10 @@ MPL_STATIC_INLINE_PREFIX int MPID_Irsend(const void *buf,
                                          int tag,
                                          MPIR_Comm * comm, int attr, MPIR_Request ** request)
 {
+    if (MPIR_async_handoff_active(comm)) {
+        return MPIR_async_handoff_irsend(buf, count, datatype, rank, tag, comm, attr, request);
+    }
+
     /*
      * FIXME: this implementation of MPID_Irsend is identical to that of MPID_Isend.
      * Need to support irsend protocol, i.e., check if receive is posted on the

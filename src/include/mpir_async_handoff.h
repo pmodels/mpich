@@ -45,11 +45,25 @@ int MPIR_async_handoff_send(const void *buf, MPI_Aint count, MPI_Datatype dataty
 int MPIR_async_handoff_recv(void *buf, MPI_Aint count, MPI_Datatype datatype, int rank,
                             int tag, MPIR_Comm * comm, int attr, MPI_Status * status);
 
+/* Probes: blocking tasks that return what MPID_Iprobe/MPID_Improbe return; probe and
+ * mprobe repeat them until a message matches. */
+int MPIR_async_handoff_iprobe(int source, int tag, MPIR_Comm * comm, int attr, int *flag,
+                              MPI_Status * status);
+int MPIR_async_handoff_improbe(int source, int tag, MPIR_Comm * comm, int attr, int *flag,
+                               MPIR_Request ** message, MPI_Status * status);
+int MPIR_async_handoff_probe(int source, int tag, MPIR_Comm * comm, int attr, MPI_Status * status);
+int MPIR_async_handoff_mprobe(int source, int tag, MPIR_Comm * comm, int attr,
+                              MPIR_Request ** message, MPI_Status * status);
+
 /* Nonblocking: *request is a handoff request. */
 int MPIR_async_handoff_isend(const void *buf, MPI_Aint count, MPI_Datatype datatype, int rank,
                              int tag, MPIR_Comm * comm, int attr, MPIR_Request ** request);
 int MPIR_async_handoff_irecv(void *buf, MPI_Aint count, MPI_Datatype datatype, int rank,
                              int tag, MPIR_Comm * comm, int attr, MPIR_Request ** request);
+int MPIR_async_handoff_irsend(const void *buf, MPI_Aint count, MPI_Datatype datatype, int rank,
+                              int tag, MPIR_Comm * comm, int attr, MPIR_Request ** request);
+int MPIR_async_handoff_imrecv(void *buf, MPI_Aint count, MPI_Datatype datatype,
+                              MPIR_Request * message, MPIR_Request ** request);
 
 /* Persistent send or receive: the async thread starts preq with MPID_Startall, which
  * issues the real request and points preq->cc_ptr at its counter after a write barrier. */

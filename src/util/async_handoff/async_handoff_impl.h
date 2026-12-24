@@ -40,6 +40,22 @@ struct handoff_recv {
     int attr;
 };
 
+struct handoff_mrecv {
+    void *buf;
+    MPI_Aint count;
+    MPI_Datatype datatype;
+    MPIR_Request *message;
+};
+
+struct handoff_probe {
+    int source;
+    int tag;
+    MPIR_Comm *comm;
+    int attr;
+    int *flag;
+    MPIR_Request **message;     /* improbe only */
+};
+
 struct handoff_pstart {
     MPIR_Request *preq;
 };
@@ -55,6 +71,8 @@ struct handoff_task {
     union {
         struct handoff_send send;
         struct handoff_recv recv;
+        struct handoff_mrecv mrecv;
+        struct handoff_probe probe;
         struct handoff_pstart pstart;
     } u;
     MPIR_Request *req;          /* the real request, issued by the progress thread */

@@ -89,6 +89,10 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_improbe(int source,
 MPL_STATIC_INLINE_PREFIX int MPID_Probe(int source,
                                         int tag, MPIR_Comm * comm, int attr, MPI_Status * status)
 {
+    if (MPIR_async_handoff_active(comm)) {
+        return MPIR_async_handoff_probe(source, tag, comm, attr, status);
+    }
+
     int mpi_errno, flag = 0;
     MPIR_FUNC_ENTER;
 
@@ -125,6 +129,10 @@ MPL_STATIC_INLINE_PREFIX int MPID_Mprobe(int source,
                                          MPIR_Comm * comm,
                                          int attr, MPIR_Request ** message, MPI_Status * status)
 {
+    if (MPIR_async_handoff_active(comm)) {
+        return MPIR_async_handoff_mprobe(source, tag, comm, attr, message, status);
+    }
+
     int mpi_errno = MPI_SUCCESS, flag = 0;
     MPIR_FUNC_ENTER;
 
@@ -160,6 +168,10 @@ MPL_STATIC_INLINE_PREFIX int MPID_Improbe(int source,
                                           int attr,
                                           int *flag, MPIR_Request ** message, MPI_Status * status)
 {
+    if (MPIR_async_handoff_active(comm)) {
+        return MPIR_async_handoff_improbe(source, tag, comm, attr, flag, message, status);
+    }
+
     int mpi_errno = MPI_SUCCESS;
     MPIR_FUNC_ENTER;
 
@@ -191,6 +203,9 @@ MPL_STATIC_INLINE_PREFIX int MPID_Iprobe(int source,
                                          int tag,
                                          MPIR_Comm * comm, int attr, int *flag, MPI_Status * status)
 {
+    if (MPIR_async_handoff_active(comm)) {
+        return MPIR_async_handoff_iprobe(source, tag, comm, attr, flag, status);
+    }
 
     int mpi_errno;
     MPIR_FUNC_ENTER;
