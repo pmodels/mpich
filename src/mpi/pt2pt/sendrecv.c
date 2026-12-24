@@ -56,16 +56,7 @@ int MPIR_Sendrecv_impl(const void *sendbuf, MPI_Aint sendcount, MPI_Datatype sen
                 /* --END ERROR HANDLING-- */
             }
 
-            if (unlikely(MPIR_Request_is_anysrc_mismatched(rreq))) {
-                /* --BEGIN ERROR HANDLING-- */
-                mpi_errno = MPIR_Request_handle_proc_failed(rreq);
-                if (!MPIR_Request_is_complete(sreq)) {
-                    MPID_Cancel_send(sreq);
-                    MPIR_STATUS_SET_CANCEL_BIT(sreq->status, FALSE);
-                }
-                goto fn_fail;
-                /* --END ERROR HANDLING-- */
-            }
+            MPIR_FT_ANYSRC_SENDRECV(sreq, rreq);
         }
         MPID_Progress_end(&progress_state);
     }
