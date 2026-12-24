@@ -144,7 +144,6 @@ extern MPIR_Object_alloc_t MPIR_Grequest_class_mem;
     } while (0)
 #endif
 
-#define MPIR_Request_is_complete(req_) (MPIR_cc_is_complete((req_)->cc_ptr))
 
 /* types of sched structure used in persistent collective */
 enum MPIR_sched_type {
@@ -285,10 +284,26 @@ MPIR_Request *MPIR_async_handoff_request_create(MPIR_Request_kind_t kind, int re
                                                 size_t size);
 MPIR_Request *MPIR_async_handoff_request_ptr(int blk, int idx);
 void MPIR_async_handoff_request_free(MPIR_Request * req);
+void MPIR_async_handoff_request_sync(MPIR_Request * req);
+
 
 #define MPIR_REQUEST_POOL_FROM_HANDLE(handle) (((handle) & REQUEST_POOL_FLAG) ? \
     (((handle) & REQUEST_POOL_MASK) >> REQUEST_POOL_SHIFT) : 0)
 #define MPIR_REQUEST_POOL(req_) MPIR_REQUEST_POOL_FROM_HANDLE((req_)->handle)
+
+/* A completed handoff request takes its status from the real request
+ * (mpir_async_handoff.c). It is done here, since code checks that a request is complete
+ * before it reads the status. */
+MPL_STATIC_INLINE_PREFIX bool MPIR_Request_is_complete(MPIR_Request * req)
+{
+    if (!MPIR_cc_is_complete(req->cc_ptr)) {
+        return false;
+    }
+    if (MPIR_REQUEST_POOL(req) == MPIR_ASYNC_HANDOFF_POOL) {
+        MPIR_async_handoff_request_sync(req);
+    }
+    return true;
+}
 
 extern MPIR_Request MPIR_Request_builtin[MPIR_REQUEST_N_BUILTIN];
 extern MPIR_Object_alloc_t MPIR_Request_mem[MPIR_REQUEST_NUM_POOLS];

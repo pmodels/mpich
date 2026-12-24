@@ -12,14 +12,17 @@
  * progress thread holds while it polls, and the two contend for it. Instead, the
  * issuing thread hands the operation to the progress thread as a task on a lock-free
  * list, and the progress thread issues it. A call site is one line, e.g. at the top of
- * MPID_Send:
+ * MPID_Isend:
  *
- *     if (MPIR_async_handoff_active(comm)) {
- *         *request = NULL;
- *         return MPIR_async_handoff_send(buf, count, datatype, rank, tag, comm, attr);
- *     }
+ *     if (MPIR_async_handoff_active(comm))
+ *         return MPIR_async_handoff_isend(buf, count, datatype, rank, tag, comm, attr, request);
  *
  * - A blocking operation waits for its task, which lives on the caller's stack.
+ * - A nonblocking operation returns a handoff request at once (see mpir_async_handoff.c).
+ *   Once the progress thread has issued the real request, the handoff request completes
+ *   with it, and MPIR_Request_is_complete takes its status from the real request when it
+ *   finds it complete. Code must check completion with MPIR_Request_is_complete before
+ *   it reads the status.
  * - Tasks are issued in the order they are added, so handed-off operations keep MPI's
  *   non-overtaking order among themselves. An operation that is not handed off can
  *   overtake a handed-off one still in the list.
@@ -38,6 +41,12 @@ int MPIR_async_handoff_send(const void *buf, MPI_Aint count, MPI_Datatype dataty
                             int tag, MPIR_Comm * comm, int attr);
 int MPIR_async_handoff_recv(void *buf, MPI_Aint count, MPI_Datatype datatype, int rank,
                             int tag, MPIR_Comm * comm, int attr, MPI_Status * status);
+
+/* Nonblocking: *request is a handoff request. */
+int MPIR_async_handoff_isend(const void *buf, MPI_Aint count, MPI_Datatype datatype, int rank,
+                             int tag, MPIR_Comm * comm, int attr, MPIR_Request ** request);
+int MPIR_async_handoff_irecv(void *buf, MPI_Aint count, MPI_Datatype datatype, int rank,
+                             int tag, MPIR_Comm * comm, int attr, MPIR_Request ** request);
 
 int MPIR_async_handoff_init(void);
 int MPIR_async_handoff_finalize(void);
