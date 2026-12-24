@@ -69,7 +69,8 @@ def main():
         G.cflags += probe_sanitizers()
     os.chdir(G.unit_dir)
     G.cflags += shlex.split(os.environ.get('UNIT_CFLAGS', ''))
-    print("# %s" % ' '.join(G.cc + G.cflags))
+    # flush each line, so that a CI log shows progress while the tests run
+    print("# %s" % ' '.join(G.cc + G.cflags), flush=True)
 
     if opts.units:
         args = opts.units
@@ -283,6 +284,7 @@ def report(ok, name, diag="", seconds=0):
     if diag.strip():
         for line in diag.rstrip().split("\n"):
             print("#   %s" % line)
+    sys.stdout.flush()
 
 def write_junit(file):
     """Write the results as JUnit XML: a testsuite per unit, a testcase per TAP line"""
