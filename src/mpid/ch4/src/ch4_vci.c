@@ -39,6 +39,18 @@ int MPIDI_vci_init(void)
     MPIR_Assert(MPIR_CVAR_CH4_NUM_VCIS >= 1);   /* number of vcis used in implicit vci hashing */
     MPIR_Assert(MPIR_CVAR_CH4_RESERVE_VCIS >= 0);       /* maximum number of vcis can be reserved */
 
+    /* With async progress, request pool MPIR_ASYNC_HANDOFF_POOL holds the handoff requests,
+     * so the vcis, implicit and reserved, must stay below it */
+    if (MPIR_CVAR_ASYNC_PROGRESS) {
+        int max_vcis = MPIR_ASYNC_HANDOFF_POOL;
+        if (MPIR_CVAR_CH4_NUM_VCIS > max_vcis) {
+            MPIR_CVAR_CH4_NUM_VCIS = max_vcis;
+        }
+        if (MPIR_CVAR_CH4_NUM_VCIS + MPIR_CVAR_CH4_RESERVE_VCIS > max_vcis) {
+            MPIR_CVAR_CH4_RESERVE_VCIS = max_vcis - MPIR_CVAR_CH4_NUM_VCIS;
+        }
+    }
+
     MPIDI_global.n_vcis = 1;
     MPIDI_global.n_total_vcis = 1;
     MPIDI_global.n_reserved_vcis = 0;
