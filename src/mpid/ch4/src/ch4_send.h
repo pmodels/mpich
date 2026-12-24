@@ -46,6 +46,10 @@ MPL_STATIC_INLINE_PREFIX int MPID_Isend(const void *buf,
                                         int tag,
                                         MPIR_Comm * comm, int attr, MPIR_Request ** request)
 {
+    if (MPIR_async_handoff_active(comm)) {
+        return MPIR_async_handoff_isend(buf, count, datatype, rank, tag, comm, attr, request);
+    }
+
     int mpi_errno = MPI_SUCCESS;
     MPIDI_av_entry_t *av = NULL;
     MPIR_FUNC_ENTER;
