@@ -7,11 +7,17 @@
 #define ASYNC_HANDOFF_IMPL_H_INCLUDED
 
 /* Shared by the files of the handoff (see mpir_async_handoff.h):
- * - mpir_async_handoff.c: the task queue, the completion of tasks and the progress hook
- *   that issues them;
+ * - mpir_async_handoff.c: the task queue, the completion of each mode and the progress
+ *   hook that issues the tasks;
  * - mpir_async_handoff_ops.c: the operations, each with its arguments, its API and its
  *   issue function;
  * - mpir_async_handoff_request.c: the handles of handoff requests. */
+
+/* How a task completes once the progress thread has issued it */
+enum handoff_mode {
+    HANDOFF_BLOCKING,           /* the caller spins on done */
+    HANDOFF_NONBLOCKING,        /* the caller holds a handoff request */
+};
 
 struct handoff_send {
     const void *buf;
@@ -34,7 +40,10 @@ struct handoff_recv {
 };
 
 struct handoff_task {
+    /* nonblocking: the handoff request; only its fields before u are used */
+    MPIR_Request req_head;
     struct handoff_task *next;
+    enum handoff_mode mode;
     /* Run by the progress thread: issues the operation and stores the real request in
      * req, or leaves req NULL when nothing was issued */
     int (*issue) (struct handoff_task * t);
@@ -43,14 +52,19 @@ struct handoff_task {
         struct handoff_recv recv;
     } u;
     MPIR_Request *req;          /* the real request, issued by the progress thread */
-    /* the caller waits on done, then reads mpi_errno */
+    MPI_Datatype datatype;      /* nonblocking: its reference is dropped after the issue */
+    /* blocking: the caller waits on done, then reads mpi_errno */
     MPI_Status *status;
     int mpi_errno;
     MPL_atomic_int_t done;
 };
 
-/* mpir_async_handoff.c: the ops fill in issue and u, then call this */
+/* mpir_async_handoff.c: the ops fill in issue and u, then call one of these */
 int MPII_async_handoff_run_blocking(struct handoff_task *t, MPI_Status * status);
+int MPII_async_handoff_new_nonblocking(MPIR_Request_kind_t kind, MPIR_Comm * comm,
+                                       MPI_Datatype datatype, struct handoff_task **task,
+                                       MPIR_Request ** request);
+void MPII_async_handoff_push(struct handoff_task *t);
 
 /* mpir_async_handoff_request.c */
 void MPII_async_handoff_request_init(void);

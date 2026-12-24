@@ -41,6 +41,19 @@ int MPIR_async_handoff_send(const void *buf, MPI_Aint count, MPI_Datatype dataty
     return MPII_async_handoff_run_blocking(&t, MPI_STATUS_IGNORE);
 }
 
+int MPIR_async_handoff_isend(const void *buf, MPI_Aint count, MPI_Datatype datatype, int rank,
+                             int tag, MPIR_Comm * comm, int attr, MPIR_Request ** request)
+{
+    struct handoff_task *t;
+    int mpi_errno = MPII_async_handoff_new_nonblocking(MPIR_REQUEST_KIND__SEND, comm, datatype,
+                                                       &t, request);
+    if (mpi_errno == MPI_SUCCESS) {
+        set_send(t, buf, count, datatype, rank, tag, comm, attr);
+        MPII_async_handoff_push(t);
+    }
+    return mpi_errno;
+}
+
 /* ---- recv ---- */
 
 static int issue_recv(struct handoff_task *t)
@@ -68,4 +81,17 @@ int MPIR_async_handoff_recv(void *buf, MPI_Aint count, MPI_Datatype datatype, in
     struct handoff_task t;
     set_recv(&t, buf, count, datatype, rank, tag, comm, attr);
     return MPII_async_handoff_run_blocking(&t, status);
+}
+
+int MPIR_async_handoff_irecv(void *buf, MPI_Aint count, MPI_Datatype datatype, int rank,
+                             int tag, MPIR_Comm * comm, int attr, MPIR_Request ** request)
+{
+    struct handoff_task *t;
+    int mpi_errno = MPII_async_handoff_new_nonblocking(MPIR_REQUEST_KIND__RECV, comm, datatype,
+                                                       &t, request);
+    if (mpi_errno == MPI_SUCCESS) {
+        set_recv(t, buf, count, datatype, rank, tag, comm, attr);
+        MPII_async_handoff_push(t);
+    }
+    return mpi_errno;
 }

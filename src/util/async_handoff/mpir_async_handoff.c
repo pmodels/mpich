@@ -10,6 +10,7 @@
  * hook, run only on the async progress thread, takes them in push order and issues them
  * through their issue functions (mpir_async_handoff_ops.c). The hook never reports
  * progress, so the progress loop goes on to poll the shm and netmod in the same pass.
+ * How a task completes depends on its mode:
  *
  * Blocking operations handoff design:
  *
@@ -33,6 +34,42 @@
  *                 pending.remove(t)
  *                 t.mpi_errno = completion_processing(t.req); free(t.req)
  *                 t.done = 1                   // last touch: the caller's frame goes away
+ *
+ * Nonblocking operations handoff design:
+ *
+ *     ---- user thread ----
+ *     MPID_Isend(args, &request):
+ *         t = malloc task {args}               // the handoff request is its first member
+ *         t.hreq.cc = 1; t.hreq.cc_ptr = &t.hreq.cc
+ *         t.hreq.handle = handle-table entry   // refs: user + task
+ *         push(task_stack, t)
+ *         request = &t.hreq                    // returns at once
+ *
+ *     MPI_Wait(hreq):
+ *         while (!is_complete(hreq)) pause()   // reads *hreq.cc_ptr; skips progress
+ *         // on completion, is_complete copies t.req.status into hreq.status
+ *
+ *     MPI_Request_free(hreq):                  // last reference
+ *         clear the handle entry
+ *         if (hreq.cc_ptr != &hreq.cc)         // a real request exists
+ *             push(release_stack, t)           // its free takes the VCI lock: leave it
+ *         else free(t)
+ *
+ *     ---- async thread, every progress pass ----
+ *     handoff_progress():
+ *         // 1. issue new tasks, switch cc_ptr, forget them
+ *         for t in swap(task_stack) in push order:
+ *             t.req = issue(t)                 // MPID_Isend/MPID_Irecv
+ *             if (error or !t.req)
+ *                 t.hreq.status.MPI_ERROR = error; t.hreq.cc--   // complete it ourselves
+ *             else
+ *                 write_barrier()              // t.req visible before the switch
+ *                 t.hreq.cc_ptr = t.req.cc_ptr // waiters now see the real counter
+ *             drop the task's reference        // last touch of t
+ *
+ *         // 2. free released requests, under the VCI it polls
+ *         for t in swap(release_stack):
+ *             free(t.req); free(t)
  */
 
 /* Lock-free stack pushed by any thread and swapped out whole by the progress thread.
@@ -43,7 +80,10 @@ struct task_stack {
 
 static struct task_stack task_stack = { MPL_ATOMIC_PTR_T_INITIALIZER(NULL) };
 
-static struct handoff_task *pending_tasks;      /* issued tasks; progress thread only */
+/* freed handoff requests whose real request the progress thread is to release */
+static struct task_stack release_stack = { MPL_ATOMIC_PTR_T_INITIALIZER(NULL) };
+
+static struct handoff_task *pending_tasks;      /* issued blocking tasks; progress thread only */
 static int handoff_hook_id = -1;
 
 /* MPIR_async_handoff_drain asks for DRAIN_REQUESTED; the progress thread answers with
@@ -72,7 +112,9 @@ int MPIR_async_handoff_init(void)
 int MPIR_async_handoff_finalize(void)
 {
     if (handoff_hook_id >= 0) {
-        MPIR_Assert(MPL_atomic_relaxed_load_ptr(&task_stack.head) == NULL && pending_tasks == NULL);
+        MPIR_Assert(MPL_atomic_relaxed_load_ptr(&task_stack.head) == NULL &&
+                    MPL_atomic_relaxed_load_ptr(&release_stack.head) == NULL &&
+                    pending_tasks == NULL);
         MPIR_Progress_hook_deactivate(handoff_hook_id);
         MPIR_Progress_hook_deregister(handoff_hook_id);
         handoff_hook_id = -1;
@@ -82,7 +124,8 @@ int MPIR_async_handoff_finalize(void)
     return MPI_SUCCESS;
 }
 
-/* Waits until the progress thread has finished every task before the thread stops */
+/* Waits until the progress thread has issued every task, finished every blocking one
+ * and released the real requests of freed handoff requests, before the thread stops */
 void MPIR_async_handoff_drain(void)
 {
     MPL_atomic_release_store_int(&drain_state, DRAIN_REQUESTED);
@@ -103,6 +146,11 @@ static void stack_push(struct task_stack *stack, struct handoff_task *t)
     } while (MPL_atomic_cas_ptr(&stack->head, head, t) != head);
 }
 
+void MPII_async_handoff_push(struct handoff_task *t)
+{
+    stack_push(&task_stack, t);
+}
+
 static void cpu_pause(void)
 {
 #if defined(__x86_64__) || defined(__i386__)
@@ -118,6 +166,7 @@ static void cpu_pause(void)
  * thread is the only one polling, so spin on the flag instead. */
 int MPII_async_handoff_run_blocking(struct handoff_task *t, MPI_Status * status)
 {
+    t->mode = HANDOFF_BLOCKING;
     t->req = NULL;
     t->status = status;
     MPL_atomic_relaxed_store_int(&t->done, 0);
@@ -129,21 +178,72 @@ int MPII_async_handoff_run_blocking(struct handoff_task *t, MPI_Status * status)
     return t->mpi_errno;
 }
 
+/* Takes a task with a fresh handoff request; the caller fills in issue and u, then
+ * pushes it */
+int MPII_async_handoff_new_nonblocking(MPIR_Request_kind_t kind, MPIR_Comm * comm,
+                                       MPI_Datatype datatype, struct handoff_task **task,
+                                       MPIR_Request ** request)
+{
+    int mpi_errno = MPI_SUCCESS;
+
+    /* two references: the caller's, and the task's until it is issued */
+    MPIR_Request *req = MPIR_async_handoff_request_create(kind, 2, sizeof(struct handoff_task));
+    MPIR_ERR_CHKANDJUMP(!req, mpi_errno, MPI_ERR_OTHER, "**nomemreq");
+    /* the request is the first member of the task */
+    struct handoff_task *t = (struct handoff_task *) req;
+
+    /* req->comm keeps comm alive until the task is issued; the datatype needs its own */
+    req->comm = comm;
+    MPIR_Comm_add_ref(comm);
+    MPIR_Datatype_add_ref_if_not_builtin(datatype);
+    t->datatype = datatype;
+    t->mode = HANDOFF_NONBLOCKING;
+    t->req = NULL;
+
+    *task = t;
+    *request = req;
+
+  fn_exit:
+    return mpi_errno;
+  fn_fail:
+    goto fn_exit;
+}
+
 /* ---- handoff requests ---- */
+
+/* Copies the status of the real request into a completed handoff request whose cc_ptr
+ * was switched; called by MPIR_Request_is_complete after its read barrier, which makes
+ * t->req visible */
+void MPIR_async_handoff_request_sync(MPIR_Request * req)
+{
+    struct handoff_task *t = (struct handoff_task *) req;
+    req->status = t->req->status;
+}
 
 /* Called when the last reference of a handoff request is released */
 void MPIR_async_handoff_request_free(MPIR_Request * req)
 {
+    struct handoff_task *t = (struct handoff_task *) req;
+
     MPII_async_handoff_request_unmap(req);
     if (req->comm) {
         MPIR_Comm_release(req->comm);
     }
-    MPL_free(req);
+    /* The progress thread switches cc_ptr before it drops the task's reference, and
+     * references are released with atomic decrements, so the thread releasing the last
+     * one sees the switch. */
+    if (req->cc_ptr != &req->cc) {
+        /* the progress thread frees the real request, so this thread takes no vci lock */
+        stack_push(&release_stack, t);
+    } else {
+        MPL_free(t);
+    }
 }
 
 /* ---- progress thread side ---- */
 
-/* Hands the task's result back; the task must not be touched after done is set */
+/* Blocking: hands the task's result back; the task must not be touched after done is
+ * set */
 static void finish_task(struct handoff_task *t, int mpi_errno)
 {
     if (mpi_errno == MPI_SUCCESS) {
@@ -156,15 +256,52 @@ static void finish_task(struct handoff_task *t, int mpi_errno)
     MPL_atomic_release_store_int(&t->done, 1);
 }
 
+/* Nonblocking: passes an issued real request, or the issue error, to the handoff
+ * request */
+static void hand_over(struct handoff_task *t, int mpi_errno)
+{
+    MPIR_Request *req = &t->req_head;
+
+    if (mpi_errno || t->req == NULL) {
+        /* nothing to wait for: complete the handoff request itself */
+        req->status.MPI_ERROR = mpi_errno;
+        /* an atomic decrement, so the status is visible before the request completes */
+        int incomplete;
+        MPIR_cc_decr(&req->cc, &incomplete);
+    } else {
+        /* From here on, a waiting thread checks the real request's completion counter.
+         * The write barrier orders the store of t->req before the switch of cc_ptr; it
+         * pairs with the read barrier in MPIR_Request_is_complete. A waiter that
+         * still sees the old cc_ptr reads the handoff request's own counter, which stays
+         * at 1, so a late view only delays it; waiters reload cc_ptr on each check (see
+         * the compiler barrier in MPIDI_progress_test). */
+        MPL_atomic_write_barrier();
+        req->cc_ptr = t->req->cc_ptr;
+    }
+    /* drops the task's reference; the request may be freed after this */
+    MPIR_Request_free(req);
+}
+
 static void issue_task(struct handoff_task *t)
 {
     int mpi_errno = t->issue(t);
     if (mpi_errno) {
         t->req = NULL;
-        finish_task(t, mpi_errno);
-    } else {
-        t->next = pending_tasks;
-        pending_tasks = t;
+    }
+
+    switch (t->mode) {
+        case HANDOFF_BLOCKING:
+            if (mpi_errno) {
+                finish_task(t, mpi_errno);
+            } else {
+                t->next = pending_tasks;
+                pending_tasks = t;
+            }
+            break;
+        case HANDOFF_NONBLOCKING:
+            MPIR_Datatype_release_if_not_builtin(t->datatype);
+            hand_over(t, mpi_errno);
+            break;
     }
 }
 
@@ -204,6 +341,21 @@ static void poll_pending_tasks(void)
     }
 }
 
+static void release_freed_requests(void)
+{
+    if (MPL_atomic_relaxed_load_ptr(&release_stack.head) == NULL) {
+        return;
+    }
+
+    struct handoff_task *t = MPL_atomic_swap_ptr(&release_stack.head, NULL);
+    while (t) {
+        struct handoff_task *next = t->next;
+        MPIR_Request_free(t->req);
+        MPL_free(t);
+        t = next;
+    }
+}
+
 static int handoff_progress(int vci, int *made_progress)
 {
     if (!MPIR_is_progress_thread) {
@@ -212,9 +364,11 @@ static int handoff_progress(int vci, int *made_progress)
 
     issue_new_tasks();
     poll_pending_tasks();
+    release_freed_requests();
     /* answer MPIR_async_handoff_drain once nothing is left */
     if (MPL_atomic_relaxed_load_int(&drain_state) == DRAIN_REQUESTED && pending_tasks == NULL &&
-        MPL_atomic_relaxed_load_ptr(&task_stack.head) == NULL) {
+        MPL_atomic_relaxed_load_ptr(&task_stack.head) == NULL &&
+        MPL_atomic_relaxed_load_ptr(&release_stack.head) == NULL) {
         MPL_atomic_release_store_int(&drain_state, DRAIN_DONE);
     }
 

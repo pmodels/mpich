@@ -74,6 +74,11 @@ int MPIR_Cancel_impl(MPIR_Request * request_ptr)
 {
     int mpi_errno = MPI_SUCCESS;
 
+    /* a handoff request has no device state to cancel */
+    MPIR_ERR_CHKANDJUMP1(MPIR_REQUEST_POOL(request_ptr) == MPIR_ASYNC_HANDOFF_POOL, mpi_errno,
+                         MPI_ERR_OTHER, "**notimpl", "**notimpl %s",
+                         "MPI_Cancel of a request handed off to the async progress thread");
+
     switch (request_ptr->kind) {
         case MPIR_REQUEST_KIND__SEND:
             {
