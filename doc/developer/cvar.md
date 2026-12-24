@@ -3790,7 +3790,7 @@ Enables fault-tolerance helper paths for CH3/Nemesis large-message transfer requ
 * false - default, disables the FT-specific LMT RTS queue tracking and cleanup, and disables anysource mismatch detection.
 * true - enables the FT-specific LMT RTS queue tracking and cleanup, and enables anysource mismatch detection.
 
-Used in functions: `MPID_nem_lmt_RndvSend`, `pkt_CTS_handler`, `MPIR_Request_is_anysrc_mismatched`, `MPID_nem_lmt_shm_vc_terminated`
+Used in functions: `MPID_nem_lmt_RndvSend`, `pkt_CTS_handler`, `MPIR_FT_ANYSRC_NEED_USER_ACK`, `MPID_nem_lmt_shm_vc_terminated`
 
 ### MPIR_CVAR_ENABLE_GPU
 

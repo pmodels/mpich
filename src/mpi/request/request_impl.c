@@ -225,13 +225,7 @@ int MPIR_Test(MPIR_Request * request_ptr, int *flag, MPI_Status * status)
         mpi_errno = MPIR_Request_completion_processing(request_ptr, status);
     } else {
         *flag = FALSE;
-        if (unlikely(MPIR_Request_is_anysrc_mismatched(request_ptr))) {
-            MPIR_ERR_SET(mpi_errno, MPIX_ERR_PROC_FAILED_PENDING, "**failure_pending");
-            if (status != MPI_STATUS_IGNORE) {
-                status->MPI_ERROR = mpi_errno;
-            }
-            goto fn_fail;
-        }
+        MPIR_FT_ANYSRC_TEST(request_ptr, status);
     }
 
   fn_exit:
@@ -365,16 +359,15 @@ int MPIR_Testall(int count, MPIR_Request * request_ptrs[], int *flag,
                             mpi_errno = MPI_ERR_IN_STATUS;
                         }
                     }
-                } else if (unlikely(MPIR_Request_is_anysrc_mismatched(request_ptrs[i]))) {
-                    mpi_errno = MPI_ERR_IN_STATUS;
-                    MPIR_ERR_SET(rc, MPIX_ERR_PROC_FAILED_PENDING, "**failure_pending");
-                    if (!ignoring_status)
-                        array_of_statuses[i].MPI_ERROR = rc;
-                    proc_failure = TRUE;
+                } else {
+                    MPIR_FT_ANYSRC_TEST_ARRAY(request_ptrs[i], array_of_statuses, i, proc_failure);
                 }
             }
         }
     }
+
+    if (proc_failure)
+        mpi_errno = MPI_ERR_IN_STATUS;
 
     *flag = (n_completed == count) ? TRUE : FALSE;
 
@@ -477,7 +470,7 @@ int MPIR_Testany(int count, MPIR_Request * request_ptrs[],
                  int *indx, int *flag, MPI_Status * status)
 {
     int mpi_errno = MPI_SUCCESS;
-    int last_disabled_anysource = -1;
+    bool anysrc_failed = false;
     int first_nonnull = count;
 
     *flag = FALSE;
@@ -494,9 +487,7 @@ int MPIR_Testany(int count, MPIR_Request * request_ptrs[],
                 first_nonnull = i;
             }
 
-            if (unlikely(MPIR_Request_is_anysrc_mismatched(request_ptrs[i]))) {
-                last_disabled_anysource = i;
-            }
+            MPIR_FT_ANYSRC_CHECK(request_ptrs[i], anysrc_failed);
 
             if (MPIR_Request_is_complete(request_ptrs[i])) {
                 *indx = i;
@@ -534,15 +525,7 @@ int MPIR_Testany(int count, MPIR_Request * request_ptrs[],
         goto fn_exit;
     }
 
-    /* If none of the requests completed, mark the last anysource request as
-     * pending failure. */
-    if (unlikely(last_disabled_anysource != -1)) {
-        MPIR_ERR_SET(mpi_errno, MPIX_ERR_PROC_FAILED_PENDING, "**failure_pending");
-        if (status != MPI_STATUS_IGNORE)
-            status->MPI_ERROR = mpi_errno;
-        *flag = TRUE;
-        goto fn_fail;
-    }
+    MPIR_FT_ANYSRC_TESTANY(anysrc_failed, flag, status);
 
   fn_exit:
     return mpi_errno;
@@ -618,13 +601,7 @@ int MPIR_Testsome(int incount, MPIR_Request * request_ptrs[],
             request_ptrs[i] = NULL;
             n_inactive += 1;
         } else {
-            if (unlikely(MPIR_Request_is_anysrc_mismatched(request_ptrs[i]))) {
-                proc_failure = TRUE;
-                int rc = MPI_SUCCESS;
-                MPIR_ERR_SET(rc, MPIX_ERR_PROC_FAILED_PENDING, "**failure_pending");
-                if (array_of_statuses != MPI_STATUSES_IGNORE)
-                    array_of_statuses[i].MPI_ERROR = rc;
-            }
+            MPIR_FT_ANYSRC_TEST_ARRAY(request_ptrs[i], array_of_statuses, i, proc_failure);
         }
     }
 
@@ -684,10 +661,7 @@ int MPIR_Wait_state(MPIR_Request * request_ptr, MPI_Status * status, MPID_Progre
         MPIR_ERR_CHECK(mpi_errno);
         DEBUG_PROGRESS_CHECK;
 
-        if (unlikely(MPIR_Request_is_anysrc_mismatched(request_ptr))) {
-            mpi_errno = MPIR_Request_handle_proc_failed(request_ptr);
-            goto fn_fail;
-        }
+        MPIR_FT_ANYSRC_WAIT(request_ptr);
     }
 
   fn_exit:
@@ -799,7 +773,7 @@ int MPIR_Waitall(int count, MPIR_Request * request_ptrs[], MPI_Status array_of_s
     int i, j, ii, icount;
     int n_completed;
     int rc = MPI_SUCCESS;
-    int disabled_anysource = FALSE;
+    bool anysrc_failed = false;
     const int ignoring_statuses = (array_of_statuses == MPI_STATUSES_IGNORE);
     int requests_property = MPIR_REQUESTS_PROPERTY__OPT_ALL;
 
@@ -828,11 +802,8 @@ int MPIR_Waitall(int count, MPIR_Request * request_ptrs[], MPI_Status array_of_s
                         requests_property &= ~MPIR_REQUESTS_PROPERTY__SEND_RECV_ONLY;
                     }
                     n_completed += 1;
-                } else if (unlikely(MPIR_Request_is_anysrc_mismatched(request_ptrs[i]))) {
-                    /* If one of the requests is an anysource on a communicator that's
-                     * disabled such communication, convert this operation to a testall
-                     * instead to prevent getting stuck in the progress engine. */
-                    disabled_anysource = TRUE;
+                } else {
+                    MPIR_FT_ANYSRC_CHECK(request_ptrs[i], anysrc_failed);
                 }
             } else {
                 if (!ignoring_statuses)
@@ -847,9 +818,9 @@ int MPIR_Waitall(int count, MPIR_Request * request_ptrs[], MPI_Status array_of_s
                 continue;
             }
         } else {
-            if (unlikely(disabled_anysource)) {
-                mpi_errno =
-                    MPIR_Testall(count, request_ptrs, &disabled_anysource, array_of_statuses);
+            if (unlikely(anysrc_failed)) {
+                int flag;
+                mpi_errno = MPIR_Testall(count, request_ptrs, &flag, array_of_statuses);
                 goto fn_exit;
             }
 
@@ -1004,7 +975,7 @@ int MPIR_Waitany_impl(int count, MPIR_Request * request_ptrs[], int *indx, MPI_S
 int MPIR_Waitany(int count, MPIR_Request * request_ptrs[], int *indx, MPI_Status * status)
 {
     int mpi_errno = MPI_SUCCESS;
-    int last_disabled_anysource = -1;
+    bool anysrc_failed = false;
     int first_nonnull = count;
 
     *indx = MPI_UNDEFINED;
@@ -1020,9 +991,7 @@ int MPIR_Waitany(int count, MPIR_Request * request_ptrs[], int *indx, MPI_Status
                 first_nonnull = i;
             }
 
-            if (unlikely(MPIR_Request_is_anysrc_mismatched(request_ptrs[i]))) {
-                last_disabled_anysource = i;
-            }
+            MPIR_FT_ANYSRC_CHECK(request_ptrs[i], anysrc_failed);
 
             /* Since waitany is likely to return as soon as a
              * completed request is found, the first loop here is
@@ -1043,7 +1012,7 @@ int MPIR_Waitany(int count, MPIR_Request * request_ptrs[], int *indx, MPI_Status
     }
 
     if (*indx == MPI_UNDEFINED) {
-        if (unlikely(last_disabled_anysource != -1)) {
+        if (unlikely(anysrc_failed)) {
             int flag;
             mpi_errno = MPIR_Testany(count, request_ptrs, indx, &flag, status);
             goto fn_exit;
@@ -1138,7 +1107,7 @@ int MPIR_Waitsome(int incount, MPIR_Request * request_ptrs[],
 {
     int mpi_errno = MPI_SUCCESS;
     int n_inactive;
-    int disabled_anysource = FALSE;
+    bool anysrc_failed = false;
 
     *outcount = 0;
     n_inactive = 0;
@@ -1149,12 +1118,7 @@ int MPIR_Waitsome(int incount, MPIR_Request * request_ptrs[],
             request_ptrs[i] = NULL;
             n_inactive += 1;
         } else {
-            /* If one of the requests is an anysource on a communicator that's
-             * disabled such communication, convert this operation to a testall
-             * instead to prevent getting stuck in the progress engine. */
-            if (unlikely(MPIR_Request_is_anysrc_mismatched(request_ptrs[i]))) {
-                disabled_anysource = TRUE;
-            }
+            MPIR_FT_ANYSRC_CHECK(request_ptrs[i], anysrc_failed);
         }
     }
 
@@ -1163,7 +1127,7 @@ int MPIR_Waitsome(int incount, MPIR_Request * request_ptrs[],
         goto fn_exit;
     }
 
-    if (unlikely(disabled_anysource)) {
+    if (unlikely(anysrc_failed)) {
         mpi_errno = MPIR_Testsome(incount, request_ptrs, outcount,
                                   array_of_indices, array_of_statuses);
         goto fn_exit;

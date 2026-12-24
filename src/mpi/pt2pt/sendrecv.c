@@ -24,6 +24,7 @@ int MPIR_Sendrecv_impl(const void *sendbuf, MPI_Aint sendcount, MPI_Datatype sen
         mpi_errno = MPID_Irecv(recvbuf, recvcount, recvtype, source, recvtag, comm_ptr, 0, &rreq);
         if (mpi_errno != MPI_SUCCESS)
             goto fn_fail;
+        MPIR_Request_mark_anysrc(rreq, source);
     }
 
     /* If dest is MPI_PROC_NULL, create a completed request and return. */
@@ -56,16 +57,7 @@ int MPIR_Sendrecv_impl(const void *sendbuf, MPI_Aint sendcount, MPI_Datatype sen
                 /* --END ERROR HANDLING-- */
             }
 
-            if (unlikely(MPIR_Request_is_anysrc_mismatched(rreq))) {
-                /* --BEGIN ERROR HANDLING-- */
-                mpi_errno = MPIR_Request_handle_proc_failed(rreq);
-                if (!MPIR_Request_is_complete(sreq)) {
-                    MPID_Cancel_send(sreq);
-                    MPIR_STATUS_SET_CANCEL_BIT(sreq->status, FALSE);
-                }
-                goto fn_fail;
-                /* --END ERROR HANDLING-- */
-            }
+            MPIR_FT_ANYSRC_SENDRECV(sreq, rreq);
         }
         MPID_Progress_end(&progress_state);
     }
@@ -119,6 +111,7 @@ int MPIR_Sendrecv_replace_impl(void *buf, MPI_Aint count, MPI_Datatype datatype,
     } else {
         mpi_errno = MPID_Irecv(buf, count, datatype, source, recvtag, comm_ptr, 0, &rreq);
         MPIR_ERR_CHECK(mpi_errno);
+        MPIR_Request_mark_anysrc(rreq, source);
     }
 
 
@@ -190,6 +183,7 @@ int MPIR_Isendrecv_impl(const void *sendbuf, MPI_Aint sendcount, MPI_Datatype se
         /* send to MPI_PROC_NULL, just recv */
         mpi_errno = MPID_Irecv(recvbuf, recvcount, recvtype, source, recvtag, comm_ptr, 0, p_req);
         MPIR_ERR_CHECK(mpi_errno);
+        MPIR_Request_mark_anysrc(*p_req, source);
         goto fn_exit;
     }
 
@@ -243,6 +237,7 @@ int MPIR_Isendrecv_replace_impl(void *buf, MPI_Aint count, MPI_Datatype datatype
         /* send to MPI_PROC_NULL, just recv */
         mpi_errno = MPID_Irecv(buf, count, datatype, source, recvtag, comm_ptr, 0, p_req);
         MPIR_ERR_CHECK(mpi_errno);
+        MPIR_Request_mark_anysrc(*p_req, source);
         goto fn_exit;
     }
 
