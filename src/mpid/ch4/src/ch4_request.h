@@ -9,16 +9,6 @@
 #include "ch4_impl.h"
 #include "mpidu_genq.h"
 
-MPL_STATIC_INLINE_PREFIX int MPID_Request_is_anysource(MPIR_Request * req)
-{
-    MPIR_FUNC_ENTER;
-
-    MPIR_Assert(0);
-
-    MPIR_FUNC_EXIT;
-    return MPI_SUCCESS;
-}
-
 MPL_STATIC_INLINE_PREFIX int MPID_Request_is_pending_failure(MPIR_Request * req)
 {
     MPIR_FUNC_ENTER;
