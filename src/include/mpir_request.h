@@ -62,6 +62,9 @@ typedef enum MPIR_Request_kind_t {
 #endif
 } MPIR_Request_kind_t;
 
+/* MPIR_Request flags, set by MPIR */
+#define MPIR_REQUEST_FLAG__ANYSRC 0x1   /* a receive posted with MPI_ANY_SOURCE */
+
 /* define built-in handles for pre-completed requests. These are internally used
  * and are not exposed to the user.
  */
@@ -172,6 +175,7 @@ struct MPIR_Request {
     MPIR_OBJECT_HEADER;         /* adds handle and ref_count fields */
 
     MPIR_Request_kind_t kind;
+    int flags;                  /* MPIR_REQUEST_FLAG__* */
 
     /* pointer to the completion counter.  This is necessary for the
      * case when an operation is described by a list of requests */
@@ -462,6 +466,7 @@ static inline MPIR_Request *MPIR_Request_create_from_pool(MPIR_Request_kind_t ki
      * for RMA requests? */
     MPIR_Object_set_ref(req, ref_count);
     req->kind = kind;
+    req->flags = 0;
     MPIR_cc_set(&req->cc, 1);
     req->cc_ptr = &req->cc;
 #ifdef MPICH_DEBUG_PROGRESS
@@ -705,6 +710,14 @@ MPL_STATIC_INLINE_PREFIX int MPIR_Request_completion_processing_fastpath(MPI_Req
     *request = MPI_REQUEST_NULL;
 
     return mpi_errno;
+}
+
+/* Marks a receive that MPIR posted with source MPI_ANY_SOURCE */
+MPL_STATIC_INLINE_PREFIX void MPIR_Request_mark_anysrc(MPIR_Request * req, int source)
+{
+    if (source == MPI_ANY_SOURCE) {
+        req->flags |= MPIR_REQUEST_FLAG__ANYSRC;
+    }
 }
 
 int MPIR_Request_completion_processing(MPIR_Request *, MPI_Status *);

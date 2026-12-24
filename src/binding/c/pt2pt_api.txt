@@ -130,6 +130,8 @@ MPI_Irecv:
     MPIR_Request *request_ptr = NULL;
 
     mpi_errno = MPID_Irecv(buf, count, datatype, source, tag, comm_ptr, 0, &request_ptr);
+    if (mpi_errno == MPI_SUCCESS)
+        MPIR_Request_mark_anysrc(request_ptr, source);
     /* return the handle of the request to the user */
     /* MPIU_OBJ_HANDLE_PUBLISH is unnecessary for irecv, lower-level access is
      * responsible for its own consistency, while upper-level field access is
@@ -262,6 +264,7 @@ MPI_Recv:
     if (request_ptr == NULL) {
         goto fn_exit;
     }
+    MPIR_Request_mark_anysrc(request_ptr, source);
 
     mpi_errno = MPIR_Wait(request_ptr, status);
     MPIR_Request_free(request_ptr);
@@ -278,6 +281,7 @@ MPI_Recv_init:
     mpi_errno = MPID_Recv_init(buf, count, datatype, source, tag, comm_ptr, 0, &request_ptr);
     if (mpi_errno != MPI_SUCCESS)
         goto fn_fail;
+    MPIR_Request_mark_anysrc(request_ptr, source);
 
     /* return the handle of the request to the user */
     MPIR_OBJ_PUBLISH_HANDLE(*request, request_ptr->handle);
