@@ -841,6 +841,7 @@ int MPIR_Waitsome_state(int incount, MPIR_Request * request_ptrs[],
                         int *outcount, int array_of_indices[], MPI_Status array_of_statuses[],
                         MPID_Progress_state * state);
 int MPIR_Wait_impl(MPIR_Request * request_ptr, MPI_Status * status);
+int MPIR_Startall_impl(int count, MPIR_Request * request_ptrs[]);
 int MPIR_Waitall_impl(int count, MPIR_Request * request_ptrs[], MPI_Status array_of_statuses[],
                       int request_properties);
 int MPIR_Waitany_impl(int count, MPIR_Request * request_ptrs[], int *indx, MPI_Status * status);
