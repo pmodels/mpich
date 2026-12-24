@@ -196,6 +196,10 @@ MPL_STATIC_INLINE_PREFIX int MPID_Mrecv(void *buf,
 MPL_STATIC_INLINE_PREFIX int MPID_Imrecv(void *buf, MPI_Aint count, MPI_Datatype datatype,
                                          MPIR_Request * message, MPIR_Request ** rreqp)
 {
+    if (message->comm && MPIR_async_handoff_active(message->comm)) {
+        return MPIR_async_handoff_imrecv(buf, count, datatype, message, rreqp);
+    }
+
     int mpi_errno = MPI_SUCCESS;
 
     MPIR_FUNC_ENTER;

@@ -280,7 +280,7 @@ void MPIR_async_handoff_request_free(MPIR_Request * req)
  * set */
 static void finish_task(struct handoff_task *t, int mpi_errno)
 {
-    if (mpi_errno == MPI_SUCCESS) {
+    if (mpi_errno == MPI_SUCCESS && t->req) {
         mpi_errno = MPIR_Request_completion_processing(t->req, t->status);
     }
     if (t->req) {
@@ -339,7 +339,8 @@ static void issue_task(struct handoff_task *t)
 
     switch (t->mode) {
         case HANDOFF_BLOCKING:
-            if (mpi_errno) {
+            if (mpi_errno || t->req == NULL) {
+                /* failed, or nothing to wait for (a probe) */
                 finish_task(t, mpi_errno);
             } else {
                 t->next = pending_tasks;

@@ -96,6 +96,114 @@ int MPIR_async_handoff_irecv(void *buf, MPI_Aint count, MPI_Datatype datatype, i
     return mpi_errno;
 }
 
+/* ---- ready send ---- */
+
+static int issue_rsend(struct handoff_task *t)
+{
+    struct handoff_send *a = &t->u.send;
+    return MPID_Irsend(a->buf, a->count, a->datatype, a->rank, a->tag, a->comm, a->attr, &t->req);
+}
+
+int MPIR_async_handoff_irsend(const void *buf, MPI_Aint count, MPI_Datatype datatype, int rank,
+                              int tag, MPIR_Comm * comm, int attr, MPIR_Request ** request)
+{
+    struct handoff_task *t;
+    int mpi_errno = MPII_async_handoff_new_nonblocking(MPIR_REQUEST_KIND__SEND, comm, datatype,
+                                                       &t, request);
+    if (mpi_errno == MPI_SUCCESS) {
+        set_send(t, buf, count, datatype, rank, tag, comm, attr);
+        t->issue = issue_rsend;
+        MPII_async_handoff_push(t);
+    }
+    return mpi_errno;
+}
+
+/* ---- matched receive ---- */
+
+static int issue_mrecv(struct handoff_task *t)
+{
+    struct handoff_mrecv *a = &t->u.mrecv;
+    return MPID_Imrecv(a->buf, a->count, a->datatype, a->message, &t->req);
+}
+
+int MPIR_async_handoff_imrecv(void *buf, MPI_Aint count, MPI_Datatype datatype,
+                              MPIR_Request * message, MPIR_Request ** request)
+{
+    struct handoff_task *t;
+    int mpi_errno = MPII_async_handoff_new_nonblocking(MPIR_REQUEST_KIND__RECV, message->comm,
+                                                       datatype, &t, request);
+    if (mpi_errno == MPI_SUCCESS) {
+        t->issue = issue_mrecv;
+        t->u.mrecv.buf = buf;
+        t->u.mrecv.count = count;
+        t->u.mrecv.datatype = datatype;
+        t->u.mrecv.message = message;
+        MPII_async_handoff_push(t);
+    }
+    return mpi_errno;
+}
+
+/* ---- probe ----
+ * A probe is a blocking task with no real request. It is issued after the receives
+ * handed off before it, so it cannot see a message that one of them will match. */
+
+static int issue_probe(struct handoff_task *t)
+{
+    struct handoff_probe *a = &t->u.probe;
+    if (a->message) {
+        return MPID_Improbe(a->source, a->tag, a->comm, a->attr, a->flag, a->message, t->status);
+    }
+    return MPID_Iprobe(a->source, a->tag, a->comm, a->attr, a->flag, t->status);
+}
+
+static void set_probe(struct handoff_task *t, int source, int tag, MPIR_Comm * comm, int attr,
+                      int *flag, MPIR_Request ** message)
+{
+    t->issue = issue_probe;
+    t->u.probe.source = source;
+    t->u.probe.tag = tag;
+    t->u.probe.comm = comm;
+    t->u.probe.attr = attr;
+    t->u.probe.flag = flag;
+    t->u.probe.message = message;
+}
+
+int MPIR_async_handoff_iprobe(int source, int tag, MPIR_Comm * comm, int attr, int *flag,
+                              MPI_Status * status)
+{
+    struct handoff_task t;
+    set_probe(&t, source, tag, comm, attr, flag, NULL);
+    return MPII_async_handoff_run_blocking(&t, status);
+}
+
+int MPIR_async_handoff_improbe(int source, int tag, MPIR_Comm * comm, int attr, int *flag,
+                               MPIR_Request ** message, MPI_Status * status)
+{
+    struct handoff_task t;
+    set_probe(&t, source, tag, comm, attr, flag, message);
+    return MPII_async_handoff_run_blocking(&t, status);
+}
+
+/* the blocking probes repeat the probe until a message matches */
+int MPIR_async_handoff_probe(int source, int tag, MPIR_Comm * comm, int attr, MPI_Status * status)
+{
+    int mpi_errno, flag = 0;
+    do {
+        mpi_errno = MPIR_async_handoff_iprobe(source, tag, comm, attr, &flag, status);
+    } while (mpi_errno == MPI_SUCCESS && !flag);
+    return mpi_errno;
+}
+
+int MPIR_async_handoff_mprobe(int source, int tag, MPIR_Comm * comm, int attr,
+                              MPIR_Request ** message, MPI_Status * status)
+{
+    int mpi_errno, flag = 0;
+    do {
+        mpi_errno = MPIR_async_handoff_improbe(source, tag, comm, attr, &flag, message, status);
+    } while (mpi_errno == MPI_SUCCESS && !flag);
+    return mpi_errno;
+}
+
 /* ---- persistent start ---- */
 
 /* MPID_Startall issues the real request into preq->u.persist.real_request and points
