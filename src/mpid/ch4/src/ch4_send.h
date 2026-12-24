@@ -78,6 +78,10 @@ MPL_STATIC_INLINE_PREFIX int MPID_Send(const void *buf,
                                        int rank,
                                        int tag, MPIR_Comm * comm, int attr, MPIR_Request ** request)
 {
+    if (MPIR_async_handoff_active(comm)) {
+        *request = NULL;
+        return MPIR_async_handoff_send(buf, count, datatype, rank, tag, comm, attr);
+    }
     return MPID_Isend(buf, count, datatype, rank, tag, comm, attr, request);
 }
 
