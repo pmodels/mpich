@@ -237,21 +237,6 @@ int MPIDI_POSIX_mpi_win_create_dynamic_hook(MPIR_Win * win)
     return mpi_errno;
 }
 
-int MPIDI_POSIX_mpi_win_attach_hook(MPIR_Win * win ATTRIBUTE((unused)),
-                                    void *base ATTRIBUTE((unused)),
-                                    MPI_Aint size ATTRIBUTE((unused)))
-{
-    /* No optimization */
-    return MPI_SUCCESS;
-}
-
-int MPIDI_POSIX_mpi_win_detach_hook(MPIR_Win * win ATTRIBUTE((unused)),
-                                    const void *base ATTRIBUTE((unused)))
-{
-    /* No optimization */
-    return MPI_SUCCESS;
-}
-
 /* Initialize internal components for POSIX based SHM RMA.
  * It is called by another shmmod (e.g., xpmem) who can enable memory sharing
  * for the window but want to reuse the POSIX RMA operations. */

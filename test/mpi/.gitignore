@@ -1324,7 +1324,6 @@
 /rma/accpscw1
 /rma/adlb_mimic1
 /rma/aint
-/rma/aint_collattach
 /rma/allocmem
 /rma/at_complete
 /rma/atomic_get_2int
@@ -1485,14 +1484,12 @@
 /rma/wincall
 /rma/window_allocation
 /rma/window_attach
-/rma/window_attach_collattach
 /rma/window_creation
 /rma/window_noncontig_allocation
 /rma/win_comm_free
 /rma/win_dynamic_acc
-/rma/win_dynamic_acc_collattach
+/rma/win_dynamic_lazy_mr
 /rma/win_dynamic_rma_flush_get
-/rma/win_dynamic_rma_flush_get_collattach
 /rma/win_flavors
 /rma/win_info
 /rma/win_large_shm

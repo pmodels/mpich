@@ -1509,6 +1509,11 @@ int MPIDIG_put_target_msg_cb(void *am_hdr, void *data, MPI_Aint in_data_sz,
         MPIDIG_recv_type_init(msg_hdr->origin_data_sz, rreq);
     }
 
+    if (MPIDIG_WIN(win, dwin) && !(attr & MPIDIG_AM_ATTR__IS_LOCAL)) {
+        mpi_errno = MPIDIG_dwin_check_mr(win, msg_hdr->src_rank, MPIDIG_REQUEST(rreq, buffer));
+        MPIR_ERR_CHECK(mpi_errno);
+    }
+
     if (attr & MPIDIG_AM_ATTR__IS_ASYNC) {
         *req = rreq;
     } else {
@@ -1566,6 +1571,11 @@ int MPIDIG_put_dt_target_msg_cb(void *am_hdr, void *data, MPI_Aint in_data_sz,
     MPIDIG_recv_init(1, msg_hdr->flattened_sz, flattened_dt, msg_hdr->flattened_sz, rreq);
     MPIDIG_REQUEST(rreq, req->preq.flattened_dt) = flattened_dt;
     MPIDIG_REQUEST(rreq, req->preq.origin_data_sz) = msg_hdr->origin_data_sz;
+
+    if (MPIDIG_WIN(win, dwin) && !(attr & MPIDIG_AM_ATTR__IS_LOCAL)) {
+        mpi_errno = MPIDIG_dwin_check_mr(win, msg_hdr->src_rank, MPIDIG_REQUEST(rreq, buffer));
+        MPIR_ERR_CHECK(mpi_errno);
+    }
 
     if (attr & MPIDIG_AM_ATTR__IS_ASYNC) {
         *req = rreq;
@@ -2140,6 +2150,11 @@ int MPIDIG_get_target_msg_cb(void *am_hdr, void *data, MPI_Aint in_data_sz,
         MPIR_Assert(!in_data_sz || in_data_sz == 0);
         MPIDIG_recv_init(1, 0, NULL, 0, rreq);
         MPIDIG_REQUEST(rreq, buffer) = MPIR_get_contig_ptr(base, offset + msg_hdr->target_true_lb);
+    }
+
+    if (MPIDIG_WIN(win, dwin) && !(attr & MPIDIG_AM_ATTR__IS_LOCAL)) {
+        mpi_errno = MPIDIG_dwin_check_mr(win, msg_hdr->src_rank, MPIDIG_REQUEST(rreq, buffer));
+        MPIR_ERR_CHECK(mpi_errno);
     }
 
     if (attr & MPIDIG_AM_ATTR__IS_ASYNC) {

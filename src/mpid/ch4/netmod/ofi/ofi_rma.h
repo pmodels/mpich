@@ -144,38 +144,26 @@ MPL_STATIC_INLINE_PREFIX bool MPIDI_OFI_prepare_target_mr(int target_rank,
 {
     size_t offset;
 
-    if (winattr & MPIDI_WINATTR_NM_DYNAMIC_MR) {
-        /* Special path for dynamic window with per-attach memory registration. */
-        offset = target_disp;   /* dynamic win is always with disp_unit=1 */
-        uint64_t target_addr = (uintptr_t) MPI_BOTTOM + offset;
-        /* Return valid node only when [target_addr:target_extent] matches within a
-         * single region. If it crosses two regions, NULL is returned.
-         * Attach and detach in another thread may change the tree, so read the
-         * entry under the lock. */
+    if (winattr & MPIDI_WINATTR_NM_LAZY_MR) {
+        /* Dynamic window with lazily sent MRs; disp_unit is 1. Detach at the target
+         * may change the cache in progress, so read the entry under the lock. */
+        uint64_t target_addr = (uintptr_t) MPI_BOTTOM + target_disp;
         MPID_THREAD_VCI_ENTER(MPIDI_WIN(win, am_vci));
-        void *target_mr_found =
-            MPL_gavl_tree_search(MPIDI_OFI_WIN(win).dwin_target_mrs[target_rank],
-                                 (const void *) (uintptr_t) target_addr, target_extent);
-
-        MPL_DBG_MSG_FMT(MPIDI_CH4_DBG_GENERAL, VERBOSE,
-                        (MPL_DBG_FDEST, "target_mr found %d addr 0x%" PRIx64 ", extent 0x%lx",
-                         target_mr_found ? 1 : 0, target_addr, target_extent));
-
-        if (target_mr_found) {
-            if (MPIDI_OFI_ENABLE_MR_VIRT_ADDRESS) {
+        const struct MPIDIG_dwin_mr *mr = MPIDIG_dwin_mr_search(win, target_rank, target_addr,
+                                                                target_extent);
+        if (mr) {
+            if (MPIDI_OFI_ENABLE_MR_VIRT_ADDRESS)
                 target_mr->addr = target_addr;
-            } else {
-                /* Unlikely hit this path. It happens only when provider is without
-                 * FI_VIRT_ADDRESS but fails to register MPI_BOTTOM at win creation time */
-                target_mr->addr = target_addr - ((MPIDI_OFI_target_mr_t *) target_mr_found)->addr;
-            }
-            target_mr->mr_key = ((MPIDI_OFI_target_mr_t *) target_mr_found)->mr_key;
-            MPID_THREAD_VCI_EXIT(MPIDI_WIN(win, am_vci));
-            return true;
+            else
+                target_mr->addr = target_addr - mr->base;
+            target_mr->mr_key = mr->nm.key;
         } else {
-            MPID_THREAD_VCI_EXIT(MPIDI_WIN(win, am_vci));
-            return false;
+            /* not used by callers; set to quiet -Wmaybe-uninitialized */
+            target_mr->addr = 0;
+            target_mr->mr_key = 0;
         }
+        MPID_THREAD_VCI_EXIT(MPIDI_WIN(win, am_vci));
+        return mr != NULL;
     } else {
         offset = target_disp * MPIDI_OFI_winfo_disp_unit(win, target_rank);
         target_mr->addr = MPIDI_OFI_winfo_base(win, target_rank) + offset;
@@ -370,7 +358,8 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_mpi_put(const void *origin_addr,
     MPIR_FUNC_ENTER;
     int mpi_errno = MPI_SUCCESS;
 
-    if (!MPIDI_OFI_ENABLE_RMA || !(winattr & MPIDI_WINATTR_NM_REACHABLE) ||
+    if (!MPIDI_OFI_ENABLE_RMA ||
+        !(winattr & (MPIDI_WINATTR_NM_REACHABLE | MPIDI_WINATTR_NM_LAZY_MR)) ||
         !MPIDI_OFI_gpu_rma_enabled(origin_addr)) {
         MPIDI_OFI_register_am_bufs();
         mpi_errno = MPIDIG_mpi_put(origin_addr, origin_count, origin_datatype, target_rank,
@@ -552,7 +541,8 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_mpi_get(void *origin_addr,
 
     MPIR_FUNC_ENTER;
 
-    if (!MPIDI_OFI_ENABLE_RMA || !(winattr & MPIDI_WINATTR_NM_REACHABLE) ||
+    if (!MPIDI_OFI_ENABLE_RMA ||
+        !(winattr & (MPIDI_WINATTR_NM_REACHABLE | MPIDI_WINATTR_NM_LAZY_MR)) ||
         !MPIDI_OFI_gpu_rma_enabled(origin_addr)) {
         MPIDI_OFI_register_am_bufs();
         mpi_errno = MPIDIG_mpi_get(origin_addr, origin_count, origin_datatype, target_rank,
@@ -585,7 +575,8 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_mpi_rput(const void *origin_addr,
     MPIR_FUNC_ENTER;
     int mpi_errno = MPI_SUCCESS;
 
-    if (!MPIDI_OFI_ENABLE_RMA || !(winattr & MPIDI_WINATTR_NM_REACHABLE) ||
+    if (!MPIDI_OFI_ENABLE_RMA ||
+        !(winattr & (MPIDI_WINATTR_NM_REACHABLE | MPIDI_WINATTR_NM_LAZY_MR)) ||
         !MPIDI_OFI_gpu_rma_enabled(origin_addr)) {
         MPIDI_OFI_register_am_bufs();
         mpi_errno = MPIDIG_mpi_rput(origin_addr, origin_count, origin_datatype, target_rank,
@@ -1248,7 +1239,8 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_mpi_rget(void *origin_addr,
     MPIR_FUNC_ENTER;
     int mpi_errno = MPI_SUCCESS;
 
-    if (!MPIDI_OFI_ENABLE_RMA || !(winattr & MPIDI_WINATTR_NM_REACHABLE) ||
+    if (!MPIDI_OFI_ENABLE_RMA ||
+        !(winattr & (MPIDI_WINATTR_NM_REACHABLE | MPIDI_WINATTR_NM_LAZY_MR)) ||
         !MPIDI_OFI_gpu_rma_enabled(origin_addr)) {
         MPIDI_OFI_register_am_bufs();
         mpi_errno = MPIDIG_mpi_rget(origin_addr, origin_count, origin_datatype, target_rank,

@@ -406,10 +406,6 @@ typedef struct {
         MPIDI_OFI_mr_queue_t *tail;
     } pending_mr_queue;
 
-    MPL_gavl_tree_t *dwin_target_mrs;   /* MR key and address pairs registered to remote processes.
-                                         * One AVL tree per process. */
-    MPL_gavl_tree_t dwin_mrs;   /* Single AVL tree to store locally attached MRs */
-
     /* Accumulate related info. The struct internally allocate the max_count array indexed by
      * fi_datatype. The struct size is unknown when we load ofi_pre.h, thus we only set a pointer here. */
     struct MPIDI_OFI_win_acc_hint *acc_hint;

@@ -35,28 +35,47 @@ MPL_STATIC_INLINE_PREFIX void MPIDI_UCX_rma_cmpl_cb(void *request, ucs_status_t 
     MPIR_FUNC_EXIT;
 }
 
+/* Find the rkey and the remote address of an access to target_rank. On a dynamic window
+ * with lazily sent MRs it is in the MR cache, which progress may change: call this inside
+ * the VCI critical section that issues the op. Returns false if the op has to use AM. */
+MPL_STATIC_INLINE_PREFIX bool MPIDI_UCX_target_mr(MPIR_Win * win, int target_rank,
+                                                  MPI_Aint target_disp, MPI_Aint true_lb,
+                                                  size_t size, MPIDI_winattr_t winattr,
+                                                  uint64_t * remote_addr, ucp_rkey_h * rkey)
+{
+    if (winattr & MPIDI_WINATTR_NM_LAZY_MR) {
+        /* dynamic window: base is MPI_BOTTOM and disp_unit is 1 */
+        uint64_t addr = (uintptr_t) MPI_BOTTOM + target_disp + true_lb;
+        const struct MPIDIG_dwin_mr *mr = MPIDIG_dwin_mr_search(win, target_rank, addr, size);
+        if (!mr || !mr->nm.ptr)
+            return false;
+        *remote_addr = addr;
+        *rkey = mr->nm.ptr;
+        return true;
+    }
+
+    MPIDI_UCX_win_info_t *win_info = &(MPIDI_UCX_WIN_INFO(win, target_rank));
+    *remote_addr = win_info->addr + target_disp * win_info->disp + true_lb;
+    *rkey = win_info->rkey;
+    return true;
+}
+
 MPL_STATIC_INLINE_PREFIX int MPIDI_UCX_contig_put(const void *origin_addr,
                                                   size_t size,
                                                   int target_rank,
-                                                  MPI_Aint target_disp, MPI_Aint true_lb,
+                                                  uint64_t remote_addr, ucp_rkey_h rkey,
                                                   MPIR_Win * win, MPIDI_av_entry_t * addr,
                                                   MPIR_Request ** reqptr, int vci, int vci_target)
 {
 
-    MPIDI_UCX_win_info_t *win_info = &(MPIDI_UCX_WIN_INFO(win, target_rank));
-    size_t offset;
-    uint64_t base;
     int mpi_errno = MPI_SUCCESS;
     MPIDI_UCX_ucp_request_t *ucp_request ATTRIBUTE((unused)) = NULL;
     ucp_ep_h ep = MPIDI_UCX_WIN_AV_TO_EP(addr, vci, vci_target);
 
-    base = win_info->addr;
-    offset = target_disp * win_info->disp + true_lb;
-
     /* Put without request */
     if (likely(!reqptr)) {
         ucs_status_t status;
-        status = ucp_put_nbi(ep, origin_addr, size, base + offset, win_info->rkey);
+        status = ucp_put_nbi(ep, origin_addr, size, remote_addr, rkey);
         if (status == UCS_INPROGRESS)
             MPIDI_UCX_win_raise_sync_state(win, target_rank, MPIDI_UCX_WIN_ALL_PENDING);
         else if (status == UCS_OK)
@@ -69,8 +88,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_UCX_contig_put(const void *origin_addr,
         goto fn_exit;
     }
     /* Put with request */
-    ucp_request = ucp_put_nb(ep, origin_addr, size, base + offset, win_info->rkey,
-                             MPIDI_UCX_rma_cmpl_cb);
+    ucp_request = ucp_put_nb(ep, origin_addr, size, remote_addr, rkey, MPIDI_UCX_rma_cmpl_cb);
     if (ucp_request == UCS_OK) {
         /* UCX 1.4 spec: completed immediately if returns UCS_OK.
          * FIXME: is it local completion or remote ? Now we assume local,
@@ -99,14 +117,12 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_UCX_contig_put(const void *origin_addr,
 MPL_STATIC_INLINE_PREFIX int MPIDI_UCX_noncontig_put(const void *origin_addr,
                                                      MPI_Aint origin_count,
                                                      MPI_Datatype origin_datatype, int target_rank,
-                                                     size_t size, MPI_Aint target_disp,
-                                                     MPI_Aint true_lb, MPIR_Win * win,
+                                                     size_t size, uint64_t remote_addr,
+                                                     ucp_rkey_h rkey, MPIR_Win * win,
                                                      MPIDI_av_entry_t * addr,
                                                      MPIR_Request ** reqptr ATTRIBUTE((unused)),
                                                      int vci, int vci_target)
 {
-    MPIDI_UCX_win_info_t *win_info = &(MPIDI_UCX_WIN_INFO(win, target_rank));
-    size_t base, offset;
     int mpi_errno = MPI_SUCCESS;
     ucs_status_t status;
     char *buffer = NULL;
@@ -121,11 +137,9 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_UCX_noncontig_put(const void *origin_addr,
     MPIR_ERR_CHECK(mpi_errno);
     MPIR_Assert(actual_pack_bytes == size);
 
-    base = win_info->addr;
-    offset = target_disp * win_info->disp + true_lb;
     /* We use the blocking put here - should be faster than send/recv - ucp_put returns when it is
      * locally completed. In reality this means, when the data are copied to the internal UCP-buffer */
-    status = ucp_put(ep, buffer, size, base + offset, win_info->rkey);
+    status = ucp_put(ep, buffer, size, remote_addr, rkey);
     MPIDI_UCX_CHK_STATUS(status);
 
     /* Only need remote flush */
@@ -141,24 +155,19 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_UCX_noncontig_put(const void *origin_addr,
 MPL_STATIC_INLINE_PREFIX int MPIDI_UCX_contig_get(void *origin_addr,
                                                   size_t size,
                                                   int target_rank,
-                                                  MPI_Aint target_disp, MPI_Aint true_lb,
+                                                  uint64_t remote_addr, ucp_rkey_h rkey,
                                                   MPIR_Win * win, MPIDI_av_entry_t * addr,
                                                   MPIR_Request ** reqptr, int vci, int vci_target)
 {
 
-    MPIDI_UCX_win_info_t *win_info = &(MPIDI_UCX_WIN_INFO(win, target_rank));
-    size_t base, offset;
     int mpi_errno = MPI_SUCCESS;
     MPIDI_UCX_ucp_request_t *ucp_request ATTRIBUTE((unused)) = NULL;
     ucp_ep_h ep = MPIDI_UCX_WIN_AV_TO_EP(addr, vci, vci_target);
 
-    base = win_info->addr;
-    offset = target_disp * win_info->disp + true_lb;
-
     /* Get without request */
     if (likely(!reqptr)) {
         ucs_status_t status;
-        status = ucp_get_nbi(ep, origin_addr, size, base + offset, win_info->rkey);
+        status = ucp_get_nbi(ep, origin_addr, size, remote_addr, rkey);
         MPIDI_UCX_CHK_STATUS(status);
 
         /* UCX 1.4 spec: ucp_get_nbi always returns immediately and does not
@@ -167,8 +176,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_UCX_contig_get(void *origin_addr,
         goto fn_exit;
     }
     /* Get with request */
-    ucp_request = ucp_get_nb(ep, origin_addr, size, base + offset, win_info->rkey,
-                             MPIDI_UCX_rma_cmpl_cb);
+    ucp_request = ucp_get_nb(ep, origin_addr, size, remote_addr, rkey, MPIDI_UCX_rma_cmpl_cb);
     if (ucp_request != UCS_OK) {
         MPIDI_UCX_CHK_REQUEST(ucp_request);
 
@@ -229,24 +237,28 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_UCX_do_put(const void *origin_addr,
         goto fn_exit;
     }
 
-    if (origin_contig && target_contig) {
+    bool issued = false;
+    if (target_contig) {
         int vci = MPIDI_WIN(win, am_vci);
         int vci_target = MPIDI_WIN_TARGET_VCI(win, target_rank);
+        uint64_t remote_addr;
+        ucp_rkey_h rkey;
         MPIDI_UCX_THREAD_CS_ENTER_VCI(vci);
-        mpi_errno =
-            MPIDI_UCX_contig_put(MPIR_get_contig_ptr(origin_addr, origin_true_lb), origin_bytes,
-                                 target_rank, target_disp, target_true_lb, win, addr,
-                                 sigreq, vci, vci_target);
+        if (MPIDI_UCX_target_mr(win, target_rank, target_disp, target_true_lb, target_bytes,
+                                winattr, &remote_addr, &rkey)) {
+            if (origin_contig)
+                mpi_errno = MPIDI_UCX_contig_put(MPIR_get_contig_ptr(origin_addr, origin_true_lb),
+                                                 origin_bytes, target_rank, remote_addr, rkey,
+                                                 win, addr, sigreq, vci, vci_target);
+            else
+                mpi_errno = MPIDI_UCX_noncontig_put(origin_addr, origin_count, origin_datatype,
+                                                    target_rank, target_bytes, remote_addr, rkey,
+                                                    win, addr, sigreq, vci, vci_target);
+            issued = true;
+        }
         MPIDI_UCX_THREAD_CS_EXIT_VCI(vci);
-    } else if (target_contig) {
-        int vci = MPIDI_WIN(win, am_vci);
-        int vci_target = MPIDI_WIN_TARGET_VCI(win, target_rank);
-        MPIDI_UCX_THREAD_CS_ENTER_VCI(vci);
-        mpi_errno = MPIDI_UCX_noncontig_put(origin_addr, origin_count, origin_datatype, target_rank,
-                                            target_bytes, target_disp, target_true_lb, win, addr,
-                                            sigreq, vci, vci_target);
-        MPIDI_UCX_THREAD_CS_EXIT_VCI(vci);
-    } else {
+    }
+    if (!issued) {
         if (sigreq) {
             mpi_errno = MPIDIG_mpi_rput(origin_addr, origin_count, origin_datatype,
                                         target_rank, target_disp, target_count, target_datatype,
@@ -299,16 +311,23 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_UCX_do_get(void *origin_addr,
         goto fn_exit;
     }
 
+    bool issued = false;
     if (origin_contig && target_contig) {
         int vci = MPIDI_WIN(win, am_vci);
         int vci_target = MPIDI_WIN_TARGET_VCI(win, target_rank);
+        uint64_t remote_addr;
+        ucp_rkey_h rkey;
         MPIDI_UCX_THREAD_CS_ENTER_VCI(vci);
-        mpi_errno =
-            MPIDI_UCX_contig_get(MPIR_get_contig_ptr(origin_addr, origin_true_lb), origin_bytes,
-                                 target_rank, target_disp, target_true_lb, win, addr, sigreq, vci,
-                                 vci_target);
+        if (MPIDI_UCX_target_mr(win, target_rank, target_disp, target_true_lb, origin_bytes,
+                                winattr, &remote_addr, &rkey)) {
+            mpi_errno = MPIDI_UCX_contig_get(MPIR_get_contig_ptr(origin_addr, origin_true_lb),
+                                             origin_bytes, target_rank, remote_addr, rkey, win,
+                                             addr, sigreq, vci, vci_target);
+            issued = true;
+        }
         MPIDI_UCX_THREAD_CS_EXIT_VCI(vci);
-    } else {
+    }
+    if (!issued) {
         if (sigreq) {
             mpi_errno = MPIDIG_mpi_rget(origin_addr, origin_count, origin_datatype,
                                         target_rank, target_disp, target_count, target_datatype,

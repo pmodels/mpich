@@ -31,6 +31,7 @@ noinst_HEADERS += src/mpid/ch4/src/ch4_comm.h     \
                   src/mpid/ch4/src/mpidig_probe.h \
                   src/mpid/ch4/src/mpidig_rma.h \
                   src/mpid/ch4/src/mpidig_win.h \
+                  src/mpid/ch4/src/mpidig_dwin.h \
 		  src/mpid/ch4/src/mpidig_send_utils.h \
 		  src/mpid/ch4/src/mpidig_recv_utils.h \
 		  src/mpid/ch4/src/mpidig_req_cache.h \
@@ -56,6 +57,7 @@ mpi_core_sources += src/mpid/ch4/src/ch4_globals.c        \
                     src/mpid/ch4/src/mpidig_pt2pt_callbacks.c \
                     src/mpid/ch4/src/mpidig_rma_callbacks.c \
                     src/mpid/ch4/src/mpidig_win.c \
+                    src/mpid/ch4/src/mpidig_dwin.c \
 		    src/mpid/ch4/src/mpidig_part.c \
 		    src/mpid/ch4/src/mpidig_part_callbacks.c \
 		    src/mpid/ch4/src/mpidig_comm_abort.c \

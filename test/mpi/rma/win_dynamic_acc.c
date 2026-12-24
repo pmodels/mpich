@@ -14,8 +14,6 @@ int run(const char *arg);
 #define ITER_PER_RANK 25
 
 static const int verbose = 0;
-static int do_collattach = 0;
-
 int run(const char *arg)
 {
     int i, rank, nproc;
@@ -24,11 +22,6 @@ int run(const char *arg)
     int iter;
     MPI_Aint *val_ptrs;
     MPI_Win dyn_win;
-
-    /* Processing input arguments */
-    MTestArgList *head = MTestArgListCreate_arg(arg);
-    do_collattach = MTestArgListGetInt_with_default(head, "collattach", 0);
-    MTestArgListDestroy(head);
 
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Comm_size(MPI_COMM_WORLD, &nproc);
@@ -40,17 +33,8 @@ int run(const char *arg)
 
     MPI_Allgather(MPI_IN_PLACE, 0, MPI_DATATYPE_NULL, val_ptrs, 1, MPI_AINT, MPI_COMM_WORLD);
 
-    MPI_Info info = MPI_INFO_NULL;
-    if (do_collattach) {
-        MPI_Info_create(&info);
-        MPI_Info_set(info, "coll_attach", "true");
-    }
+    MPI_Win_create_dynamic(MPI_INFO_NULL, MPI_COMM_WORLD, &dyn_win);
 
-    MPI_Win_create_dynamic(info, MPI_COMM_WORLD, &dyn_win);
-
-    if (info != MPI_INFO_NULL) {
-        MPI_Info_free(&info);
-    }
 
     MPI_Win_attach(dyn_win, &val, sizeof(int));
 

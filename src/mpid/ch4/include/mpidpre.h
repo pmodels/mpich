@@ -441,7 +441,6 @@ typedef struct MPIDIG_win_info_args_t {
     MPI_Aint accumulate_max_bytes;      /* Non-negative integer, -1 (unlimited) by default.
                                          * TODO: can be set to win_size.*/
     bool disable_shm_accumulate;        /* false by default. */
-    bool coll_attach;           /* false by default. Valid only for dynamic window */
     int perf_preference;        /* Arbitrary combination of MPIDIG_win_info_perf_preference.
                                  * By default MPICH/CH4 tends to optimize for low latency.
                                  * MPICH may ignore invalid combination. */
@@ -531,6 +530,9 @@ typedef struct MPIDIG_win_target {
     UT_hash_handle hash_handle;
 } MPIDIG_win_target_t;
 
+struct MPIDIG_dwin;
+struct MPIDIG_dwin_mr;
+
 typedef struct MPIDIG_win_t {
     uint64_t win_id;
     void *mmap_addr;
@@ -550,6 +552,8 @@ typedef struct MPIDIG_win_t {
 
     /* per-target structure for sync and OP completion. */
     MPIDIG_win_target_t *targets;
+
+    struct MPIDIG_dwin *dwin;   /* dynamic window with lazily sent MRs, NULL if not used */
 } MPIDIG_win_t;
 
 typedef enum {
@@ -563,10 +567,11 @@ typedef enum {
     MPIDI_WINATTR_NM_REACHABLE = 16,    /* whether a netmod may reach the window. Set by netmod at win init.
                                          * Each netmod decides the definition of "reachable" at win_init based on
                                          * its internal optimization. */
-    MPIDI_WINATTR_NM_DYNAMIC_MR = 32,   /* whether the memory region is registered dynamically. Valid only for
-                                         * dynamic window. Set by netmod. */
     MPIDI_WINATTR_MR_PREFERRED = 64,    /* message rate preferred flag. Default unless user set
                                          * latency preference. */
+    MPIDI_WINATTR_NM_LAZY_MR = 128,     /* put and get may use MRs that targets send lazily
+                                         * (mpidig_dwin.c). Valid only for dynamic window.
+                                         * Set by netmod. Atomics ignore it and use AM. */
     MPIDI_WINATTR_LAST_BIT
 } MPIDI_winattr_bit_t;
 

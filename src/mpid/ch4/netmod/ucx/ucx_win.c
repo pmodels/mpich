@@ -286,17 +286,10 @@ int MPIDI_UCX_mpi_win_allocate_shared_hook(MPIR_Win * win)
 
 int MPIDI_UCX_mpi_win_create_dynamic_hook(MPIR_Win * win)
 {
-    return win_init(win);
-}
-
-int MPIDI_UCX_mpi_win_attach_hook(MPIR_Win * win, void *base, MPI_Aint size)
-{
-    return MPI_SUCCESS;
-}
-
-int MPIDI_UCX_mpi_win_detach_hook(MPIR_Win * win, const void *base)
-{
-    return MPI_SUCCESS;
+    int mpi_errno = win_init(win);
+    if (mpi_errno == MPI_SUCCESS && MPIDIG_WIN(win, dwin))
+        mpi_errno = MPIDI_UCX_dwin_init(win);
+    return mpi_errno;
 }
 
 int MPIDI_UCX_mpi_win_free_hook(MPIR_Win * win)

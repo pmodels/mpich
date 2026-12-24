@@ -24,8 +24,6 @@ int run(const char *arg);
 #define MEM_CNT 8192
 #define MAX_RMA_CNT (MEM_CNT * 2)
 
-static int do_collattach = 0;
-
 static DATATYPE mem_region[MAX_RMA_CNT];
 static MPI_Win dyn_win = MPI_WIN_NULL;
 static MPI_Aint *mem_ptrs = NULL;
@@ -146,19 +144,9 @@ static void init_window(void)
 
     MPI_Allgather(MPI_IN_PLACE, 0, MPI_DATATYPE_NULL, mem_ptrs, 2, MPI_AINT, MPI_COMM_WORLD);
 
-    MPI_Info info = MPI_INFO_NULL;
-    if (do_collattach) {
-        MPI_Info_create(&info);
-        MPI_Info_set(info, "coll_attach", "true");
-    }
-
-    MPI_Win_create_dynamic(info, MPI_COMM_WORLD, &dyn_win);
+    MPI_Win_create_dynamic(MPI_INFO_NULL, MPI_COMM_WORLD, &dyn_win);
     MPI_Win_attach(dyn_win, &mem_region[0], sizeof(DATATYPE) * MEM_CNT);
     MPI_Win_attach(dyn_win, &mem_region[MEM_CNT], sizeof(DATATYPE) * MEM_CNT);
-
-    if (info != MPI_INFO_NULL) {
-        MPI_Info_free(&info);
-    }
 }
 
 static void destroy_windows(void)
@@ -180,7 +168,6 @@ int run(const char *arg)
     /* Processing input arguments */
     MTestArgList *head = MTestArgListCreate_arg(arg);
     parse_test_op(head);
-    do_collattach = MTestArgListGetInt_with_default(head, "collattach", 0);
     rma_cnt = MTestArgListGetInt(head, "count");
     MTestArgListDestroy(head);
 
