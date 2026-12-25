@@ -82,10 +82,6 @@ int MPIR_async_handoff_split(int (*start) (void *state), int (*test) (void *stat
 void *MPIR_async_handoff_forget_alloc(size_t size, void (*issue) (void *state));
 void MPIR_async_handoff_forget_push(void *state);
 
-/* Blocking: returns once the progress thread has issued every task pushed before, for a call
- * that is not handed off but needs the earlier ones issued (MPI_Win_fence) */
-void MPIR_async_handoff_wait_issued(void);
-
 /* Request-based RMA: *request is a handoff request. */
 int MPIR_async_handoff_rput(const void *origin_addr, MPI_Aint origin_count,
                             MPI_Datatype origin_datatype, int target_rank, MPI_Aint target_disp,
