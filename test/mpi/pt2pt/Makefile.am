@@ -64,6 +64,7 @@ noinst_PROGRAMS =  \
     multi_psend_derived  \
     dtype_send		 \
     recv_any		\
+    anysrc_unexp	\
     large_tag \
     pingping  \
     sendrecv1 \
