@@ -591,6 +591,9 @@ typedef struct {
     int am_vci;                 /* both netmod and shm have to use the same vci for am operations or
                                  * we won't be able to effectively progress at synchronization */
     int *vci_table;
+    /* the first issue error of a handed-off RMA operation, for the next synchronization
+     * call (ch4_rma_handoff.c) */
+    int handoff_errno;
     union {
     MPIDI_NM_WIN_DECL} netmod;
 #ifndef MPIDI_CH4_DIRECT_NETMOD

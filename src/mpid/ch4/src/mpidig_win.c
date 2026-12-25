@@ -391,6 +391,7 @@ static int win_init(MPI_Aint length, int disp_unit, MPIR_Win ** win_ptr, MPIR_In
      * - check if disable_shm_accumulate hint is set
      * - check if SAME_OP_NO_OP is set for accumulates */
     MPIDI_WIN(win, winattr) = 0;
+    MPIDI_WIN(win, handoff_errno) = MPI_SUCCESS;
 
     if (MPIR_Process.comm_world) {
         int comm_compare_result = MPI_UNEQUAL;
@@ -1175,6 +1176,10 @@ static int win_sync_handoff_test(void *state, bool * done)
     MPID_THREAD_VCI_ENTER(vci);
     int mpi_errno = MPIDIG_win_sync_test(&h->call, done);
     MPID_THREAD_VCI_EXIT(vci);
+    if (mpi_errno == MPI_SUCCESS && *done) {
+        /* an error of an operation handed off before the call */
+        mpi_errno = MPIDI_rma_handoff_take_error(h->win);
+    }
     return mpi_errno;
 }
 
