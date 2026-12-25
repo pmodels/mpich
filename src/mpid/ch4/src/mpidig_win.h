@@ -128,9 +128,25 @@ MPL_STATIC_INLINE_PREFIX int MPIDIG_fill_ranks_in_win_grp(MPIR_Win * win_ptr,
     goto fn_exit;
 }
 
+MPL_STATIC_INLINE_PREFIX bool MPIDIG_win_check_group_posted(MPIR_Win * win,
+                                                            const int *ranks_in_win_grp,
+                                                            int grp_size)
+{
+    volatile bool *posted = MPIDIG_WIN(win, sync).pw.posted;
+    if (posted == NULL)
+        return grp_size == 0;
+
+    for (int i = 0; i < grp_size; i++) {
+        if (!posted[ranks_in_win_grp[i]])
+            return false;
+    }
+    return true;
+}
+
 MPL_STATIC_INLINE_PREFIX int MPIDIG_mpi_win_start(MPIR_Group * group, int assert, MPIR_Win * win)
 {
     int mpi_errno = MPI_SUCCESS;
+    int *ranks_in_win_grp = NULL;
     MPIR_FUNC_ENTER;
 
     int vci = MPIDI_WIN(win, am_vci);
@@ -143,16 +159,24 @@ MPL_STATIC_INLINE_PREFIX int MPIDIG_mpi_win_start(MPIR_Group * group, int assert
         goto no_check;
     }
 
-    MPIDIU_PROGRESS_WHILE(group->size != (int) MPIDIG_WIN(win, sync).pw.count, vci);
-  no_check:
-    MPIDIG_WIN(win, sync).pw.count = 0;
+    ranks_in_win_grp = (int *) MPL_malloc(sizeof(int) * group->size, MPL_MEM_RMA);
+    MPIR_Assert(ranks_in_win_grp);
 
+    mpi_errno = MPIDIG_fill_ranks_in_win_grp(win, group, ranks_in_win_grp);
+    MPIR_ERR_CHECK(mpi_errno);
+
+    MPIDIU_PROGRESS_WHILE(!MPIDIG_win_check_group_posted(win, ranks_in_win_grp, group->size), vci);
+    for (int i = 0; i < group->size; i++)
+        MPIDIG_WIN(win, sync).pw.posted[ranks_in_win_grp[i]] = false;
+
+  no_check:
     MPIR_ERR_CHKANDJUMP((MPIDIG_WIN(win, sync).sc.group != NULL),
                         mpi_errno, MPI_ERR_GROUP, "**group");
     MPIDIG_WIN(win, sync).sc.group = group;
     MPIDIG_WIN(win, sync).access_epoch_type = MPIDIG_EPOTYPE_START;
 
   fn_exit:
+    MPL_free(ranks_in_win_grp);
     MPID_THREAD_VCI_EXIT(vci);
     MPIR_FUNC_EXIT;
     return mpi_errno;
