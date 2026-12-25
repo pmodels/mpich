@@ -1146,3 +1146,43 @@ int MPIDIG_mpi_win_create_dynamic(MPIR_Info * info, MPIR_Comm * comm, MPIR_Win *
   fn_fail:
     goto fn_exit;
 }
+
+/* ---- passive-target synchronization handed off to the async progress thread ---- */
+
+struct win_sync_handoff {
+    struct MPIDIG_win_sync_call call;
+    enum MPIDIG_win_sync_op op;
+    int rank;
+    MPIR_Win *win;
+};
+
+static int win_sync_handoff_start(void *state)
+{
+    struct win_sync_handoff *h = state;
+    int vci = MPIDI_WIN(h->win, am_vci);
+
+    MPID_THREAD_VCI_ENTER(vci);
+    int mpi_errno = MPIDIG_win_sync_start(&h->call, h->op, h->rank, h->win);
+    MPID_THREAD_VCI_EXIT(vci);
+    return mpi_errno;
+}
+
+static int win_sync_handoff_test(void *state, bool * done)
+{
+    struct win_sync_handoff *h = state;
+    int vci = MPIDI_WIN(h->win, am_vci);
+
+    MPID_THREAD_VCI_ENTER(vci);
+    int mpi_errno = MPIDIG_win_sync_test(&h->call, done);
+    MPID_THREAD_VCI_EXIT(vci);
+    return mpi_errno;
+}
+
+int MPIDIG_win_sync_handoff(enum MPIDIG_win_sync_op op, int rank, MPIR_Win * win)
+{
+    struct win_sync_handoff h;
+    h.op = op;
+    h.rank = rank;
+    h.win = win;
+    return MPIR_async_handoff_split(win_sync_handoff_start, win_sync_handoff_test, &h);
+}

@@ -105,7 +105,12 @@ MPL_STATIC_INLINE_PREFIX int MPID_Win_unlock(int rank, MPIR_Win * win)
     int mpi_errno;
     MPIR_FUNC_ENTER;
 
-    mpi_errno = MPIDI_NM_mpi_win_unlock(rank, win, NULL);
+    if (MPIR_async_handoff_active(win->comm_ptr)) {
+        /* every netmod's call is MPIDIG's, which the progress thread runs split */
+        mpi_errno = MPIDIG_win_sync_handoff(MPIDIG_WIN_SYNC_UNLOCK, rank, win);
+    } else {
+        mpi_errno = MPIDI_NM_mpi_win_unlock(rank, win, NULL);
+    }
     MPIR_ERR_CHECK(mpi_errno);
 
   fn_exit:
@@ -135,7 +140,12 @@ MPL_STATIC_INLINE_PREFIX int MPID_Win_flush_local(int rank, MPIR_Win * win)
     int mpi_errno;
     MPIR_FUNC_ENTER;
 
-    mpi_errno = MPIDI_NM_mpi_win_flush_local(rank, win, NULL);
+    if (MPIR_async_handoff_active(win->comm_ptr)) {
+        /* every netmod's call is MPIDIG's, which the progress thread runs split */
+        mpi_errno = MPIDIG_win_sync_handoff(MPIDIG_WIN_SYNC_FLUSH_LOCAL, rank, win);
+    } else {
+        mpi_errno = MPIDI_NM_mpi_win_flush_local(rank, win, NULL);
+    }
     MPIR_ERR_CHECK(mpi_errno);
 
   fn_exit:
@@ -166,7 +176,12 @@ MPL_STATIC_INLINE_PREFIX int MPID_Win_flush(int rank, MPIR_Win * win)
     int mpi_errno;
     MPIR_FUNC_ENTER;
 
-    mpi_errno = MPIDI_NM_mpi_win_flush(rank, win, NULL);
+    if (MPIR_async_handoff_active(win->comm_ptr)) {
+        /* every netmod's call is MPIDIG's, which the progress thread runs split */
+        mpi_errno = MPIDIG_win_sync_handoff(MPIDIG_WIN_SYNC_FLUSH, rank, win);
+    } else {
+        mpi_errno = MPIDI_NM_mpi_win_flush(rank, win, NULL);
+    }
     MPIR_ERR_CHECK(mpi_errno);
 
   fn_exit:
@@ -181,7 +196,12 @@ MPL_STATIC_INLINE_PREFIX int MPID_Win_flush_local_all(MPIR_Win * win)
     int mpi_errno;
     MPIR_FUNC_ENTER;
 
-    mpi_errno = MPIDI_NM_mpi_win_flush_local_all(win);
+    if (MPIR_async_handoff_active(win->comm_ptr)) {
+        /* every netmod's call is MPIDIG's, which the progress thread runs split */
+        mpi_errno = MPIDIG_win_sync_handoff(MPIDIG_WIN_SYNC_FLUSH_LOCAL_ALL, -1, win);
+    } else {
+        mpi_errno = MPIDI_NM_mpi_win_flush_local_all(win);
+    }
     MPIR_ERR_CHECK(mpi_errno);
 
   fn_exit:
@@ -196,7 +216,12 @@ MPL_STATIC_INLINE_PREFIX int MPID_Win_unlock_all(MPIR_Win * win)
     int mpi_errno;
     MPIR_FUNC_ENTER;
 
-    mpi_errno = MPIDI_NM_mpi_win_unlock_all(win);
+    if (MPIR_async_handoff_active(win->comm_ptr)) {
+        /* every netmod's call is MPIDIG's, which the progress thread runs split */
+        mpi_errno = MPIDIG_win_sync_handoff(MPIDIG_WIN_SYNC_UNLOCK_ALL, -1, win);
+    } else {
+        mpi_errno = MPIDI_NM_mpi_win_unlock_all(win);
+    }
     MPIR_ERR_CHECK(mpi_errno);
 
   fn_exit:
@@ -226,7 +251,12 @@ MPL_STATIC_INLINE_PREFIX int MPID_Win_flush_all(MPIR_Win * win)
     int mpi_errno;
     MPIR_FUNC_ENTER;
 
-    mpi_errno = MPIDI_NM_mpi_win_flush_all(win);
+    if (MPIR_async_handoff_active(win->comm_ptr)) {
+        /* every netmod's call is MPIDIG's, which the progress thread runs split */
+        mpi_errno = MPIDIG_win_sync_handoff(MPIDIG_WIN_SYNC_FLUSH_ALL, -1, win);
+    } else {
+        mpi_errno = MPIDI_NM_mpi_win_flush_all(win);
+    }
     MPIR_ERR_CHECK(mpi_errno);
 
   fn_exit:

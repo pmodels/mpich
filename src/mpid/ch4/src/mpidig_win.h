@@ -780,6 +780,9 @@ MPL_STATIC_INLINE_PREFIX int MPIDIG_win_sync_test(struct MPIDIG_win_sync_call *s
     goto fn_exit;
 }
 
+/* Hands the call to the async progress thread, which runs it split (mpidig_win.c) */
+int MPIDIG_win_sync_handoff(enum MPIDIG_win_sync_op op, int rank, MPIR_Win * win);
+
 /* The blocking call: tests until done, polling progress on the window's vci in between */
 MPL_STATIC_INLINE_PREFIX int MPIDIG_win_sync_run(enum MPIDIG_win_sync_op op, int rank,
                                                  MPIR_Win * win)
