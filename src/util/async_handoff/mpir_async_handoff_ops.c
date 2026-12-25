@@ -442,17 +442,3 @@ void MPIR_async_handoff_forget_push(void *state)
 {
     MPII_async_handoff_push((struct handoff_task *) state - 1);
 }
-
-/* ---- wait for the issue of earlier tasks ---- */
-
-static int issue_nothing(struct handoff_task *t)
-{
-    return MPI_SUCCESS;
-}
-
-void MPIR_async_handoff_wait_issued(void)
-{
-    struct handoff_task t;
-    t.issue = issue_nothing;
-    MPII_async_handoff_run_blocking(&t, MPI_STATUS_IGNORE);
-}
