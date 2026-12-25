@@ -92,10 +92,10 @@ MPL_STATIC_INLINE_PREFIX void MPIDI_POSIX_rma_outstanding_req_enqueu(MPIR_gpu_re
     LL_APPEND(*head_p, *tail_p, req);
 }
 
-/* Blocking wait until all queued requests are complete.
+/* Tests the queued requests once and dequeues the completed ones; *done once none is left.
  * Using *flushall* to indicate that it does not distinguish targets. */
-MPL_STATIC_INLINE_PREFIX void MPIDI_POSIX_rma_outstanding_req_flushall(MPIDI_POSIX_win_t *
-                                                                       posix_win)
+MPL_STATIC_INLINE_PREFIX void MPIDI_POSIX_rma_outstanding_req_test_flushall(MPIDI_POSIX_win_t *
+                                                                            posix_win, bool * done)
 {
     MPIDI_POSIX_rma_req_t *req, *req_tmp;
 
@@ -103,26 +103,22 @@ MPL_STATIC_INLINE_PREFIX void MPIDI_POSIX_rma_outstanding_req_flushall(MPIDI_POS
     head_p = (MPIDI_POSIX_rma_req_t **) & posix_win->outstanding_reqs_head;
     tail_p = (MPIDI_POSIX_rma_req_t **) & posix_win->outstanding_reqs_tail;
 
-    /* No dependency between requests, thus can safely wait one by one. */
+    /* No dependency between requests, thus can safely test one by one. */
     LL_FOREACH_SAFE(*head_p, req, req_tmp) {
-        int mpi_errno ATTRIBUTE((unused)) = MPI_SUCCESS;
-
-        if (req->yreq.type == MPIR_TYPEREP_REQUEST) {
-            mpi_errno = MPIR_Typerep_wait(req->yreq.u.y_req);
-            MPIR_Assert(mpi_errno == MPI_SUCCESS);
-        } else if (req->yreq.type == MPIR_GPU_REQUEST) {
-            int completed = 0;
-            while (!completed) {
-                mpi_errno = MPL_gpu_test(&req->yreq.u.gpu_req, &completed);
-                MPIR_Assert(mpi_errno == MPI_SUCCESS);
-            }
+        int completed;
+        if (req->yreq.type == MPIR_TYPEREP_REQUEST &&
+            req->yreq.u.y_req.req == MPIR_TYPEREP_REQ_NULL) {
+            /* the copy finished at issue */
+            completed = 1;
         } else {
-            MPIR_Assert(req->yreq.type == MPIR_NULL_REQUEST);
+            MPIR_async_test(&req->yreq, &completed);
         }
-
-        LL_DELETE(*head_p, *tail_p, req);
-        MPL_free(req);
+        if (completed) {
+            LL_DELETE(*head_p, *tail_p, req);
+            MPL_free(req);
+        }
     }
+    *done = (*head_p == NULL);
 }
 
 int MPIDI_POSIX_init_vci(int vci);

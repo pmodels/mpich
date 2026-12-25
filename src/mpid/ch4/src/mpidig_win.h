@@ -80,6 +80,118 @@ extern MPIR_T_pvar_timer_t PVAR_TIMER_rma_winlock_getlocallock ATTRIBUTE((unused
 extern MPIR_T_pvar_timer_t PVAR_TIMER_rma_wincreate_allgather ATTRIBUTE((unused));
 extern MPIR_T_pvar_timer_t PVAR_TIMER_rma_amhdr_set ATTRIBUTE((unused));
 
+/* ---- netmod and shm completion of RMA operations ---- */
+
+/* which rma_*_cmpl_hook to test */
+enum MPIDIG_rma_cmpl_kind {
+    MPIDIG_RMA_CMPL_WIN,
+    MPIDIG_RMA_CMPL_WIN_LOCAL,
+    MPIDIG_RMA_CMPL_TARGET,
+    MPIDIG_RMA_CMPL_TARGET_LOCAL,
+};
+
+/* The netmod and the shm hook of one completion, tested until both are done */
+struct MPIDIG_rma_cmpl {
+    enum MPIDIG_rma_cmpl_kind kind;
+    int rank;                   /* the target, for the TARGET kinds */
+    struct MPIDI_rma_cmpl nm;
+    struct MPIDI_rma_cmpl shm;
+};
+
+MPL_STATIC_INLINE_PREFIX void MPIDIG_rma_cmpl_init(struct MPIDIG_rma_cmpl *cmpl,
+                                                   enum MPIDIG_rma_cmpl_kind kind, int rank)
+{
+    cmpl->kind = kind;
+    cmpl->rank = rank;
+    cmpl->nm.done = false;
+    cmpl->nm.req = NULL;
+#ifndef MPIDI_CH4_DIRECT_NETMOD
+    cmpl->shm.done = false;
+#else
+    cmpl->shm.done = true;
+#endif
+    cmpl->shm.req = NULL;
+}
+
+/* Tests the hooks that are not done yet, once; called with the window's vci lock held */
+MPL_STATIC_INLINE_PREFIX int MPIDIG_rma_cmpl_test(MPIR_Win * win, struct MPIDIG_rma_cmpl *cmpl,
+                                                  bool * done)
+{
+    int mpi_errno = MPI_SUCCESS;
+    int rank = cmpl->rank;
+
+    if (!cmpl->nm.done) {
+        switch (cmpl->kind) {
+            case MPIDIG_RMA_CMPL_WIN:
+                mpi_errno = MPIDI_NM_rma_win_cmpl_hook(win, &cmpl->nm);
+                break;
+            case MPIDIG_RMA_CMPL_WIN_LOCAL:
+                mpi_errno = MPIDI_NM_rma_win_local_cmpl_hook(win, &cmpl->nm);
+                break;
+            case MPIDIG_RMA_CMPL_TARGET:
+                mpi_errno = MPIDI_NM_rma_target_cmpl_hook(rank, win, &cmpl->nm);
+                break;
+            case MPIDIG_RMA_CMPL_TARGET_LOCAL:
+                mpi_errno = MPIDI_NM_rma_target_local_cmpl_hook(rank, win, &cmpl->nm);
+                break;
+        }
+        MPIR_ERR_CHECK(mpi_errno);
+    }
+#ifndef MPIDI_CH4_DIRECT_NETMOD
+    if (!cmpl->shm.done) {
+        switch (cmpl->kind) {
+            case MPIDIG_RMA_CMPL_WIN:
+                mpi_errno = MPIDI_SHM_rma_win_cmpl_hook(win, &cmpl->shm);
+                break;
+            case MPIDIG_RMA_CMPL_WIN_LOCAL:
+                mpi_errno = MPIDI_SHM_rma_win_local_cmpl_hook(win, &cmpl->shm);
+                break;
+            case MPIDIG_RMA_CMPL_TARGET:
+                mpi_errno = MPIDI_SHM_rma_target_cmpl_hook(rank, win, &cmpl->shm);
+                break;
+            case MPIDIG_RMA_CMPL_TARGET_LOCAL:
+                mpi_errno = MPIDI_SHM_rma_target_local_cmpl_hook(rank, win, &cmpl->shm);
+                break;
+        }
+        MPIR_ERR_CHECK(mpi_errno);
+    }
+#endif
+    *done = cmpl->nm.done && cmpl->shm.done;
+
+  fn_exit:
+    return mpi_errno;
+  fn_fail:
+    goto fn_exit;
+}
+
+/* Tests the hooks until both are done, polling progress on vci in between; called with the
+ * vci lock held */
+MPL_STATIC_INLINE_PREFIX int MPIDIG_rma_cmpl_wait(MPIR_Win * win, enum MPIDIG_rma_cmpl_kind kind,
+                                                  int rank, int vci)
+{
+    int mpi_errno = MPI_SUCCESS;
+    struct MPIDIG_rma_cmpl cmpl;
+    bool done;
+
+    MPIDIG_rma_cmpl_init(&cmpl, kind, rank);
+    mpi_errno = MPIDIG_rma_cmpl_test(win, &cmpl, &done);
+    MPIR_ERR_CHECK(mpi_errno);
+    while (!done) {
+        mpi_errno = MPIDI_progress_test_vci(vci);
+        MPIR_ERR_CHECK(mpi_errno);
+        MPID_THREAD_CS_YIELD(GLOBAL, MPIR_THREAD_GLOBAL_ALLFUNC_MUTEX);
+        MPID_THREAD_VCI_YIELD(vci);
+
+        mpi_errno = MPIDIG_rma_cmpl_test(win, &cmpl, &done);
+        MPIR_ERR_CHECK(mpi_errno);
+    }
+
+  fn_exit:
+    return mpi_errno;
+  fn_fail:
+    goto fn_exit;
+}
+
 int MPIDIG_RMA_Init_sync_pvars(void);
 int MPIDIG_mpi_win_set_info(MPIR_Win * win, MPIR_Info * info);
 int MPIDIG_mpi_win_get_info(MPIR_Win * win, MPIR_Info ** info_p_p);
@@ -181,13 +293,8 @@ MPL_STATIC_INLINE_PREFIX int MPIDIG_mpi_win_complete(MPIR_Win * win)
     need_unlock = 1;
 
     /* Ensure op completion in netmod and shmmod */
-    mpi_errno = MPIDI_NM_rma_win_cmpl_hook(win);
+    mpi_errno = MPIDIG_rma_cmpl_wait(win, MPIDIG_RMA_CMPL_WIN, -1, vci);
     MPIR_ERR_CHECK(mpi_errno);
-
-#ifndef MPIDI_CH4_DIRECT_NETMOD
-    mpi_errno = MPIDI_SHM_rma_win_cmpl_hook(win);
-    MPIR_ERR_CHECK(mpi_errno);
-#endif
 
     msg.win_id = MPIDIG_WIN(win, win_id);
     msg.origin_rank = win->comm_ptr->rank;
@@ -427,13 +534,8 @@ MPL_STATIC_INLINE_PREFIX int MPIDIG_mpi_win_unlock(int rank, MPIR_Win * win)
     need_unlock = 1;
 
     /* Ensure op completion in netmod and shmmod */
-    mpi_errno = MPIDI_NM_rma_target_cmpl_hook(rank, win);
+    mpi_errno = MPIDIG_rma_cmpl_wait(win, MPIDIG_RMA_CMPL_TARGET, rank, vci);
     MPIR_ERR_CHECK(mpi_errno);
-
-#ifndef MPIDI_CH4_DIRECT_NETMOD
-    mpi_errno = MPIDI_SHM_rma_target_cmpl_hook(rank, win);
-    MPIR_ERR_CHECK(mpi_errno);
-#endif
 
     /* Ensure completion of AM operations */
     MPIDIU_PROGRESS_DO_WHILE(MPIR_cc_get(target_ptr->remote_cmpl_cnts) != 0 ||
@@ -492,13 +594,8 @@ MPL_STATIC_INLINE_PREFIX int MPIDIG_mpi_win_fence(int massert, MPIR_Win * win)
     need_unlock = 1;
 
     /* Ensure op completion in netmod and shmmod */
-    mpi_errno = MPIDI_NM_rma_win_cmpl_hook(win);
+    mpi_errno = MPIDIG_rma_cmpl_wait(win, MPIDIG_RMA_CMPL_WIN, -1, vci);
     MPIR_ERR_CHECK(mpi_errno);
-
-#ifndef MPIDI_CH4_DIRECT_NETMOD
-    mpi_errno = MPIDI_SHM_rma_win_cmpl_hook(win);
-    MPIR_ERR_CHECK(mpi_errno);
-#endif
 
     /* Ensure completion of AM operations */
     MPIDIU_PROGRESS_DO_WHILE(MPIR_cc_get(MPIDIG_WIN(win, local_cmpl_cnts)) != 0 ||
@@ -636,13 +733,8 @@ MPL_STATIC_INLINE_PREFIX int MPIDIG_mpi_win_flush(int rank, MPIR_Win * win)
     need_unlock = 1;
 
     /* Ensure op completion in netmod and shmmod */
-    mpi_errno = MPIDI_NM_rma_target_cmpl_hook(rank, win);
+    mpi_errno = MPIDIG_rma_cmpl_wait(win, MPIDIG_RMA_CMPL_TARGET, rank, vci);
     MPIR_ERR_CHECK(mpi_errno);
-
-#ifndef MPIDI_CH4_DIRECT_NETMOD
-    mpi_errno = MPIDI_SHM_rma_target_cmpl_hook(rank, win);
-    MPIR_ERR_CHECK(mpi_errno);
-#endif
 
     /* Ensure completion of AM operations issued to the target.
      * If target object is not created (e.g., when all operations issued
@@ -682,13 +774,8 @@ MPL_STATIC_INLINE_PREFIX int MPIDIG_mpi_win_flush_local_all(MPIR_Win * win)
     need_unlock = 1;
 
     /* Ensure op local completion in netmod and shmmod */
-    mpi_errno = MPIDI_NM_rma_win_local_cmpl_hook(win);
+    mpi_errno = MPIDIG_rma_cmpl_wait(win, MPIDIG_RMA_CMPL_WIN_LOCAL, -1, vci);
     MPIR_ERR_CHECK(mpi_errno);
-
-#ifndef MPIDI_CH4_DIRECT_NETMOD
-    mpi_errno = MPIDI_SHM_rma_win_local_cmpl_hook(win);
-    MPIR_ERR_CHECK(mpi_errno);
-#endif
 
     /* Ensure completion of AM operations */
 
@@ -725,13 +812,8 @@ MPL_STATIC_INLINE_PREFIX int MPIDIG_mpi_win_unlock_all(MPIR_Win * win)
     need_unlock = 1;
 
     /* Ensure op completion in netmod and shmmod */
-    mpi_errno = MPIDI_NM_rma_win_cmpl_hook(win);
+    mpi_errno = MPIDIG_rma_cmpl_wait(win, MPIDIG_RMA_CMPL_WIN, -1, vci);
     MPIR_ERR_CHECK(mpi_errno);
-
-#ifndef MPIDI_CH4_DIRECT_NETMOD
-    mpi_errno = MPIDI_SHM_rma_win_cmpl_hook(win);
-    MPIR_ERR_CHECK(mpi_errno);
-#endif
 
     /* Ensure completion of AM operations */
 
@@ -788,13 +870,8 @@ MPL_STATIC_INLINE_PREFIX int MPIDIG_mpi_win_flush_local(int rank, MPIR_Win * win
     need_unlock = 1;
 
     /* Ensure op local completion in netmod and shmmod */
-    mpi_errno = MPIDI_NM_rma_target_local_cmpl_hook(rank, win);
+    mpi_errno = MPIDIG_rma_cmpl_wait(win, MPIDIG_RMA_CMPL_TARGET_LOCAL, rank, vci);
     MPIR_ERR_CHECK(mpi_errno);
-
-#ifndef MPIDI_CH4_DIRECT_NETMOD
-    mpi_errno = MPIDI_SHM_rma_target_local_cmpl_hook(rank, win);
-    MPIR_ERR_CHECK(mpi_errno);
-#endif
 
     /* Ensure completion of AM operations issued to the target.
      * If target object is not created (e.g., when all operations issued
@@ -848,13 +925,8 @@ MPL_STATIC_INLINE_PREFIX int MPIDIG_mpi_win_flush_all(MPIR_Win * win)
     need_unlock = 1;
 
     /* Ensure op completion in netmod and shmmod */
-    mpi_errno = MPIDI_NM_rma_win_cmpl_hook(win);
+    mpi_errno = MPIDIG_rma_cmpl_wait(win, MPIDIG_RMA_CMPL_WIN, -1, vci);
     MPIR_ERR_CHECK(mpi_errno);
-
-#ifndef MPIDI_CH4_DIRECT_NETMOD
-    mpi_errno = MPIDI_SHM_rma_win_cmpl_hook(win);
-    MPIR_ERR_CHECK(mpi_errno);
-#endif
 
     /* Ensure completion of AM operations */
 

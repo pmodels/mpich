@@ -575,6 +575,14 @@ typedef enum {
     MPIDI_WINATTR_LAST_BIT
 } MPIDI_winattr_bit_t;
 
+/* A nonblocking test of RMA completion (the rma_*_cmpl_hook API). The caller zeroes it and
+ * calls the hook, with progress in between, until done is set; req is the netmod's, for a
+ * flush in flight. */
+struct MPIDI_rma_cmpl {
+    bool done;
+    void *req;
+};
+
 typedef unsigned MPIDI_winattr_t;       /* bit-vector of zero or multiple integer attributes defined in MPIDI_winattr_bit_t. */
 
 typedef struct {
