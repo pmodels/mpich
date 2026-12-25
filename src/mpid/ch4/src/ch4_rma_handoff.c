@@ -9,10 +9,8 @@
  *
  * MPI_Put, MPI_Get, MPI_Accumulate, MPI_Get_accumulate, MPI_Fetch_and_op and
  * MPI_Compare_and_swap complete only at the next synchronization call, so each is a
- * fire-and-forget task that the progress thread issues later. The passive-target
- * synchronization calls are handed off too (mpidig_win.c), so they are issued after the
- * operations pushed before them. MPI_Win_fence and MPI_Win_complete are not; they wait for
- * the issue of the earlier tasks first (MPIDI_rma_handoff_wait_issued).
+ * fire-and-forget task that the progress thread issues later. The synchronization calls are
+ * handed off too (mpidig_win.c), so they are issued after the operations pushed before them.
  *
  * An issue error has no caller to return to: it is kept on the window and returned by the
  * window's next synchronization call. */
@@ -263,10 +261,4 @@ int MPIDI_rma_handoff_take_error(MPIR_Win * win)
     int mpi_errno = MPIDI_WIN(win, handoff_errno);
     MPIDI_WIN(win, handoff_errno) = MPI_SUCCESS;
     return mpi_errno;
-}
-
-int MPIDI_rma_handoff_wait_issued(MPIR_Win * win)
-{
-    MPIR_async_handoff_wait_issued();
-    return MPIDI_rma_handoff_take_error(win);
 }
