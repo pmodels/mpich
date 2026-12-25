@@ -29,6 +29,11 @@ MPL_STATIC_INLINE_PREFIX int MPID_Win_complete(MPIR_Win * win)
     int mpi_errno;
     MPIR_FUNC_ENTER;
 
+    if (MPIR_async_handoff_active(win->comm_ptr)) {
+        /* not handed off: the operations handed off before must be issued first */
+        mpi_errno = MPIDI_rma_handoff_wait_issued(win);
+        MPIR_ERR_CHECK(mpi_errno);
+    }
     mpi_errno = MPIDI_NM_mpi_win_complete(win);
     MPIR_ERR_CHECK(mpi_errno);
 
@@ -125,6 +130,11 @@ MPL_STATIC_INLINE_PREFIX int MPID_Win_fence(int assert, MPIR_Win * win)
     int mpi_errno;
     MPIR_FUNC_ENTER;
 
+    if (MPIR_async_handoff_active(win->comm_ptr)) {
+        /* not handed off: the operations handed off before must be issued first */
+        mpi_errno = MPIDI_rma_handoff_wait_issued(win);
+        MPIR_ERR_CHECK(mpi_errno);
+    }
     mpi_errno = MPIDI_NM_mpi_win_fence(assert, win);
     MPIR_ERR_CHECK(mpi_errno);
 
