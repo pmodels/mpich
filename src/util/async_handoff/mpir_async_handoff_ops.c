@@ -225,3 +225,21 @@ int MPIR_async_handoff_prequest_start(MPIR_Request * preq)
     }
     return mpi_errno;
 }
+
+/* ---- split operations ---- */
+
+static int issue_split(struct handoff_task *t)
+{
+    return t->u.split.start(t->u.split.state);
+}
+
+int MPIR_async_handoff_split(int (*start) (void *state), int (*test) (void *state, bool * done),
+                             void *state)
+{
+    struct handoff_task t;
+    t.issue = issue_split;
+    t.u.split.start = start;
+    t.u.split.test = test;
+    t.u.split.state = state;
+    return MPII_async_handoff_run_split(&t);
+}
