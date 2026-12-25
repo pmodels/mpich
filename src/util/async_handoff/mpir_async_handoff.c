@@ -71,6 +71,10 @@
  *         for t in swap(release_stack):
  *             free(t.req); free(t)
  *
+ * Split operations: blocking tasks with no real request. The hook calls the task's start
+ * when it issues the task and keeps the task in pending; each pass then calls its test,
+ * and the task finishes, like a blocking one, once the test reports done or fails.
+ *
  * Persistent start: the caller marks the persistent request active and incomplete and
  * waits on it. MPID_Startall, run by the hook, points its cc_ptr at the real
  * request; with nothing issued (MPI_PROC_NULL), the hook completes it.
@@ -172,9 +176,9 @@ static void cpu_pause(void)
 
 /* Pushes a stack-held task and waits for the progress thread to finish it. The progress
  * thread is the only one polling, so spin on the flag instead. */
-int MPII_async_handoff_run_blocking(struct handoff_task *t, MPI_Status * status)
+static int run_and_wait(struct handoff_task *t, enum handoff_mode mode, MPI_Status * status)
 {
-    t->mode = HANDOFF_BLOCKING;
+    t->mode = mode;
     t->req = NULL;
     t->status = status;
     MPL_atomic_relaxed_store_int(&t->done, 0);
@@ -184,6 +188,16 @@ int MPII_async_handoff_run_blocking(struct handoff_task *t, MPI_Status * status)
         cpu_pause();
     }
     return t->mpi_errno;
+}
+
+int MPII_async_handoff_run_blocking(struct handoff_task *t, MPI_Status * status)
+{
+    return run_and_wait(t, HANDOFF_BLOCKING, status);
+}
+
+int MPII_async_handoff_run_split(struct handoff_task *t)
+{
+    return run_and_wait(t, HANDOFF_SPLIT, MPI_STATUS_IGNORE);
 }
 
 /* Takes a task with a fresh handoff request; the caller fills in issue and u, then
@@ -354,6 +368,14 @@ static void issue_task(struct handoff_task *t)
         case HANDOFF_PSTART:
             finish_pstart(t);
             break;
+        case HANDOFF_SPLIT:
+            if (mpi_errno) {
+                finish_task(t, mpi_errno);
+            } else {
+                t->next = pending_tasks;
+                pending_tasks = t;
+            }
+            break;
     }
 }
 
@@ -384,9 +406,16 @@ static void poll_pending_tasks(void)
     struct handoff_task **pp = &pending_tasks;
     while (*pp) {
         struct handoff_task *t = *pp;
-        if (MPIR_Request_is_complete(t->req)) {
+        int mpi_errno = MPI_SUCCESS;
+        bool done;
+        if (t->mode == HANDOFF_SPLIT) {
+            mpi_errno = t->u.split.test(t->u.split.state, &done);
+        } else {
+            done = MPIR_Request_is_complete(t->req);
+        }
+        if (mpi_errno || done) {
             *pp = t->next;
-            finish_task(t, MPI_SUCCESS);
+            finish_task(t, mpi_errno);
         } else {
             pp = &t->next;
         }

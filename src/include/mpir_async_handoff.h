@@ -26,6 +26,9 @@
  * - A persistent send or receive is started on the progress thread, which points the
  *   persistent request's cc_ptr at the real request's counter
  *   (MPIR_async_handoff_prequest_start).
+ * - A split operation waits on a condition instead of a request (MPI_Win_flush): the progress
+ *   thread runs its start once and then its test once per progress pass, so no blocking wait
+ *   runs in the progress hook.
  * - Tasks are issued in the order they are added, so handed-off operations keep MPI's
  *   non-overtaking order among themselves. An operation that is not handed off can
  *   overtake a handed-off one still in the list.
@@ -64,6 +67,12 @@ int MPIR_async_handoff_irsend(const void *buf, MPI_Aint count, MPI_Datatype data
                               int tag, MPIR_Comm * comm, int attr, MPIR_Request ** request);
 int MPIR_async_handoff_imrecv(void *buf, MPI_Aint count, MPI_Datatype datatype,
                               MPIR_Request * message, MPIR_Request ** request);
+
+/* Split: blocking; the progress thread calls start(state) once, then test(state, &done) once
+ * per progress pass until done is set. state is the caller's. Returns the first error of start
+ * or test. */
+int MPIR_async_handoff_split(int (*start) (void *state), int (*test) (void *state, bool * done),
+                             void *state);
 
 /* Persistent send or receive: the async thread starts preq with MPID_Startall, which
  * issues the real request and points preq->cc_ptr at its counter after a write barrier. */
