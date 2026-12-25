@@ -1429,6 +1429,7 @@
 /rma/overlap_wins_fop
 /rma/overlap_wins_gacc
 /rma/overlap_wins_put
+/rma/pscw_early_post
 /rma/pscw_ordering
 /rma/pscw_ordering_shm
 /rma/put_base
