@@ -535,6 +535,12 @@ MPL_STATIC_INLINE_PREFIX int MPID_Raccumulate(const void *origin_addr,
                                               MPI_Datatype target_datatype,
                                               MPI_Op op, MPIR_Win * win, MPIR_Request ** request)
 {
+    if (MPIR_async_handoff_active(win->comm_ptr)) {
+        return MPIR_async_handoff_raccumulate(origin_addr, origin_count, origin_datatype,
+                                              target_rank, target_disp, target_count,
+                                              target_datatype, op, win, request);
+    }
+
     int mpi_errno = MPI_SUCCESS;
     MPIR_FUNC_ENTER;
 
@@ -562,6 +568,13 @@ MPL_STATIC_INLINE_PREFIX int MPID_Rget_accumulate(const void *origin_addr,
                                                   MPI_Op op, MPIR_Win * win,
                                                   MPIR_Request ** request)
 {
+    if (MPIR_async_handoff_active(win->comm_ptr)) {
+        return MPIR_async_handoff_rget_accumulate(origin_addr, origin_count, origin_datatype,
+                                                  result_addr, result_count, result_datatype,
+                                                  target_rank, target_disp, target_count,
+                                                  target_datatype, op, win, request);
+    }
+
     int mpi_errno = MPI_SUCCESS;
     MPIR_FUNC_ENTER;
 
@@ -610,6 +623,11 @@ MPL_STATIC_INLINE_PREFIX int MPID_Rget(void *origin_addr,
                                        MPI_Datatype target_datatype, MPIR_Win * win,
                                        MPIR_Request ** request)
 {
+    if (MPIR_async_handoff_active(win->comm_ptr)) {
+        return MPIR_async_handoff_rget(origin_addr, origin_count, origin_datatype, target_rank,
+                                       target_disp, target_count, target_datatype, win, request);
+    }
+
     int mpi_errno = MPI_SUCCESS;
     MPIR_FUNC_ENTER;
 
@@ -632,6 +650,11 @@ MPL_STATIC_INLINE_PREFIX int MPID_Rput(const void *origin_addr,
                                        MPI_Datatype target_datatype, MPIR_Win * win,
                                        MPIR_Request ** request)
 {
+    if (MPIR_async_handoff_active(win->comm_ptr)) {
+        return MPIR_async_handoff_rput(origin_addr, origin_count, origin_datatype, target_rank,
+                                       target_disp, target_count, target_datatype, win, request);
+    }
+
     int mpi_errno = MPI_SUCCESS;
     MPIR_FUNC_ENTER;
 
