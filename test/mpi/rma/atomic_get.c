@@ -298,7 +298,7 @@ int run(const char *arg)
             }
         }
 
-        if (j % LOOP == 0) {
+        if ((j + 1) % LOOP == 0) {
             errs += curr_errors;
             curr_errors = 0;
         }
