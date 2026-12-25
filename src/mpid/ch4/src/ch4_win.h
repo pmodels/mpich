@@ -14,7 +14,13 @@ MPL_STATIC_INLINE_PREFIX int MPID_Win_start(MPIR_Group * group, int assert, MPIR
     int mpi_errno;
     MPIR_FUNC_ENTER;
 
-    mpi_errno = MPIDI_NM_mpi_win_start(group, assert, win);
+    if (MPIR_async_handoff_active(win->comm_ptr)) {
+        /* every netmod's call is MPIDIG's, which the progress thread runs split */
+        struct MPIDIG_win_sync_args args = {.assert = assert,.group = group };
+        mpi_errno = MPIDIG_win_sync_handoff(MPIDIG_WIN_SYNC_START, &args, win);
+    } else {
+        mpi_errno = MPIDI_NM_mpi_win_start(group, assert, win);
+    }
     MPIR_ERR_CHECK(mpi_errno);
 
   fn_exit:
@@ -30,11 +36,12 @@ MPL_STATIC_INLINE_PREFIX int MPID_Win_complete(MPIR_Win * win)
     MPIR_FUNC_ENTER;
 
     if (MPIR_async_handoff_active(win->comm_ptr)) {
-        /* not handed off: the operations handed off before must be issued first */
-        mpi_errno = MPIDI_rma_handoff_wait_issued(win);
-        MPIR_ERR_CHECK(mpi_errno);
+        /* every netmod's call is MPIDIG's, which the progress thread runs split */
+        struct MPIDIG_win_sync_args args = { 0 };
+        mpi_errno = MPIDIG_win_sync_handoff(MPIDIG_WIN_SYNC_COMPLETE, &args, win);
+    } else {
+        mpi_errno = MPIDI_NM_mpi_win_complete(win);
     }
-    mpi_errno = MPIDI_NM_mpi_win_complete(win);
     MPIR_ERR_CHECK(mpi_errno);
 
   fn_exit:
@@ -49,7 +56,13 @@ MPL_STATIC_INLINE_PREFIX int MPID_Win_post(MPIR_Group * group, int assert, MPIR_
     int mpi_errno;
     MPIR_FUNC_ENTER;
 
-    mpi_errno = MPIDI_NM_mpi_win_post(group, assert, win);
+    if (MPIR_async_handoff_active(win->comm_ptr)) {
+        /* every netmod's call is MPIDIG's, which the progress thread runs split */
+        struct MPIDIG_win_sync_args args = {.assert = assert,.group = group };
+        mpi_errno = MPIDIG_win_sync_handoff(MPIDIG_WIN_SYNC_POST, &args, win);
+    } else {
+        mpi_errno = MPIDI_NM_mpi_win_post(group, assert, win);
+    }
     MPIR_ERR_CHECK(mpi_errno);
 
   fn_exit:
@@ -64,7 +77,13 @@ MPL_STATIC_INLINE_PREFIX int MPID_Win_wait(MPIR_Win * win)
     int mpi_errno;
     MPIR_FUNC_ENTER;
 
-    mpi_errno = MPIDI_NM_mpi_win_wait(win);
+    if (MPIR_async_handoff_active(win->comm_ptr)) {
+        /* every netmod's call is MPIDIG's, which the progress thread runs split */
+        struct MPIDIG_win_sync_args args = { 0 };
+        mpi_errno = MPIDIG_win_sync_handoff(MPIDIG_WIN_SYNC_WAIT, &args, win);
+    } else {
+        mpi_errno = MPIDI_NM_mpi_win_wait(win);
+    }
     MPIR_ERR_CHECK(mpi_errno);
 
   fn_exit:
@@ -80,7 +99,13 @@ MPL_STATIC_INLINE_PREFIX int MPID_Win_test(MPIR_Win * win, int *flag)
     int mpi_errno;
     MPIR_FUNC_ENTER;
 
-    mpi_errno = MPIDI_NM_mpi_win_test(win, flag);
+    if (MPIR_async_handoff_active(win->comm_ptr)) {
+        /* every netmod's call is MPIDIG's, which the progress thread runs split */
+        struct MPIDIG_win_sync_args args = {.flag = flag };
+        mpi_errno = MPIDIG_win_sync_handoff(MPIDIG_WIN_SYNC_TEST, &args, win);
+    } else {
+        mpi_errno = MPIDI_NM_mpi_win_test(win, flag);
+    }
     MPIR_ERR_CHECK(mpi_errno);
 
   fn_exit:
@@ -95,7 +120,13 @@ MPL_STATIC_INLINE_PREFIX int MPID_Win_lock(int lock_type, int rank, int assert, 
     int mpi_errno;
     MPIR_FUNC_ENTER;
 
-    mpi_errno = MPIDI_NM_mpi_win_lock(lock_type, rank, assert, win, NULL);
+    if (MPIR_async_handoff_active(win->comm_ptr)) {
+        /* every netmod's call is MPIDIG's, which the progress thread runs split */
+        struct MPIDIG_win_sync_args args = {.rank = rank,.lock_type = lock_type,.assert = assert };
+        mpi_errno = MPIDIG_win_sync_handoff(MPIDIG_WIN_SYNC_LOCK, &args, win);
+    } else {
+        mpi_errno = MPIDI_NM_mpi_win_lock(lock_type, rank, assert, win, NULL);
+    }
     MPIR_ERR_CHECK(mpi_errno);
 
   fn_exit:
@@ -132,11 +163,12 @@ MPL_STATIC_INLINE_PREFIX int MPID_Win_fence(int assert, MPIR_Win * win)
     MPIR_FUNC_ENTER;
 
     if (MPIR_async_handoff_active(win->comm_ptr)) {
-        /* not handed off: the operations handed off before must be issued first */
-        mpi_errno = MPIDI_rma_handoff_wait_issued(win);
-        MPIR_ERR_CHECK(mpi_errno);
+        /* every netmod's call is MPIDIG's, which the progress thread runs split */
+        struct MPIDIG_win_sync_args args = {.assert = assert,.ibarrier = true };
+        mpi_errno = MPIDIG_win_sync_handoff(MPIDIG_WIN_SYNC_FENCE, &args, win);
+    } else {
+        mpi_errno = MPIDI_NM_mpi_win_fence(assert, win);
     }
-    mpi_errno = MPIDI_NM_mpi_win_fence(assert, win);
     MPIR_ERR_CHECK(mpi_errno);
 
   fn_exit:
@@ -287,7 +319,13 @@ MPL_STATIC_INLINE_PREFIX int MPID_Win_lock_all(int assert, MPIR_Win * win)
     int mpi_errno;
     MPIR_FUNC_ENTER;
 
-    mpi_errno = MPIDI_NM_mpi_win_lock_all(assert, win);
+    if (MPIR_async_handoff_active(win->comm_ptr)) {
+        /* every netmod's call is MPIDIG's, which the progress thread runs split */
+        struct MPIDIG_win_sync_args args = {.assert = assert };
+        mpi_errno = MPIDIG_win_sync_handoff(MPIDIG_WIN_SYNC_LOCK_ALL, &args, win);
+    } else {
+        mpi_errno = MPIDI_NM_mpi_win_lock_all(assert, win);
+    }
     MPIR_ERR_CHECK(mpi_errno);
 
   fn_exit:

@@ -1090,7 +1090,5 @@ int MPIDI_rma_handoff_compare_and_swap(const void *origin_addr, const void *comp
                                        int target_rank, MPI_Aint target_disp, MPIR_Win * win);
 /* Returns and clears the window's first error of handed-off operations */
 int MPIDI_rma_handoff_take_error(MPIR_Win * win);
-/* Waits for the issue of the operations handed off before, then takes their error */
-int MPIDI_rma_handoff_wait_issued(MPIR_Win * win);
 
 #endif /* CH4_IMPL_H_INCLUDED */
