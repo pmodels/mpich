@@ -506,79 +506,318 @@ MPL_STATIC_INLINE_PREFIX int MPIDIG_mpi_win_lock(int lock_type, int rank, int as
     goto fn_exit;
 }
 
-MPL_STATIC_INLINE_PREFIX int MPIDIG_mpi_win_unlock(int rank, MPIR_Win * win)
+/* ---- passive-target synchronization, split into a start and a test ----
+ *
+ * MPI_Win_flush{,_local}{,_all} and MPI_Win_unlock{,_all} wait in stages: for the netmod
+ * and shm completion hooks, then for the AM operations, then, to unlock, for the target's
+ * ack. The start checks the epoch; each test advances the stages as far as they go without
+ * blocking. A blocking call tests with progress in between (MPIDIG_win_sync_run); the
+ * async progress thread runs a handed-off call with one test per progress pass. Start and
+ * test are called with the window's vci lock held. */
+
+enum MPIDIG_win_sync_op {
+    MPIDIG_WIN_SYNC_FLUSH,
+    MPIDIG_WIN_SYNC_FLUSH_LOCAL,
+    MPIDIG_WIN_SYNC_FLUSH_ALL,
+    MPIDIG_WIN_SYNC_FLUSH_LOCAL_ALL,
+    MPIDIG_WIN_SYNC_UNLOCK,
+    MPIDIG_WIN_SYNC_UNLOCK_ALL,
+};
+
+enum MPIDIG_win_sync_stage {
+    MPIDIG_WIN_SYNC_STAGE_CMPL, /* the netmod and shm completion hooks */
+    MPIDIG_WIN_SYNC_STAGE_AM,   /* the AM operations */
+    MPIDIG_WIN_SYNC_STAGE_UNLOCK,       /* unlock: the target's ack */
+};
+
+struct MPIDIG_win_sync_call {
+    enum MPIDIG_win_sync_op op;
+    enum MPIDIG_win_sync_stage stage;
+    MPIR_Win *win;
+    int rank;
+    MPIDIG_win_target_t *target_ptr;    /* flush, flush_local and unlock */
+    /* flush kinds: one more progress pass once the AM operations are done, to handle
+     * remote AM (MPIDIG_rma_need_poll_am) */
+    int poll_once;
+    bool poll_first;            /* unlock kinds: one progress pass before the AM check */
+    unsigned unlocked;          /* unlock: the lock count once the target acks */
+    struct MPIDIG_rma_cmpl cmpl;
+};
+
+MPL_STATIC_INLINE_PREFIX int MPIDIG_win_sync_start(struct MPIDIG_win_sync_call *s,
+                                                   enum MPIDIG_win_sync_op op, int rank,
+                                                   MPIR_Win * win)
 {
     int mpi_errno = MPI_SUCCESS;
-    unsigned unlocked;
-    MPIDIG_win_cntrl_msg_t msg;
-    int need_unlock = 0;
+    MPIDIG_win_target_t *target_ptr = NULL;
+    enum MPIDIG_rma_cmpl_kind kind = MPIDIG_RMA_CMPL_WIN;
 
-    MPIR_FUNC_ENTER;
+    s->op = op;
+    s->stage = MPIDIG_WIN_SYNC_STAGE_CMPL;
+    s->win = win;
+    s->rank = rank;
+    s->poll_once = 0;
+    s->poll_first = false;
 
-    /* Check window lock epoch. */
-    MPIDIG_ACCESS_EPOCH_CHECK(win, MPIDIG_EPOTYPE_LOCK, mpi_errno, return mpi_errno);
+    switch (op) {
+        case MPIDIG_WIN_SYNC_FLUSH:
+        case MPIDIG_WIN_SYNC_FLUSH_LOCAL:
+            /* Check window lock epoch. */
+            MPIDIG_EPOCH_CHECK_PASSIVE(win, mpi_errno, goto fn_fail);
+            kind = (op == MPIDIG_WIN_SYNC_FLUSH) ? MPIDIG_RMA_CMPL_TARGET :
+                MPIDIG_RMA_CMPL_TARGET_LOCAL;
+            /* If target object is not created (e.g., when all operations issued
+             * to the target were via shm and in lockall), we also need trigger
+             * progress once to handle remote AM. */
+            target_ptr = MPIDIG_win_target_find(win, rank);
+            if (target_ptr) {
+                if (MPIDIG_WIN(win, sync).access_epoch_type == MPIDIG_EPOTYPE_LOCK)
+                    MPIDIG_EPOCH_CHECK_TARGET_LOCK(target_ptr, mpi_errno, goto fn_fail);
+            }
+            s->poll_once = MPIDIG_rma_need_poll_am()? 1 : 0;
+            break;
+        case MPIDIG_WIN_SYNC_FLUSH_ALL:
+        case MPIDIG_WIN_SYNC_FLUSH_LOCAL_ALL:
+            MPIDIG_EPOCH_CHECK_PASSIVE(win, mpi_errno, goto fn_fail);
+            kind = (op == MPIDIG_WIN_SYNC_FLUSH_ALL) ? MPIDIG_RMA_CMPL_WIN :
+                MPIDIG_RMA_CMPL_WIN_LOCAL;
+            /* FIXME: now we simply set per-target counters for lockall in case
+             * user flushes per target, but this should be optimized. */
+            s->poll_once = MPIDIG_rma_need_poll_am()? 1 : 0;
+            break;
+        case MPIDIG_WIN_SYNC_UNLOCK:
+            /* Check window lock epoch. */
+            MPIDIG_ACCESS_EPOCH_CHECK(win, MPIDIG_EPOTYPE_LOCK, mpi_errno, goto fn_fail);
+            kind = MPIDIG_RMA_CMPL_TARGET;
+            target_ptr = MPIDIG_win_target_find(win, rank);
+            MPIR_Assert(target_ptr);
+            /* Check per-target lock epoch */
+            MPIDIG_EPOCH_CHECK_TARGET_LOCK(target_ptr, mpi_errno, goto fn_fail);
+            /* NOTE: lock blocking waits till granted */
+            MPIR_Assert(target_ptr->sync.lock.locked == 1);
+            s->poll_first = true;
+            break;
+        case MPIDIG_WIN_SYNC_UNLOCK_ALL:
+            MPIDIG_ACCESS_EPOCH_CHECK(win, MPIDIG_EPOTYPE_LOCK_ALL, mpi_errno, goto fn_fail);
+            /* NOTE: lockall blocking waits till all locks granted */
+            MPIR_Assert(MPIDIG_WIN(win, sync).lockall.allLocked == win->comm_ptr->local_size);
+            s->poll_first = true;
+            break;
+    }
+    s->target_ptr = target_ptr;
+    MPIDIG_rma_cmpl_init(&s->cmpl, kind, rank);
 
-    MPIDIG_win_target_t *target_ptr = MPIDIG_win_target_find(win, rank);
-    MPIR_Assert(target_ptr);
+  fn_exit:
+    return mpi_errno;
+  fn_fail:
+    goto fn_exit;
+}
 
-    /* Check per-target lock epoch */
-    MPIDIG_EPOCH_CHECK_TARGET_LOCK(target_ptr, mpi_errno, return mpi_errno);
+/* Whether the AM operations the call waits for are complete */
+MPL_STATIC_INLINE_PREFIX bool MPIDIG_win_sync_am_done(struct MPIDIG_win_sync_call *s)
+{
+    MPIR_Win *win = s->win;
+    MPIDIG_win_target_t *target_ptr = s->target_ptr;
 
-    MPIDIG_win_target_sync_lock_t *slock = &target_ptr->sync.lock;
-    /* NOTE: lock blocking waits till granted */
-    MPIR_Assert(slock->locked == 1);
+    switch (s->op) {
+        case MPIDIG_WIN_SYNC_FLUSH:
+            return !((target_ptr && (MPIR_cc_get(target_ptr->remote_cmpl_cnts) != 0 ||
+                                     MPIR_cc_get(target_ptr->remote_acc_cmpl_cnts) != 0)) ||
+                     s->poll_once-- > 0);
+        case MPIDIG_WIN_SYNC_FLUSH_LOCAL:
+            return !((target_ptr && MPIR_cc_get(target_ptr->local_cmpl_cnts) != 0) ||
+                     s->poll_once-- > 0);
+        case MPIDIG_WIN_SYNC_FLUSH_ALL:
+            return !(!MPIDIG_win_check_all_targets_remote_completed(win) || s->poll_once-- > 0);
+        case MPIDIG_WIN_SYNC_FLUSH_LOCAL_ALL:
+            return !(!MPIDIG_win_check_all_targets_local_completed(win) || s->poll_once-- > 0);
+        case MPIDIG_WIN_SYNC_UNLOCK:
+            return !(MPIR_cc_get(target_ptr->remote_cmpl_cnts) != 0 ||
+                     MPIR_cc_get(target_ptr->remote_acc_cmpl_cnts) != 0);
+        case MPIDIG_WIN_SYNC_UNLOCK_ALL:
+            return MPIDIG_win_check_all_targets_remote_completed(win);
+    }
+    return true;
+}
 
+/* Unlock: sends the unlock message(s), or with MPI_MODE_NOCHECK releases the lock at once
+ * (*sent stays false) */
+MPL_STATIC_INLINE_PREFIX int MPIDIG_win_sync_send_unlock(struct MPIDIG_win_sync_call *s,
+                                                         bool * sent)
+{
+    int mpi_errno = MPI_SUCCESS;
+    MPIR_Win *win = s->win;
+    int rank = s->rank;
     int vci = MPIDI_WIN(win, am_vci);
-    int vci_target = MPIDI_WIN_TARGET_VCI(win, rank);
-    MPID_THREAD_VCI_ENTER(vci);
-    need_unlock = 1;
 
-    /* Ensure op completion in netmod and shmmod */
-    mpi_errno = MPIDIG_rma_cmpl_wait(win, MPIDIG_RMA_CMPL_TARGET, rank, vci);
-    MPIR_ERR_CHECK(mpi_errno);
+    *sent = false;
+    if (s->op == MPIDIG_WIN_SYNC_UNLOCK) {
+        MPIDIG_win_target_t *target_ptr = s->target_ptr;
+        MPIDIG_win_cntrl_msg_t msg;
 
-    /* Ensure completion of AM operations */
-    MPIDIU_PROGRESS_DO_WHILE(MPIR_cc_get(target_ptr->remote_cmpl_cnts) != 0 ||
-                             MPIR_cc_get(target_ptr->remote_acc_cmpl_cnts) != 0, vci);
+        if (target_ptr->sync.assert_mode & MPI_MODE_NOCHECK) {
+            target_ptr->sync.lock.locked = 0;
+            goto fn_exit;
+        }
 
-    if (target_ptr->sync.assert_mode & MPI_MODE_NOCHECK) {
-        target_ptr->sync.lock.locked = 0;
-        goto no_check;
+        msg.win_id = MPIDIG_WIN(win, win_id);
+        msg.origin_rank = win->comm_ptr->rank;
+        s->unlocked = target_ptr->sync.lock.locked - 1;
+
+        int vci_target = MPIDI_WIN_TARGET_VCI(win, rank);
+        CH4_CALL(am_send_hdr
+                 (rank, win->comm_ptr, MPIDIG_WIN_UNLOCK, &msg, sizeof(msg), vci, vci_target),
+                 MPIDI_rank_is_local(rank, win->comm_ptr), mpi_errno);
+        if (mpi_errno != MPI_SUCCESS)
+            MPIR_ERR_SETANDSTMT(mpi_errno, MPI_ERR_RMA_SYNC, goto fn_fail, "**rmasync");
+    } else {
+        if (MPIDIG_WIN(win, sync).assert_mode & MPI_MODE_NOCHECK) {
+            MPIDIG_WIN(win, sync).lockall.allLocked = 0;
+            goto fn_exit;
+        }
+        for (int i = 0; i < win->comm_ptr->local_size; i++) {
+            MPIDIG_win_cntrl_msg_t msg;
+            msg.win_id = MPIDIG_WIN(win, win_id);
+            msg.origin_rank = win->comm_ptr->rank;
+
+            int vci_target = MPIDI_WIN_TARGET_VCI(win, i);
+            CH4_CALL(am_send_hdr
+                     (i, win->comm_ptr, MPIDIG_WIN_UNLOCKALL, &msg, sizeof(msg), vci, vci_target),
+                     MPIDI_rank_is_local(i, win->comm_ptr), mpi_errno);
+            if (mpi_errno != MPI_SUCCESS)
+                MPIR_ERR_SETANDSTMT(mpi_errno, MPI_ERR_RMA_SYNC, goto fn_fail, "**rmasync");
+        }
+    }
+    *sent = true;
+
+  fn_exit:
+    return mpi_errno;
+  fn_fail:
+    goto fn_exit;
+}
+
+/* Unlock: closes the epoch once the lock is released */
+MPL_STATIC_INLINE_PREFIX void MPIDIG_win_sync_close_epoch(struct MPIDIG_win_sync_call *s)
+{
+    MPIR_Win *win = s->win;
+
+    if (s->op == MPIDIG_WIN_SYNC_UNLOCK) {
+        /* In performance-efficient mode, all allocated targets are freed at win_finalize. */
+        if (MPIR_CVAR_CH4_RMA_MEM_EFFICIENT)
+            MPIDIG_win_target_delete(win, s->target_ptr);
+
+        MPIR_Assert(MPIDIG_WIN(win, sync).lock.count > 0);
+        MPIDIG_WIN(win, sync).lock.count--;
+
+        /* Reset window epoch only when all per-target lock epochs are closed. */
+        if (MPIDIG_WIN(win, sync).lock.count == 0) {
+            MPIDIG_WIN(win, sync).access_epoch_type = MPIDIG_EPOTYPE_NONE;
+        }
+    } else {
+        /* In performance-efficient mode, all allocated targets are freed at win_finalize. */
+        if (MPIR_CVAR_CH4_RMA_MEM_EFFICIENT)
+            MPIDIG_win_target_cleanall(win);
+        MPIDIG_WIN(win, sync).access_epoch_type = MPIDIG_EPOTYPE_NONE;
+        MPIDIG_WIN(win, sync).assert_mode = 0;
+    }
+}
+
+/* Advances the stages as far as they go; *done once the call is complete */
+MPL_STATIC_INLINE_PREFIX int MPIDIG_win_sync_test(struct MPIDIG_win_sync_call *s, bool * done)
+{
+    int mpi_errno = MPI_SUCCESS;
+    bool is_unlock = (s->op == MPIDIG_WIN_SYNC_UNLOCK || s->op == MPIDIG_WIN_SYNC_UNLOCK_ALL);
+
+    *done = false;
+    if (s->stage == MPIDIG_WIN_SYNC_STAGE_CMPL) {
+        /* Ensure op completion in netmod and shmmod */
+        bool cmpl_done;
+        mpi_errno = MPIDIG_rma_cmpl_test(s->win, &s->cmpl, &cmpl_done);
+        MPIR_ERR_CHECK(mpi_errno);
+        if (!cmpl_done) {
+            goto fn_exit;
+        }
+        s->stage = MPIDIG_WIN_SYNC_STAGE_AM;
     }
 
-    msg.win_id = MPIDIG_WIN(win, win_id);
-    msg.origin_rank = win->comm_ptr->rank;
-    unlocked = slock->locked - 1;
+    if (s->stage == MPIDIG_WIN_SYNC_STAGE_AM) {
+        /* Ensure completion of AM operations */
+        if (s->poll_first) {
+            s->poll_first = false;
+            goto fn_exit;
+        }
+        if (!MPIDIG_win_sync_am_done(s)) {
+            goto fn_exit;
+        }
+        if (!is_unlock) {
+            *done = true;
+            goto fn_exit;
+        }
 
-    CH4_CALL(am_send_hdr
-             (rank, win->comm_ptr, MPIDIG_WIN_UNLOCK, &msg, sizeof(msg), vci, vci_target),
-             MPIDI_rank_is_local(rank, win->comm_ptr), mpi_errno);
-    if (mpi_errno != MPI_SUCCESS)
-        MPIR_ERR_SETANDSTMT(mpi_errno, MPI_ERR_RMA_SYNC, goto fn_fail, "**rmasync");
+        bool sent;
+        mpi_errno = MPIDIG_win_sync_send_unlock(s, &sent);
+        MPIR_ERR_CHECK(mpi_errno);
+        if (sent) {
+            s->stage = MPIDIG_WIN_SYNC_STAGE_UNLOCK;
+            goto fn_exit;
+        }
+    } else {
+        MPIR_Assert(s->stage == MPIDIG_WIN_SYNC_STAGE_UNLOCK);
+        if (s->op == MPIDIG_WIN_SYNC_UNLOCK) {
+            if (s->target_ptr->sync.lock.locked != s->unlocked) {
+                goto fn_exit;
+            }
+        } else if (MPIDIG_WIN(s->win, sync).lockall.allLocked) {
+            goto fn_exit;
+        }
+    }
+    MPIDIG_win_sync_close_epoch(s);
+    *done = true;
 
-    MPIDIU_PROGRESS_WHILE(slock->locked != unlocked, vci);
-  no_check:
-    /* In performance-efficient mode, all allocated targets are freed at win_finalize. */
-    if (MPIR_CVAR_CH4_RMA_MEM_EFFICIENT)
-        MPIDIG_win_target_delete(win, target_ptr);
+  fn_exit:
+    return mpi_errno;
+  fn_fail:
+    goto fn_exit;
+}
 
-    MPIR_Assert(MPIDIG_WIN(win, sync).lock.count > 0);
-    MPIDIG_WIN(win, sync).lock.count--;
+/* The blocking call: tests until done, polling progress on the window's vci in between */
+MPL_STATIC_INLINE_PREFIX int MPIDIG_win_sync_run(enum MPIDIG_win_sync_op op, int rank,
+                                                 MPIR_Win * win)
+{
+    int mpi_errno = MPI_SUCCESS;
+    struct MPIDIG_win_sync_call s;
+    bool done;
+    MPIR_FUNC_ENTER;
 
-    /* Reset window epoch only when all per-target lock epochs are closed. */
-    if (MPIDIG_WIN(win, sync).lock.count == 0) {
-        MPIDIG_WIN(win, sync).access_epoch_type = MPIDIG_EPOTYPE_NONE;
+    int vci = MPIDI_WIN(win, am_vci);
+    MPID_THREAD_VCI_ENTER(vci);
+
+    mpi_errno = MPIDIG_win_sync_start(&s, op, rank, win);
+    MPIR_ERR_CHECK(mpi_errno);
+
+    mpi_errno = MPIDIG_win_sync_test(&s, &done);
+    MPIR_ERR_CHECK(mpi_errno);
+    while (!done) {
+        mpi_errno = MPIDI_progress_test_vci(vci);
+        MPIR_ERR_CHECK(mpi_errno);
+        MPID_THREAD_CS_YIELD(GLOBAL, MPIR_THREAD_GLOBAL_ALLFUNC_MUTEX);
+        MPID_THREAD_VCI_YIELD(vci);
+
+        mpi_errno = MPIDIG_win_sync_test(&s, &done);
+        MPIR_ERR_CHECK(mpi_errno);
     }
 
   fn_exit:
-    if (need_unlock) {
-        MPID_THREAD_VCI_EXIT(vci);
-    }
+    MPID_THREAD_VCI_EXIT(vci);
     MPIR_FUNC_EXIT;
     return mpi_errno;
   fn_fail:
     goto fn_exit;
+}
 
+MPL_STATIC_INLINE_PREFIX int MPIDIG_mpi_win_unlock(int rank, MPIR_Win * win)
+{
+    return MPIDIG_win_sync_run(MPIDIG_WIN_SYNC_UNLOCK, rank, win);
 }
 
 MPL_STATIC_INLINE_PREFIX int MPIDIG_mpi_win_fence(int massert, MPIR_Win * win)
@@ -721,180 +960,22 @@ MPL_STATIC_INLINE_PREFIX int MPIDIG_mpi_win_shared_query(MPIR_Win * win, int ran
 
 MPL_STATIC_INLINE_PREFIX int MPIDIG_mpi_win_flush(int rank, MPIR_Win * win)
 {
-    int mpi_errno = MPI_SUCCESS;
-    int need_unlock = 0;
-    MPIR_FUNC_ENTER;
-
-    /* Check window lock epoch. */
-    MPIDIG_EPOCH_CHECK_PASSIVE(win, mpi_errno, return mpi_errno);
-
-    int vci = MPIDI_WIN(win, am_vci);
-    MPID_THREAD_VCI_ENTER(vci);
-    need_unlock = 1;
-
-    /* Ensure op completion in netmod and shmmod */
-    mpi_errno = MPIDIG_rma_cmpl_wait(win, MPIDIG_RMA_CMPL_TARGET, rank, vci);
-    MPIR_ERR_CHECK(mpi_errno);
-
-    /* Ensure completion of AM operations issued to the target.
-     * If target object is not created (e.g., when all operations issued
-     * to the target were via shm and in lockall), we also need trigger
-     * progress once to handle remote AM. */
-    MPIDIG_win_target_t *target_ptr = MPIDIG_win_target_find(win, rank);
-    if (target_ptr) {
-        if (MPIDIG_WIN(win, sync).access_epoch_type == MPIDIG_EPOTYPE_LOCK)
-            MPIDIG_EPOCH_CHECK_TARGET_LOCK(target_ptr, mpi_errno, goto fn_fail);
-    }
-
-    int poll_once = MPIDIG_rma_need_poll_am()? 1 : 0;
-    MPIDIU_PROGRESS_WHILE((target_ptr && (MPIR_cc_get(target_ptr->remote_cmpl_cnts) != 0 ||
-                                          MPIR_cc_get(target_ptr->remote_acc_cmpl_cnts) != 0)) ||
-                          poll_once-- > 0, vci);
-
-  fn_exit:
-    if (need_unlock) {
-        MPID_THREAD_VCI_EXIT(vci);
-    }
-    MPIR_FUNC_EXIT;
-    return mpi_errno;
-  fn_fail:
-    goto fn_exit;
+    return MPIDIG_win_sync_run(MPIDIG_WIN_SYNC_FLUSH, rank, win);
 }
 
 MPL_STATIC_INLINE_PREFIX int MPIDIG_mpi_win_flush_local_all(MPIR_Win * win)
 {
-    int mpi_errno = MPI_SUCCESS;
-    int need_unlock = 0;
-    MPIR_FUNC_ENTER;
-
-    MPIDIG_EPOCH_CHECK_PASSIVE(win, mpi_errno, goto fn_fail);
-
-    int vci = MPIDI_WIN(win, am_vci);
-    MPID_THREAD_VCI_ENTER(vci);
-    need_unlock = 1;
-
-    /* Ensure op local completion in netmod and shmmod */
-    mpi_errno = MPIDIG_rma_cmpl_wait(win, MPIDIG_RMA_CMPL_WIN_LOCAL, -1, vci);
-    MPIR_ERR_CHECK(mpi_errno);
-
-    /* Ensure completion of AM operations */
-
-    /* FIXME: now we simply set per-target counters for lockall in case
-     * user flushes per target, but this should be optimized. */
-    int poll_once = MPIDIG_rma_need_poll_am()? 1 : 0;
-
-    MPIDIU_PROGRESS_WHILE((!MPIDIG_win_check_all_targets_local_completed(win) || poll_once-- > 0),
-                          vci);
-
-  fn_exit:
-    if (need_unlock) {
-        MPID_THREAD_VCI_EXIT(vci);
-    }
-    MPIR_FUNC_EXIT;
-    return mpi_errno;
-  fn_fail:
-    goto fn_exit;
+    return MPIDIG_win_sync_run(MPIDIG_WIN_SYNC_FLUSH_LOCAL_ALL, -1, win);
 }
 
 MPL_STATIC_INLINE_PREFIX int MPIDIG_mpi_win_unlock_all(MPIR_Win * win)
 {
-    int mpi_errno = MPI_SUCCESS;
-    int need_unlock = 0;
-    MPIR_FUNC_ENTER;
-    int i;
-
-    MPIDIG_ACCESS_EPOCH_CHECK(win, MPIDIG_EPOTYPE_LOCK_ALL, mpi_errno, return mpi_errno);
-    /* NOTE: lockall blocking waits till all locks granted */
-    MPIR_Assert(MPIDIG_WIN(win, sync).lockall.allLocked == win->comm_ptr->local_size);
-
-    int vci = MPIDI_WIN(win, am_vci);
-    MPID_THREAD_VCI_ENTER(vci);
-    need_unlock = 1;
-
-    /* Ensure op completion in netmod and shmmod */
-    mpi_errno = MPIDIG_rma_cmpl_wait(win, MPIDIG_RMA_CMPL_WIN, -1, vci);
-    MPIR_ERR_CHECK(mpi_errno);
-
-    /* Ensure completion of AM operations */
-
-    /* FIXME: now we simply set per-target counters for lockall in case
-     * user flushes per target, but this should be optimized. */
-    MPIDIU_PROGRESS_DO_WHILE(!MPIDIG_win_check_all_targets_remote_completed(win), vci);
-
-    if (MPIDIG_WIN(win, sync).assert_mode & MPI_MODE_NOCHECK) {
-        MPIDIG_WIN(win, sync).lockall.allLocked = 0;
-        goto no_check;
-    }
-    for (i = 0; i < win->comm_ptr->local_size; i++) {
-        MPIDIG_win_cntrl_msg_t msg;
-        msg.win_id = MPIDIG_WIN(win, win_id);
-        msg.origin_rank = win->comm_ptr->rank;
-
-        int vci_target = MPIDI_WIN_TARGET_VCI(win, i);
-        CH4_CALL(am_send_hdr
-                 (i, win->comm_ptr, MPIDIG_WIN_UNLOCKALL, &msg, sizeof(msg), vci, vci_target),
-                 MPIDI_rank_is_local(i, win->comm_ptr), mpi_errno);
-        if (mpi_errno != MPI_SUCCESS)
-            MPIR_ERR_SETANDSTMT(mpi_errno, MPI_ERR_RMA_SYNC, goto fn_fail, "**rmasync");
-    }
-
-    MPIDIU_PROGRESS_WHILE(MPIDIG_WIN(win, sync).lockall.allLocked, vci);
-  no_check:
-    /* In performance-efficient mode, all allocated targets are freed at win_finalize. */
-    if (MPIR_CVAR_CH4_RMA_MEM_EFFICIENT)
-        MPIDIG_win_target_cleanall(win);
-    MPIDIG_WIN(win, sync).access_epoch_type = MPIDIG_EPOTYPE_NONE;
-    MPIDIG_WIN(win, sync).assert_mode = 0;
-
-  fn_exit:
-    if (need_unlock) {
-        MPID_THREAD_VCI_EXIT(vci);
-    }
-    MPIR_FUNC_EXIT;
-    return mpi_errno;
-  fn_fail:
-    goto fn_exit;
+    return MPIDIG_win_sync_run(MPIDIG_WIN_SYNC_UNLOCK_ALL, -1, win);
 }
 
 MPL_STATIC_INLINE_PREFIX int MPIDIG_mpi_win_flush_local(int rank, MPIR_Win * win)
 {
-    int mpi_errno = MPI_SUCCESS;
-    int need_unlock = 0;
-    MPIR_FUNC_ENTER;
-
-    /* Check window lock epoch. */
-    MPIDIG_EPOCH_CHECK_PASSIVE(win, mpi_errno, return mpi_errno);
-
-    int vci = MPIDI_WIN(win, am_vci);
-    MPID_THREAD_VCI_ENTER(vci);
-    need_unlock = 1;
-
-    /* Ensure op local completion in netmod and shmmod */
-    mpi_errno = MPIDIG_rma_cmpl_wait(win, MPIDIG_RMA_CMPL_TARGET_LOCAL, rank, vci);
-    MPIR_ERR_CHECK(mpi_errno);
-
-    /* Ensure completion of AM operations issued to the target.
-     * If target object is not created (e.g., when all operations issued
-     * to the target were via shm and in lockall), we also need trigger
-     * progress once to handle remote AM. */
-    MPIDIG_win_target_t *target_ptr = MPIDIG_win_target_find(win, rank);
-    if (target_ptr) {
-        if (MPIDIG_WIN(win, sync).access_epoch_type == MPIDIG_EPOTYPE_LOCK)
-            MPIDIG_EPOCH_CHECK_TARGET_LOCK(target_ptr, mpi_errno, goto fn_fail);
-    }
-
-    int poll_once = MPIDIG_rma_need_poll_am()? 1 : 0;
-    MPIDIU_PROGRESS_WHILE(((target_ptr && MPIR_cc_get(target_ptr->local_cmpl_cnts) != 0) ||
-                           poll_once-- > 0), vci);
-
-  fn_exit:
-    if (need_unlock) {
-        MPID_THREAD_VCI_EXIT(vci);
-    }
-    MPIR_FUNC_EXIT;
-    return mpi_errno;
-  fn_fail:
-    goto fn_exit;
+    return MPIDIG_win_sync_run(MPIDIG_WIN_SYNC_FLUSH_LOCAL, rank, win);
 }
 
 MPL_STATIC_INLINE_PREFIX int MPIDIG_mpi_win_sync(MPIR_Win * win)
@@ -914,37 +995,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDIG_mpi_win_sync(MPIR_Win * win)
 
 MPL_STATIC_INLINE_PREFIX int MPIDIG_mpi_win_flush_all(MPIR_Win * win)
 {
-    int mpi_errno = MPI_SUCCESS;
-    int need_unlock = 0;
-    MPIR_FUNC_ENTER;
-
-    MPIDIG_EPOCH_CHECK_PASSIVE(win, mpi_errno, goto fn_fail);
-
-    int vci = MPIDI_WIN(win, am_vci);
-    MPID_THREAD_VCI_ENTER(vci);
-    need_unlock = 1;
-
-    /* Ensure op completion in netmod and shmmod */
-    mpi_errno = MPIDIG_rma_cmpl_wait(win, MPIDIG_RMA_CMPL_WIN, -1, vci);
-    MPIR_ERR_CHECK(mpi_errno);
-
-    /* Ensure completion of AM operations */
-
-    /* FIXME: now we simply set per-target counters for lockall in case
-     * user flushes per target, but this should be optimized. */
-    int poll_once = MPIDIG_rma_need_poll_am()? 1 : 0;
-
-    MPIDIU_PROGRESS_WHILE((!MPIDIG_win_check_all_targets_remote_completed(win) || poll_once-- > 0),
-                          vci);
-
-  fn_exit:
-    if (need_unlock) {
-        MPID_THREAD_VCI_EXIT(vci);
-    }
-    MPIR_FUNC_EXIT;
-    return mpi_errno;
-  fn_fail:
-    goto fn_exit;
+    return MPIDIG_win_sync_run(MPIDIG_WIN_SYNC_FLUSH_ALL, -1, win);
 }
 
 MPL_STATIC_INLINE_PREFIX int MPIDIG_mpi_win_lock_all(int assert, MPIR_Win * win)
