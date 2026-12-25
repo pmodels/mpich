@@ -75,6 +75,9 @@
  * when it issues the task and keeps the task in pending; each pass then calls its test,
  * and the task finishes, like a blocking one, once the test reports done or fails.
  *
+ * Fire-and-forget: the task is malloc'ed with its state after it; the hook issues it and
+ * frees it, and nobody waits on it.
+ *
  * Persistent start: the caller marks the persistent request active and incomplete and
  * waits on it. MPID_Startall, run by the hook, points its cc_ptr at the real
  * request; with nothing issued (MPI_PROC_NULL), the hook completes it.
@@ -367,6 +370,9 @@ static void issue_task(struct handoff_task *t)
             break;
         case HANDOFF_PSTART:
             finish_pstart(t);
+            break;
+        case HANDOFF_FORGET:
+            MPL_free(t);
             break;
         case HANDOFF_SPLIT:
             if (mpi_errno) {

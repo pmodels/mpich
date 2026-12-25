@@ -243,3 +243,44 @@ int MPIR_async_handoff_split(int (*start) (void *state), int (*test) (void *stat
     t.u.split.state = state;
     return MPII_async_handoff_run_split(&t);
 }
+
+/* ---- fire-and-forget operations ---- */
+
+static int issue_forget(struct handoff_task *t)
+{
+    t->u.forget.issue(t->u.forget.state);
+    return MPI_SUCCESS;
+}
+
+void *MPIR_async_handoff_forget_alloc(size_t size, void (*issue) (void *state))
+{
+    struct handoff_task *t = MPL_malloc(sizeof(struct handoff_task) + size, MPL_MEM_OTHER);
+    if (!t) {
+        return NULL;
+    }
+    t->mode = HANDOFF_FORGET;
+    t->req = NULL;
+    t->issue = issue_forget;
+    t->u.forget.issue = issue;
+    t->u.forget.state = t + 1;
+    return t->u.forget.state;
+}
+
+void MPIR_async_handoff_forget_push(void *state)
+{
+    MPII_async_handoff_push((struct handoff_task *) state - 1);
+}
+
+/* ---- wait for the issue of earlier tasks ---- */
+
+static int issue_nothing(struct handoff_task *t)
+{
+    return MPI_SUCCESS;
+}
+
+void MPIR_async_handoff_wait_issued(void)
+{
+    struct handoff_task t;
+    t.issue = issue_nothing;
+    MPII_async_handoff_run_blocking(&t, MPI_STATUS_IGNORE);
+}
