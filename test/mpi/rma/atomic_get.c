@@ -187,7 +187,8 @@ int run(const char *arg)
     MPI_Alloc_mem(pairtype_size * OPS_NUM, MPI_INFO_NULL, &orig_buf);
     MPI_Alloc_mem(pairtype_size * DATA_SIZE, MPI_INFO_NULL, &result_buf);
 
-    MPI_Win_allocate(pairtype_size * DATA_SIZE, pairtype_size,
+    /* all operations target the first 1 or GACC_SZ pairs */
+    MPI_Win_allocate(pairtype_size * GACC_SZ, pairtype_size,
                      MPI_INFO_NULL, MPI_COMM_WORLD, &tar_buf, &win);
 
     for (j = 0; j < LOOP * 6; j++) {
@@ -195,8 +196,10 @@ int run(const char *arg)
         MPI_Win_lock(MPI_LOCK_EXCLUSIVE, rank, 0, win);
 
         /* initialize data */
-        for (i = 0; i < DATA_SIZE; i++) {
+        for (i = 0; i < GACC_SZ; i++) {
             set_value((char *) tar_buf + pairtype_size * i, pairtype_dt, 0, 0);
+        }
+        for (i = 0; i < DATA_SIZE; i++) {
             set_value((char *) result_buf + pairtype_size * i, pairtype_dt, 0, 0);
         }
 
