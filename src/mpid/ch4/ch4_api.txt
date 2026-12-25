@@ -114,17 +114,17 @@ Non Native API:
       NM : win
      SHM : win
   rma_win_cmpl_hook : int
-      NM*: win
-     SHM*: win
+      NM*: win, cmpl
+     SHM*: win, cmpl
   rma_win_local_cmpl_hook : int
-      NM*: win
-     SHM*: win
+      NM*: win, cmpl
+     SHM*: win, cmpl
   rma_target_cmpl_hook : int
-      NM*: rank, win
-     SHM*: rank, win
+      NM*: rank, win, cmpl
+     SHM*: rank, win, cmpl
   rma_target_local_cmpl_hook : int
-      NM*: rank, win
-     SHM*: rank, win
+      NM*: rank, win, cmpl
+     SHM*: rank, win, cmpl
   am_request_init : void
       NM*: req
      SHM*: req
@@ -313,6 +313,7 @@ PARAM:
     buf: const void *
     buf-2: void *
     buffer: void *
+    cmpl: struct MPIDI_rma_cmpl *
     comm: MPIR_Comm *
     comm_ptr: MPIR_Comm *
     compare_addr: const void *

@@ -8,7 +8,8 @@
 
 #include "posix_impl.h"
 
-MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_rma_win_cmpl_hook(MPIR_Win * win)
+MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_rma_win_cmpl_hook(MPIR_Win * win,
+                                                           struct MPIDI_rma_cmpl *cmpl)
 {
     MPIR_FUNC_ENTER;
 
@@ -16,13 +17,14 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_rma_win_cmpl_hook(MPIR_Win * win)
     MPL_atomic_read_write_barrier();
 
     MPIDI_POSIX_win_t *posix_win = &win->dev.shm.posix;
-    MPIDI_POSIX_rma_outstanding_req_flushall(posix_win);
+    MPIDI_POSIX_rma_outstanding_req_test_flushall(posix_win, &cmpl->done);
 
     MPIR_FUNC_EXIT;
     return MPI_SUCCESS;
 }
 
-MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_rma_win_local_cmpl_hook(MPIR_Win * win)
+MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_rma_win_local_cmpl_hook(MPIR_Win * win,
+                                                                 struct MPIDI_rma_cmpl *cmpl)
 {
     MPIR_FUNC_ENTER;
 
@@ -30,14 +32,15 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_rma_win_local_cmpl_hook(MPIR_Win * win)
     MPL_atomic_read_write_barrier();
 
     MPIDI_POSIX_win_t *posix_win = &win->dev.shm.posix;
-    MPIDI_POSIX_rma_outstanding_req_flushall(posix_win);
+    MPIDI_POSIX_rma_outstanding_req_test_flushall(posix_win, &cmpl->done);
 
     MPIR_FUNC_EXIT;
     return MPI_SUCCESS;
 }
 
 MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_rma_target_cmpl_hook(int rank ATTRIBUTE((unused)),
-                                                              MPIR_Win * win)
+                                                              MPIR_Win * win,
+                                                              struct MPIDI_rma_cmpl *cmpl)
 {
     MPIR_FUNC_ENTER;
 
@@ -45,14 +48,15 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_rma_target_cmpl_hook(int rank ATTRIBUTE
     MPL_atomic_read_write_barrier();
 
     MPIDI_POSIX_win_t *posix_win = &win->dev.shm.posix;
-    MPIDI_POSIX_rma_outstanding_req_flushall(posix_win);
+    MPIDI_POSIX_rma_outstanding_req_test_flushall(posix_win, &cmpl->done);
 
     MPIR_FUNC_EXIT;
     return MPI_SUCCESS;
 }
 
 MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_rma_target_local_cmpl_hook(int rank ATTRIBUTE((unused)),
-                                                                    MPIR_Win * win)
+                                                                    MPIR_Win * win,
+                                                                    struct MPIDI_rma_cmpl *cmpl)
 {
     MPIR_FUNC_ENTER;
 
@@ -60,7 +64,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_rma_target_local_cmpl_hook(int rank ATT
     MPL_atomic_read_write_barrier();
 
     MPIDI_POSIX_win_t *posix_win = &win->dev.shm.posix;
-    MPIDI_POSIX_rma_outstanding_req_flushall(posix_win);
+    MPIDI_POSIX_rma_outstanding_req_test_flushall(posix_win, &cmpl->done);
 
     MPIR_FUNC_EXIT;
     return MPI_SUCCESS;

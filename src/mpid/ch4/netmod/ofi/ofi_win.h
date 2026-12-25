@@ -20,6 +20,33 @@ MPL_STATIC_INLINE_PREFIX uint64_t MPIDI_OFI_win_read_issued_cntr(MPIR_Win * win)
 #endif
 }
 
+/* Completes the window's requests once all its issued RMA operations are done */
+MPL_STATIC_INLINE_PREFIX void MPIDI_OFI_win_complete_issued(MPIR_Win * win)
+{
+    MPIDI_OFI_win_request_t *r;
+
+    r = MPIDI_OFI_WIN(win).syncQ;
+    while (r) {
+        MPIDI_OFI_win_request_t *next = r->next;
+        MPIDI_OFI_win_request_complete(r);
+        r = next;
+    }
+    MPIDI_OFI_WIN(win).syncQ = NULL;
+    MPIDI_OFI_WIN(win).progress_counter = 1;
+
+    if (MPIDI_OFI_ENABLE_HMEM && MPIDI_OFI_ENABLE_MR_HMEM) {
+        MPIDI_OFI_mr_queue_t *elt, *tmp;
+        LL_FOREACH_SAFE(MPIDI_OFI_WIN(win).pending_mr_queue.head, elt, tmp) {
+            if (elt->mr) {
+                MPIDI_OFI_mr_complete(elt->mr, true);
+                LL_DELETE(MPIDI_OFI_WIN(win).pending_mr_queue.head,
+                          MPIDI_OFI_WIN(win).pending_mr_queue.tail, elt);
+                MPL_free(elt);
+            }
+        }
+    }
+}
+
 /*
  * Blocking progress function to complete outstanding RMA operations on the input window.
  */
@@ -29,7 +56,6 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_win_do_progress(MPIR_Win * win, int vci)
     int itercount = 0;
     int ret;
     uint64_t tcount, donecount;
-    MPIDI_OFI_win_request_t *r;
 
     MPIR_FUNC_ENTER;
 
@@ -68,32 +94,33 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_win_do_progress(MPIR_Win * win, int vci)
         }
     }
 
-    r = MPIDI_OFI_WIN(win).syncQ;
-    while (r) {
-        MPIDI_OFI_win_request_t *next = r->next;
-        MPIDI_OFI_win_request_complete(r);
-        r = next;
-    }
-    MPIDI_OFI_WIN(win).syncQ = NULL;
-    MPIDI_OFI_WIN(win).progress_counter = 1;
-
-    if (MPIDI_OFI_ENABLE_HMEM && MPIDI_OFI_ENABLE_MR_HMEM) {
-        MPIDI_OFI_mr_queue_t *elt, *tmp;
-        LL_FOREACH_SAFE(MPIDI_OFI_WIN(win).pending_mr_queue.head, elt, tmp) {
-            if (elt->mr) {
-                MPIDI_OFI_mr_complete(elt->mr, true);
-                LL_DELETE(MPIDI_OFI_WIN(win).pending_mr_queue.head,
-                          MPIDI_OFI_WIN(win).pending_mr_queue.tail, elt);
-                MPL_free(elt);
-            }
-        }
-    }
+    MPIDI_OFI_win_complete_issued(win);
 
   fn_exit:
     MPIR_FUNC_EXIT;
     return mpi_errno;
   fn_fail:
     goto fn_exit;
+}
+
+/* One pass of MPIDI_OFI_win_do_progress, for a caller that polls progress in between;
+ * *done once all issued and deferred operations are complete */
+MPL_STATIC_INLINE_PREFIX void MPIDI_OFI_win_test_progress(MPIR_Win * win, bool * done)
+{
+    uint64_t tcount = MPIDI_OFI_win_read_issued_cntr(win);
+    uint64_t donecount = fi_cntr_read(MPIDI_OFI_WIN(win).cmpl_cntr);
+    MPIR_Assert(donecount <= tcount);
+
+    *done = false;
+    if (tcount > donecount) {
+        return;
+    }
+    if (MPIDI_OFI_WIN(win).deferredQ) {
+        MPIDI_OFI_issue_deferred_rma(win);
+        return;
+    }
+    MPIDI_OFI_win_complete_issued(win);
+    *done = true;
 }
 
 /* If the OFI provider does not have automatic progress, check to see if the progress engine should
@@ -314,77 +341,68 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_mpi_win_lock_all(int assert, MPIR_Win * wi
     return mpi_errno;
 }
 
-MPL_STATIC_INLINE_PREFIX int MPIDI_NM_rma_win_cmpl_hook(MPIR_Win * win)
+MPL_STATIC_INLINE_PREFIX int MPIDI_NM_rma_win_cmpl_hook(MPIR_Win * win, struct MPIDI_rma_cmpl *cmpl)
 {
     int mpi_errno = MPI_SUCCESS;
     MPIR_FUNC_ENTER;
     if (MPIDI_OFI_ENABLE_RMA) {
         /* network completion */
-        int vci = MPIDI_WIN(win, am_vci);
-        mpi_errno = MPIDI_OFI_win_do_progress(win, vci);
-        MPIR_ERR_CHECK(mpi_errno);
+        MPIDI_OFI_win_test_progress(win, &cmpl->done);
+    } else {
+        cmpl->done = true;
     }
 
-  fn_exit:
     MPIR_FUNC_EXIT;
     return mpi_errno;
-  fn_fail:
-    goto fn_exit;
 }
 
-MPL_STATIC_INLINE_PREFIX int MPIDI_NM_rma_win_local_cmpl_hook(MPIR_Win * win)
+MPL_STATIC_INLINE_PREFIX int MPIDI_NM_rma_win_local_cmpl_hook(MPIR_Win * win,
+                                                              struct MPIDI_rma_cmpl *cmpl)
 {
     int mpi_errno = MPI_SUCCESS;
     MPIR_FUNC_ENTER;
     if (MPIDI_OFI_ENABLE_RMA) {
         /* network completion */
-        int vci = MPIDI_WIN(win, am_vci);
-        mpi_errno = MPIDI_OFI_win_do_progress(win, vci);
-        MPIR_ERR_CHECK(mpi_errno);
+        MPIDI_OFI_win_test_progress(win, &cmpl->done);
+    } else {
+        cmpl->done = true;
     }
 
-  fn_exit:
     MPIR_FUNC_EXIT;
     return mpi_errno;
-  fn_fail:
-    goto fn_exit;
 }
 
 MPL_STATIC_INLINE_PREFIX int MPIDI_NM_rma_target_cmpl_hook(int rank ATTRIBUTE((unused)),
-                                                           MPIR_Win * win)
+                                                           MPIR_Win * win,
+                                                           struct MPIDI_rma_cmpl *cmpl)
 {
     int mpi_errno = MPI_SUCCESS;
     MPIR_FUNC_ENTER;
     if (MPIDI_OFI_ENABLE_RMA) {
         /* network completion */
-        int vci = MPIDI_WIN(win, am_vci);
-        mpi_errno = MPIDI_OFI_win_do_progress(win, vci);
-        MPIR_ERR_CHECK(mpi_errno);
+        MPIDI_OFI_win_test_progress(win, &cmpl->done);
+    } else {
+        cmpl->done = true;
     }
 
-  fn_exit:
     MPIR_FUNC_EXIT;
     return mpi_errno;
-  fn_fail:
-    goto fn_exit;
 }
 
 MPL_STATIC_INLINE_PREFIX int MPIDI_NM_rma_target_local_cmpl_hook(int rank ATTRIBUTE((unused)),
-                                                                 MPIR_Win * win)
+                                                                 MPIR_Win * win,
+                                                                 struct MPIDI_rma_cmpl *cmpl)
 {
     int mpi_errno = MPI_SUCCESS;
     MPIR_FUNC_ENTER;
     if (MPIDI_OFI_ENABLE_RMA) {
         /* network completion */
-        int vci = MPIDI_WIN(win, am_vci);
-        mpi_errno = MPIDI_OFI_win_do_progress(win, vci);
-        MPIR_ERR_CHECK(mpi_errno);
+        MPIDI_OFI_win_test_progress(win, &cmpl->done);
+    } else {
+        cmpl->done = true;
     }
 
-  fn_exit:
     MPIR_FUNC_EXIT;
     return mpi_errno;
-  fn_fail:
-    goto fn_exit;
 }
 #endif /* OFI_WIN_H_INCLUDED */

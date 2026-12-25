@@ -122,41 +122,79 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_mpi_win_lock_all(int assert, MPIR_Win * wi
     return MPIDIG_mpi_win_lock_all(assert, win);
 }
 
-/* replacing deprecated ucp_worker_flush */
-MPL_STATIC_INLINE_PREFIX void MPIDI_UCX_flush_cmpl_cb(void *request, ucs_status_t status)
-{
-}
+/* The completion hooks flush without blocking: a flush starts on the first test of a
+ * hook and is tested on the later ones, while the caller's progress polls the worker. A
+ * window has one flush in flight at a time. A flush clears the sync state of the operations
+ * it covers, so a caller that finds one in flight waits for it before it reads the sync
+ * state itself. */
 
-MPL_STATIC_INLINE_PREFIX ucs_status_t MPIDI_UCX_flush(int vci)
+/* Starts a flush of ep, or of the vci's worker when ep is NULL */
+MPL_STATIC_INLINE_PREFIX int MPIDI_UCX_flush_start(MPIR_Win * win, ucp_ep_h ep, int vci,
+                                                   struct MPIDI_rma_cmpl *cmpl)
 {
-    void *request = ucp_worker_flush_nb(MPIDI_UCX_global.ctx[vci].worker,
-                                        0, &MPIDI_UCX_flush_cmpl_cb);
-    if (request == NULL) {
-        return UCS_OK;
-    } else if (UCS_PTR_IS_ERR(request)) {
-        return UCS_PTR_STATUS(request);
+    int mpi_errno = MPI_SUCCESS;
+    ucp_request_param_t param = { 0 };
+    ucs_status_ptr_t request;
+
+    if (ep) {
+        request = ucp_ep_flush_nbx(ep, &param);
     } else {
-        ucs_status_t status;
-        do {
-            ucp_worker_progress(MPIDI_UCX_global.ctx[vci].worker);
-            status = ucp_request_check_status(request);
-        } while (status == UCS_INPROGRESS);
-        ucp_request_release(request);
-        return status;
+        request = ucp_worker_flush_nbx(MPIDI_UCX_global.ctx[vci].worker, &param);
     }
+    MPIDI_UCX_CHK_REQUEST(request);
+
+    if (request == NULL) {
+        cmpl->done = true;
+    } else {
+        cmpl->req = request;
+        MPIDI_UCX_WIN(win).flush_in_flight = true;
+    }
+
+  fn_exit:
+    return mpi_errno;
+  fn_fail:
+    goto fn_exit;
 }
 
-MPL_STATIC_INLINE_PREFIX int MPIDI_NM_rma_win_cmpl_hook(MPIR_Win * win)
+/* Tests the flush that cmpl started */
+MPL_STATIC_INLINE_PREFIX int MPIDI_UCX_flush_test(MPIR_Win * win, struct MPIDI_rma_cmpl *cmpl)
+{
+    int mpi_errno = MPI_SUCCESS;
+
+    ucs_status_t ucp_status = ucp_request_check_status(cmpl->req);
+    if (ucp_status != UCS_INPROGRESS) {
+        ucp_request_free(cmpl->req);
+        cmpl->req = NULL;
+        MPIDI_UCX_WIN(win).flush_in_flight = false;
+        cmpl->done = true;
+        MPIDI_UCX_CHK_STATUS(ucp_status);
+    }
+
+  fn_exit:
+    return mpi_errno;
+  fn_fail:
+    goto fn_exit;
+}
+
+MPL_STATIC_INLINE_PREFIX int MPIDI_NM_rma_win_cmpl_hook(MPIR_Win * win, struct MPIDI_rma_cmpl *cmpl)
 {
     int mpi_errno = MPI_SUCCESS;
     MPIR_FUNC_ENTER;
 
-    if (MPIDI_UCX_WIN(win).target_sync && MPIDI_UCX_win_need_flush(win)) {
-        ucs_status_t ucp_status;
-        int vci = MPIDI_WIN(win, am_vci);
-        ucp_status = MPIDI_UCX_flush(vci);
-        MPIDI_UCX_CHK_STATUS(ucp_status);
-        MPIDI_UCX_win_unset_sync(win);
+    if (cmpl->req) {
+        mpi_errno = MPIDI_UCX_flush_test(win, cmpl);
+        MPIR_ERR_CHECK(mpi_errno);
+    } else if (!MPIDI_UCX_WIN(win).target_sync) {
+        cmpl->done = true;
+    } else if (!MPIDI_UCX_WIN(win).flush_in_flight) {
+        if (MPIDI_UCX_win_need_flush(win)) {
+            int vci = MPIDI_WIN(win, am_vci);
+            MPIDI_UCX_win_unset_sync(win);
+            mpi_errno = MPIDI_UCX_flush_start(win, NULL, vci, cmpl);
+            MPIR_ERR_CHECK(mpi_errno);
+        } else {
+            cmpl->done = true;
+        }
     }
 
   fn_exit:
@@ -166,22 +204,29 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_rma_win_cmpl_hook(MPIR_Win * win)
     goto fn_exit;
 }
 
-MPL_STATIC_INLINE_PREFIX int MPIDI_NM_rma_win_local_cmpl_hook(MPIR_Win * win)
+MPL_STATIC_INLINE_PREFIX int MPIDI_NM_rma_win_local_cmpl_hook(MPIR_Win * win,
+                                                              struct MPIDI_rma_cmpl *cmpl)
 {
     int mpi_errno = MPI_SUCCESS;
     MPIR_FUNC_ENTER;
 
-    if (MPIDI_UCX_WIN(win).target_sync && MPIDI_UCX_win_need_flush_local(win)) {
-        ucs_status_t ucp_status;
-
-        /* currently, UCP does not support local flush, so we have to call
-         * a global flush. This is not good for performance - but OK for now */
-        int vci = MPIDI_WIN(win, am_vci);
-        ucp_status = MPIDI_UCX_flush(vci);
-        MPIDI_UCX_CHK_STATUS(ucp_status);
-
-        /* TODO: should set to LOCAL_CLEAR after replace with real local flush. */
-        MPIDI_UCX_win_unset_sync(win);
+    if (cmpl->req) {
+        mpi_errno = MPIDI_UCX_flush_test(win, cmpl);
+        MPIR_ERR_CHECK(mpi_errno);
+    } else if (!MPIDI_UCX_WIN(win).target_sync) {
+        cmpl->done = true;
+    } else if (!MPIDI_UCX_WIN(win).flush_in_flight) {
+        if (MPIDI_UCX_win_need_flush_local(win)) {
+            /* currently, UCP does not support local flush, so we have to call
+             * a global flush. This is not good for performance - but OK for now */
+            int vci = MPIDI_WIN(win, am_vci);
+            /* TODO: should set to LOCAL_CLEAR after replace with real local flush. */
+            MPIDI_UCX_win_unset_sync(win);
+            mpi_errno = MPIDI_UCX_flush_start(win, NULL, vci, cmpl);
+            MPIR_ERR_CHECK(mpi_errno);
+        } else {
+            cmpl->done = true;
+        }
     }
 
   fn_exit:
@@ -191,22 +236,29 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_rma_win_local_cmpl_hook(MPIR_Win * win)
     goto fn_exit;
 }
 
-MPL_STATIC_INLINE_PREFIX int MPIDI_NM_rma_target_cmpl_hook(int rank, MPIR_Win * win)
+MPL_STATIC_INLINE_PREFIX int MPIDI_NM_rma_target_cmpl_hook(int rank, MPIR_Win * win,
+                                                           struct MPIDI_rma_cmpl *cmpl)
 {
     int mpi_errno = MPI_SUCCESS;
     MPIR_FUNC_ENTER;
 
-    if (MPIDI_UCX_is_reachable_target(rank, win, MPIDI_WIN(win, winattr)) &&
-        MPIDI_UCX_WIN(win).target_sync[rank].sync_state != MPIDI_UCX_WIN_ALL_CLEAR) {
-
-        ucs_status_t ucp_status;
-        int vci = MPIDI_WIN(win, am_vci);
-        int vci_target = MPIDI_WIN_TARGET_VCI(win, rank);
-        ucp_ep_h ep = MPIDI_UCX_WIN_TO_EP(win, rank, vci, vci_target);
-        /* only flush the endpoint */
-        ucp_status = ucp_ep_flush(ep);
-        MPIDI_UCX_CHK_STATUS(ucp_status);
-        MPIDI_UCX_WIN(win).target_sync[rank].sync_state = MPIDI_UCX_WIN_ALL_CLEAR;
+    if (cmpl->req) {
+        mpi_errno = MPIDI_UCX_flush_test(win, cmpl);
+        MPIR_ERR_CHECK(mpi_errno);
+    } else if (!MPIDI_UCX_is_reachable_target(rank, win, MPIDI_WIN(win, winattr))) {
+        cmpl->done = true;
+    } else if (!MPIDI_UCX_WIN(win).flush_in_flight) {
+        if (MPIDI_UCX_WIN(win).target_sync[rank].sync_state != MPIDI_UCX_WIN_ALL_CLEAR) {
+            int vci = MPIDI_WIN(win, am_vci);
+            int vci_target = MPIDI_WIN_TARGET_VCI(win, rank);
+            ucp_ep_h ep = MPIDI_UCX_WIN_TO_EP(win, rank, vci, vci_target);
+            MPIDI_UCX_WIN(win).target_sync[rank].sync_state = MPIDI_UCX_WIN_ALL_CLEAR;
+            /* only flush the endpoint */
+            mpi_errno = MPIDI_UCX_flush_start(win, ep, vci, cmpl);
+            MPIR_ERR_CHECK(mpi_errno);
+        } else {
+            cmpl->done = true;
+        }
     }
 
   fn_exit:
@@ -216,25 +268,31 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_rma_target_cmpl_hook(int rank, MPIR_Win * 
     goto fn_exit;
 }
 
-MPL_STATIC_INLINE_PREFIX int MPIDI_NM_rma_target_local_cmpl_hook(int rank, MPIR_Win * win)
+MPL_STATIC_INLINE_PREFIX int MPIDI_NM_rma_target_local_cmpl_hook(int rank, MPIR_Win * win,
+                                                                 struct MPIDI_rma_cmpl *cmpl)
 {
     int mpi_errno = MPI_SUCCESS;
     MPIR_FUNC_ENTER;
 
-    if (MPIDI_UCX_is_reachable_target(rank, win, MPIDI_WIN(win, winattr)) &&
-        MPIDI_UCX_WIN(win).target_sync[rank].sync_state == MPIDI_UCX_WIN_ALL_PENDING) {
-        ucs_status_t ucp_status;
-
-        int vci = MPIDI_WIN(win, am_vci);
-        int vci_target = MPIDI_WIN_TARGET_VCI(win, rank);
-        ucp_ep_h ep = MPIDI_UCX_WIN_TO_EP(win, rank, vci, vci_target);
-        /* currently, UCP does not support local flush, so we have to call
-         * a global flush. This is not good for performance - but OK for now */
-        ucp_status = ucp_ep_flush(ep);
-        MPIDI_UCX_CHK_STATUS(ucp_status);
-
-        /* TODO: should set to LOCAL_CLEAR after replace with real local flush. */
-        MPIDI_UCX_WIN(win).target_sync[rank].sync_state = MPIDI_UCX_WIN_ALL_CLEAR;
+    if (cmpl->req) {
+        mpi_errno = MPIDI_UCX_flush_test(win, cmpl);
+        MPIR_ERR_CHECK(mpi_errno);
+    } else if (!MPIDI_UCX_is_reachable_target(rank, win, MPIDI_WIN(win, winattr))) {
+        cmpl->done = true;
+    } else if (!MPIDI_UCX_WIN(win).flush_in_flight) {
+        if (MPIDI_UCX_WIN(win).target_sync[rank].sync_state == MPIDI_UCX_WIN_ALL_PENDING) {
+            int vci = MPIDI_WIN(win, am_vci);
+            int vci_target = MPIDI_WIN_TARGET_VCI(win, rank);
+            ucp_ep_h ep = MPIDI_UCX_WIN_TO_EP(win, rank, vci, vci_target);
+            /* TODO: should set to LOCAL_CLEAR after replace with real local flush. */
+            MPIDI_UCX_WIN(win).target_sync[rank].sync_state = MPIDI_UCX_WIN_ALL_CLEAR;
+            /* currently, UCP does not support local flush, so we have to call
+             * a global flush. This is not good for performance - but OK for now */
+            mpi_errno = MPIDI_UCX_flush_start(win, ep, vci, cmpl);
+            MPIR_ERR_CHECK(mpi_errno);
+        } else {
+            cmpl->done = true;
+        }
     }
 
   fn_exit:

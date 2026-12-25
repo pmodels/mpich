@@ -6,23 +6,31 @@
 #ifndef SHM_AM_FALLBACK_RMA_H_INCLUDED
 #define SHM_AM_FALLBACK_RMA_H_INCLUDED
 
-MPL_STATIC_INLINE_PREFIX int MPIDI_SHM_rma_win_cmpl_hook(MPIR_Win * win)
+MPL_STATIC_INLINE_PREFIX int MPIDI_SHM_rma_win_cmpl_hook(MPIR_Win * win,
+                                                         struct MPIDI_rma_cmpl *cmpl)
 {
+    cmpl->done = true;
     return MPI_SUCCESS;
 }
 
-MPL_STATIC_INLINE_PREFIX int MPIDI_SHM_rma_win_local_cmpl_hook(MPIR_Win * win)
+MPL_STATIC_INLINE_PREFIX int MPIDI_SHM_rma_win_local_cmpl_hook(MPIR_Win * win,
+                                                               struct MPIDI_rma_cmpl *cmpl)
 {
+    cmpl->done = true;
     return MPI_SUCCESS;
 }
 
-MPL_STATIC_INLINE_PREFIX int MPIDI_SHM_rma_target_cmpl_hook(int rank, MPIR_Win * win)
+MPL_STATIC_INLINE_PREFIX int MPIDI_SHM_rma_target_cmpl_hook(int rank, MPIR_Win * win,
+                                                            struct MPIDI_rma_cmpl *cmpl)
 {
+    cmpl->done = true;
     return MPI_SUCCESS;
 }
 
-MPL_STATIC_INLINE_PREFIX int MPIDI_SHM_rma_target_local_cmpl_hook(int rank, MPIR_Win * win)
+MPL_STATIC_INLINE_PREFIX int MPIDI_SHM_rma_target_local_cmpl_hook(int rank, MPIR_Win * win,
+                                                                  struct MPIDI_rma_cmpl *cmpl)
 {
+    cmpl->done = true;
     return MPI_SUCCESS;
 }
 
