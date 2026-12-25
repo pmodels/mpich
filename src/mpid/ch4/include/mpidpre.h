@@ -487,13 +487,21 @@ typedef struct MPIDIG_win_sync_lockall {
     volatile unsigned allLocked;        /* 0 <= allLocked < size */
 } MPIDIG_win_sync_lockall_t;
 
-typedef struct MPIDIG_win_sync_pscw {
+typedef struct MPIDIG_win_sync_sc {
     struct MPIR_Group *group;
     /* NOTE: use volatile to avoid compiler optimization which keeps reading
      * register value when no dependency or function pointer is found in fully
      * inlined code.*/
     volatile unsigned count;
-} MPIDIG_win_sync_pscw_t;
+} MPIDIG_win_sync_sc_t;
+
+typedef struct MPIDIG_win_sync_pw {
+    struct MPIR_Group *group;
+    /* Set when a target's post arrives, cleared by the matching start. Indexed by the rank in the
+     * window: a post for a later start can arrive before the ones the current start waits for.
+     * Allocated when the first post arrives. */
+    volatile bool *posted;
+} MPIDIG_win_sync_pw_t;
 
 typedef struct MPIDIG_win_target_sync {
     int access_epoch_type;      /* NONE, LOCK. */
@@ -512,12 +520,12 @@ typedef struct MPIDIG_win_sync {
     /* access epochs */
     /* TODO: Can we put access epochs in union,
      * since no concurrent epochs is allowed ? */
-    MPIDIG_win_sync_pscw_t sc;
+    MPIDIG_win_sync_sc_t sc;
     MPIDIG_win_sync_lockall_t lockall;
     MPIDIG_win_sync_lock_t lock;
 
     /* exposure epochs */
-    MPIDIG_win_sync_pscw_t pw;
+    MPIDIG_win_sync_pw_t pw;
     MPIDIG_win_lock_recvd_t lock_recvd;
 } MPIDIG_win_sync_t;
 

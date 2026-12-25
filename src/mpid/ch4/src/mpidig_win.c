@@ -468,6 +468,7 @@ static int win_finalize(MPIR_Win ** win_ptr)
 
     MPIDIG_win_target_cleanall(win);
     MPIDIG_win_hash_clear(win);
+    MPL_free((void *) MPIDIG_WIN(win, sync).pw.posted);
 
     if (win->create_flavor == MPI_WIN_FLAVOR_ALLOCATE ||
         win->create_flavor == MPI_WIN_FLAVOR_SHARED) {

@@ -212,6 +212,21 @@ MPL_STATIC_INLINE_PREFIX int MPIDIG_fill_ranks_in_win_grp(MPIR_Win * win_ptr,
     goto fn_exit;
 }
 
+MPL_STATIC_INLINE_PREFIX bool MPIDIG_win_check_group_posted(MPIR_Win * win,
+                                                            const int *ranks_in_win_grp,
+                                                            int grp_size)
+{
+    volatile bool *posted = MPIDIG_WIN(win, sync).pw.posted;
+    if (posted == NULL)
+        return grp_size == 0;
+
+    for (int i = 0; i < grp_size; i++) {
+        if (!posted[ranks_in_win_grp[i]])
+            return false;
+    }
+    return true;
+}
+
 /* ---- synchronization calls, split into a start and a test ----
  *
  * A synchronization call waits in stages: for the netmod and shm completion hooks, then for
@@ -478,6 +493,14 @@ MPL_STATIC_INLINE_PREFIX int MPIDIG_win_sync_start(struct MPIDIG_win_sync_call *
         case MPIDIG_WIN_SYNC_START:
             MPIDIG_ACCESS_EPOCH_CHECK_NONE(win, mpi_errno, goto fn_fail);
             MPIR_Group_add_ref(args->group);
+            if (!(args->assert & MPI_MODE_NOCHECK)) {
+                /* wait for the posts of the group's ranks only */
+                s->ranks_in_win_grp = (int *) MPL_malloc(sizeof(int) * args->group->size,
+                                                         MPL_MEM_RMA);
+                MPIR_Assert(s->ranks_in_win_grp);
+                mpi_errno = MPIDIG_fill_ranks_in_win_grp(win, args->group, s->ranks_in_win_grp);
+                MPIR_ERR_CHECK(mpi_errno);
+            }
             s->stage = MPIDIG_WIN_SYNC_STAGE_MSG;
             break;
         case MPIDIG_WIN_SYNC_COMPLETE:
@@ -661,7 +684,7 @@ MPL_STATIC_INLINE_PREFIX bool MPIDIG_win_sync_msg_done(struct MPIDIG_win_sync_ca
             return MPIDIG_WIN(win, sync).lockall.allLocked == win->comm_ptr->local_size;
         case MPIDIG_WIN_SYNC_START:
             return (s->args.assert & MPI_MODE_NOCHECK) ||
-                s->args.group->size == (int) MPIDIG_WIN(win, sync).pw.count;
+                MPIDIG_win_check_group_posted(win, s->ranks_in_win_grp, s->args.group->size);
         case MPIDIG_WIN_SYNC_WAIT:
         case MPIDIG_WIN_SYNC_TEST:
             return MPIDIG_WIN(win, sync).pw.group->size == (int) MPIDIG_WIN(win, sync).sc.count;
@@ -707,7 +730,10 @@ MPL_STATIC_INLINE_PREFIX int MPIDIG_win_sync_finish(struct MPIDIG_win_sync_call 
             MPIDIG_WIN(win, sync).access_epoch_type = MPIDIG_EPOTYPE_LOCK_ALL;
             break;
         case MPIDIG_WIN_SYNC_START:
-            MPIDIG_WIN(win, sync).pw.count = 0;
+            if (!(s->args.assert & MPI_MODE_NOCHECK)) {
+                for (int i = 0; i < s->args.group->size; i++)
+                    MPIDIG_WIN(win, sync).pw.posted[s->ranks_in_win_grp[i]] = false;
+            }
             MPIR_ERR_CHKANDJUMP((MPIDIG_WIN(win, sync).sc.group != NULL),
                                 mpi_errno, MPI_ERR_GROUP, "**group");
             MPIDIG_WIN(win, sync).sc.group = s->args.group;
