@@ -19,6 +19,7 @@ enum handoff_mode {
     HANDOFF_NONBLOCKING,        /* the caller holds a handoff request */
     HANDOFF_PSTART,             /* the caller waits on the persistent request */
     HANDOFF_SPLIT,              /* blocking with no real request: tested on each pass */
+    HANDOFF_FORGET,             /* nobody waits: freed after the issue */
 };
 
 struct handoff_send {
@@ -67,6 +68,11 @@ struct handoff_split {
     void *state;
 };
 
+struct handoff_forget {
+    void (*issue) (void *state);
+    void *state;                /* allocated with the task, after it */
+};
+
 struct handoff_task {
     /* nonblocking: the handoff request; only its fields before u are used */
     MPIR_Request req_head;
@@ -82,6 +88,7 @@ struct handoff_task {
         struct handoff_probe probe;
         struct handoff_pstart pstart;
         struct handoff_split split;
+        struct handoff_forget forget;
     } u;
     MPIR_Request *req;          /* the real request, issued by the progress thread */
     MPI_Datatype datatype;      /* nonblocking: its reference is dropped after the issue */

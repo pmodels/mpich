@@ -29,6 +29,8 @@
  * - A split operation waits on a condition instead of a request (MPI_Win_flush): the progress
  *   thread runs its start once and then its test once per progress pass, so no blocking wait
  *   runs in the progress hook.
+ * - A fire-and-forget operation has no request and nobody waits on it (MPI_Put, which
+ *   completes at the next synchronization call): the progress thread issues it and frees it.
  * - Tasks are issued in the order they are added, so handed-off operations keep MPI's
  *   non-overtaking order among themselves. An operation that is not handed off can
  *   overtake a handed-off one still in the list.
@@ -73,6 +75,16 @@ int MPIR_async_handoff_imrecv(void *buf, MPI_Aint count, MPI_Datatype datatype,
  * or test. */
 int MPIR_async_handoff_split(int (*start) (void *state), int (*test) (void *state, bool * done),
                              void *state);
+
+/* Fire-and-forget: MPIR_async_handoff_forget_alloc returns size bytes of state for issue, which
+ * the caller fills in and pushes with MPIR_async_handoff_forget_push. The progress thread calls
+ * issue(state) and frees the state; issue handles its own errors. Returns NULL without memory. */
+void *MPIR_async_handoff_forget_alloc(size_t size, void (*issue) (void *state));
+void MPIR_async_handoff_forget_push(void *state);
+
+/* Blocking: returns once the progress thread has issued every task pushed before, for a call
+ * that is not handed off but needs the earlier ones issued (MPI_Win_fence) */
+void MPIR_async_handoff_wait_issued(void);
 
 /* Persistent send or receive: the async thread starts preq with MPID_Startall, which
  * issues the real request and points preq->cc_ptr at its counter after a write barrier. */
