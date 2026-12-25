@@ -58,6 +58,22 @@ struct handoff_probe {
     MPIR_Request **message;     /* improbe only */
 };
 
+/* request-based RMA; the task's datatype is target_datatype, the op holds the others */
+struct handoff_rma {
+    const void *origin_addr;
+    MPI_Aint origin_count;
+    MPI_Datatype origin_datatype;
+    void *result_addr;          /* rget_accumulate */
+    MPI_Aint result_count;
+    MPI_Datatype result_datatype;
+    int target_rank;
+    MPI_Aint target_disp;
+    MPI_Aint target_count;
+    MPI_Datatype target_datatype;
+    MPI_Op op;
+    MPIR_Win *win;
+};
+
 struct handoff_pstart {
     MPIR_Request *preq;
 };
@@ -87,6 +103,7 @@ struct handoff_task {
         struct handoff_mrecv mrecv;
         struct handoff_probe probe;
         struct handoff_pstart pstart;
+        struct handoff_rma rma;
         struct handoff_split split;
         struct handoff_forget forget;
     } u;

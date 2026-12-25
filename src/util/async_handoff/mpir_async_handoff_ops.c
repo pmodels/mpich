@@ -226,6 +226,178 @@ int MPIR_async_handoff_prequest_start(MPIR_Request * preq)
     return mpi_errno;
 }
 
+/* ---- request-based RMA ---- */
+
+/* The origin and result datatypes can be MPI_DATATYPE_NULL (MPI_NO_OP) */
+static void rma_datatype_add_ref(MPI_Datatype datatype)
+{
+    if (datatype != MPI_DATATYPE_NULL) {
+        MPIR_Datatype_add_ref_if_not_builtin(datatype);
+    }
+}
+
+static void rma_datatype_release(MPI_Datatype datatype)
+{
+    if (datatype != MPI_DATATYPE_NULL) {
+        MPIR_Datatype_release_if_not_builtin(datatype);
+    }
+}
+
+/* Runs on the progress thread after the issue: drops what new_rma's caller held */
+static void release_rma(struct handoff_task *t)
+{
+    rma_datatype_release(t->u.rma.origin_datatype);
+    rma_datatype_release(t->u.rma.result_datatype);
+}
+
+static int issue_rput(struct handoff_task *t)
+{
+    struct handoff_rma *a = &t->u.rma;
+    int mpi_errno = MPID_Rput(a->origin_addr, a->origin_count, a->origin_datatype,
+                              a->target_rank, a->target_disp, a->target_count,
+                              a->target_datatype, a->win, &t->req);
+    release_rma(t);
+    return mpi_errno;
+}
+
+static int issue_rget(struct handoff_task *t)
+{
+    struct handoff_rma *a = &t->u.rma;
+    int mpi_errno = MPID_Rget((void *) a->origin_addr, a->origin_count, a->origin_datatype,
+                              a->target_rank, a->target_disp, a->target_count,
+                              a->target_datatype, a->win, &t->req);
+    release_rma(t);
+    return mpi_errno;
+}
+
+static int issue_raccumulate(struct handoff_task *t)
+{
+    struct handoff_rma *a = &t->u.rma;
+    int mpi_errno = MPID_Raccumulate(a->origin_addr, a->origin_count, a->origin_datatype,
+                                     a->target_rank, a->target_disp, a->target_count,
+                                     a->target_datatype, a->op, a->win, &t->req);
+    release_rma(t);
+    return mpi_errno;
+}
+
+static int issue_rget_accumulate(struct handoff_task *t)
+{
+    struct handoff_rma *a = &t->u.rma;
+    int mpi_errno = MPID_Rget_accumulate(a->origin_addr, a->origin_count, a->origin_datatype,
+                                         a->result_addr, a->result_count, a->result_datatype,
+                                         a->target_rank, a->target_disp, a->target_count,
+                                         a->target_datatype, a->op, a->win, &t->req);
+    release_rma(t);
+    return mpi_errno;
+}
+
+/* Takes a task with a handoff request for an RMA operation on win; the caller fills in the
+ * origin and result, then pushes it with push_rma */
+static int new_rma(int (*issue) (struct handoff_task * t), int target_rank,
+                   MPI_Aint target_disp, MPI_Aint target_count, MPI_Datatype target_datatype,
+                   MPIR_Win * win, struct handoff_task **task, MPIR_Request ** request)
+{
+    struct handoff_task *t;
+    int mpi_errno = MPII_async_handoff_new_nonblocking(MPIR_REQUEST_KIND__RMA, win->comm_ptr,
+                                                       target_datatype, &t, request);
+    if (mpi_errno == MPI_SUCCESS) {
+        struct handoff_rma *a = &t->u.rma;
+        t->issue = issue;
+        a->origin_datatype = MPI_DATATYPE_NULL;
+        a->result_datatype = MPI_DATATYPE_NULL;
+        a->target_rank = target_rank;
+        a->target_disp = target_disp;
+        a->target_count = target_count;
+        a->target_datatype = target_datatype;
+        a->win = win;
+        *task = t;
+    }
+    return mpi_errno;
+}
+
+static void push_rma(struct handoff_task *t)
+{
+    rma_datatype_add_ref(t->u.rma.origin_datatype);
+    rma_datatype_add_ref(t->u.rma.result_datatype);
+    MPII_async_handoff_push(t);
+}
+
+int MPIR_async_handoff_rput(const void *origin_addr, MPI_Aint origin_count,
+                            MPI_Datatype origin_datatype, int target_rank, MPI_Aint target_disp,
+                            MPI_Aint target_count, MPI_Datatype target_datatype, MPIR_Win * win,
+                            MPIR_Request ** request)
+{
+    struct handoff_task *t;
+    int mpi_errno = new_rma(issue_rput, target_rank, target_disp, target_count, target_datatype,
+                            win, &t, request);
+    if (mpi_errno == MPI_SUCCESS) {
+        t->u.rma.origin_addr = origin_addr;
+        t->u.rma.origin_count = origin_count;
+        t->u.rma.origin_datatype = origin_datatype;
+        push_rma(t);
+    }
+    return mpi_errno;
+}
+
+int MPIR_async_handoff_rget(void *origin_addr, MPI_Aint origin_count,
+                            MPI_Datatype origin_datatype, int target_rank, MPI_Aint target_disp,
+                            MPI_Aint target_count, MPI_Datatype target_datatype, MPIR_Win * win,
+                            MPIR_Request ** request)
+{
+    struct handoff_task *t;
+    int mpi_errno = new_rma(issue_rget, target_rank, target_disp, target_count, target_datatype,
+                            win, &t, request);
+    if (mpi_errno == MPI_SUCCESS) {
+        t->u.rma.origin_addr = origin_addr;
+        t->u.rma.origin_count = origin_count;
+        t->u.rma.origin_datatype = origin_datatype;
+        push_rma(t);
+    }
+    return mpi_errno;
+}
+
+int MPIR_async_handoff_raccumulate(const void *origin_addr, MPI_Aint origin_count,
+                                   MPI_Datatype origin_datatype, int target_rank,
+                                   MPI_Aint target_disp, MPI_Aint target_count,
+                                   MPI_Datatype target_datatype, MPI_Op op, MPIR_Win * win,
+                                   MPIR_Request ** request)
+{
+    struct handoff_task *t;
+    int mpi_errno = new_rma(issue_raccumulate, target_rank, target_disp, target_count,
+                            target_datatype, win, &t, request);
+    if (mpi_errno == MPI_SUCCESS) {
+        t->u.rma.origin_addr = origin_addr;
+        t->u.rma.origin_count = origin_count;
+        t->u.rma.origin_datatype = origin_datatype;
+        t->u.rma.op = op;
+        push_rma(t);
+    }
+    return mpi_errno;
+}
+
+int MPIR_async_handoff_rget_accumulate(const void *origin_addr, MPI_Aint origin_count,
+                                       MPI_Datatype origin_datatype, void *result_addr,
+                                       MPI_Aint result_count, MPI_Datatype result_datatype,
+                                       int target_rank, MPI_Aint target_disp,
+                                       MPI_Aint target_count, MPI_Datatype target_datatype,
+                                       MPI_Op op, MPIR_Win * win, MPIR_Request ** request)
+{
+    struct handoff_task *t;
+    int mpi_errno = new_rma(issue_rget_accumulate, target_rank, target_disp, target_count,
+                            target_datatype, win, &t, request);
+    if (mpi_errno == MPI_SUCCESS) {
+        t->u.rma.origin_addr = origin_addr;
+        t->u.rma.origin_count = origin_count;
+        t->u.rma.origin_datatype = origin_datatype;
+        t->u.rma.result_addr = result_addr;
+        t->u.rma.result_count = result_count;
+        t->u.rma.result_datatype = result_datatype;
+        t->u.rma.op = op;
+        push_rma(t);
+    }
+    return mpi_errno;
+}
+
 /* ---- split operations ---- */
 
 static int issue_split(struct handoff_task *t)
