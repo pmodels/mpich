@@ -57,6 +57,10 @@ cvars:
 === END_MPI_T_CVAR_INFO_BLOCK ===
 */
 
+struct MPIR_async_progress_state MPIR_async_progress = { MPL_ATOMIC_INT_T_INITIALIZER(0) };
+
+MPL_TLS int MPIR_is_progress_thread = 0;
+
 #if defined(MPICH_IS_THREADED) && MPICH_THREAD_LEVEL == MPI_THREAD_MULTIPLE
 
 #if defined(MPL_HAVE_MISC_GETNPROCS) && defined(MPL_HAVE_CPU_SET_MACROS)
@@ -85,6 +89,7 @@ static void progress_fn(void *data)
 {
     struct async_thread *p = data;
 
+    MPIR_is_progress_thread = 1;
     MPID_THREAD_CS_ENTER(GLOBAL, MPIR_THREAD_GLOBAL_ALLFUNC_MUTEX);
 
     while (MPL_atomic_load_int(&p->state) == MPIR_ASYNC_STATE_RUNNING) {
@@ -327,8 +332,13 @@ int MPII_init_async(void)
 
     if (MPIR_CVAR_ASYNC_PROGRESS && MPII_world_is_initialized()) {
         if (MPIR_ThreadInfo.thread_provided == MPI_THREAD_MULTIPLE) {
+            mpi_errno = MPIR_async_handoff_init();
+            MPIR_ERR_CHECK(mpi_errno);
             mpi_errno = MPID_Init_async_thread();
             MPIR_ERR_CHECK(mpi_errno);
+            /* only the default thread: a thread the user starts on MPIX_STREAM_NULL does
+             * not make other threads skip progress */
+            MPL_atomic_release_store_int(&MPIR_async_progress.active, 1);
             MPIR_async_thread_initialized = 1;
         } else {
             printf("WARNING: No MPI_THREAD_MULTIPLE support (needed for async progress)\n");
@@ -348,7 +358,10 @@ int MPII_finalize_async(void)
     /* If the user requested for asynchronous progress, we need to
      * shutdown the progress thread */
     if (MPIR_async_thread_initialized) {
+        MPIR_async_handoff_drain();
+        MPL_atomic_release_store_int(&MPIR_async_progress.active, 0);
         mpi_errno = MPID_Finalize_async_thread();
+        MPIR_async_handoff_finalize();
     }
 
     /* stop any user launched progress threads */

@@ -155,6 +155,22 @@ MPL_STATIC_INLINE_PREFIX void MPIDI_set_progress_flag(MPID_Progress_state * stat
     state->flag = flag;
 }
 
+/* Whether the async progress thread polls every VCI in state for the caller. Explicit
+ * VCIs (streams) are not covered by the default progress thread; the VCI of handoff
+ * proxy requests is, since the progress thread completes them. */
+MPL_STATIC_INLINE_PREFIX bool MPIDI_skip_progress(MPID_Progress_state * state)
+{
+    if (!MPL_atomic_relaxed_load_int(&MPIR_async_progress.active) || MPIR_is_progress_thread) {
+        return false;
+    }
+    for (int i = 0; i < state->vci_count; i++) {
+        if (MPIDI_VCI_IS_EXPLICIT(state->vci[i]) && state->vci[i] != MPIR_ASYNC_HANDOFF_POOL) {
+            return false;
+        }
+    }
+    return true;
+}
+
 #define MPIDI_THREAD_CS_ENTER_VCI_OPTIONAL(vci, flag)         \
     if (!MPIDI_VCI_IS_EXPLICIT(vci) && !((flag) & MPIDI_PROGRESS_NM_LOCKLESS)) {	\
         MPID_THREAD_VCI_ENTER(vci);                     \
@@ -281,6 +297,15 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_progress_test(MPID_Progress_state * state)
     }
 #endif
 
+    if (MPIDI_skip_progress(state)) {
+        /* The async thread may switch the cc_ptr of a handoff request this thread waits on
+         * (see mpir_async_handoff.c). The compiler barrier makes the caller's loop reload
+         * cc_ptr on each check instead of keeping it in a register; a hardware barrier is
+         * not needed, since a late view of the switch only delays the wait. */
+        MPL_atomic_compiler_barrier();
+        goto fn_exit;
+    }
+
     if (flag & MPIDI_PROGRESS_HOOKS) {
         mpi_errno = MPIR_Progress_hook_exec_all(-1, &made_progress);
         MPIR_ERR_CHECK(mpi_errno);
@@ -370,6 +395,14 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_Progress_test(int flags)
 MPL_STATIC_INLINE_PREFIX int MPIDI_progress_test_vci(int vci)
 {
     int mpi_errno = MPI_SUCCESS;
+
+    /* callers yield the VCI lock between calls, so the progress thread can poll */
+    if (!MPIDI_VCI_IS_EXPLICIT(vci) && MPL_atomic_relaxed_load_int(&MPIR_async_progress.active) &&
+        !MPIR_is_progress_thread) {
+        /* see the compiler barrier in MPIDI_progress_test */
+        MPL_atomic_compiler_barrier();
+        return MPI_SUCCESS;
+    }
 
     if (MPIDI_global.n_vcis > 1 && !MPIDI_VCI_IS_EXPLICIT(vci) &&
         MPIDI_progress_due(MPIDI_PROGRESS_NM | MPIDI_PROGRESS_SHM,

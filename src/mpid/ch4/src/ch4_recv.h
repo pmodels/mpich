@@ -178,6 +178,10 @@ MPL_STATIC_INLINE_PREFIX int MPID_Recv(void *buf,
                                        MPIR_Comm * comm,
                                        int attr, MPI_Status * status, MPIR_Request ** request)
 {
+    if (MPIR_async_handoff_active(comm)) {
+        *request = NULL;
+        return MPIR_async_handoff_recv(buf, count, datatype, rank, tag, comm, attr, status);
+    }
     return MPID_Irecv(buf, count, datatype, rank, tag, comm, attr, request);
 }
 
@@ -192,6 +196,10 @@ MPL_STATIC_INLINE_PREFIX int MPID_Mrecv(void *buf,
 MPL_STATIC_INLINE_PREFIX int MPID_Imrecv(void *buf, MPI_Aint count, MPI_Datatype datatype,
                                          MPIR_Request * message, MPIR_Request ** rreqp)
 {
+    if (message->comm && MPIR_async_handoff_active(message->comm)) {
+        return MPIR_async_handoff_imrecv(buf, count, datatype, message, rreqp);
+    }
+
     int mpi_errno = MPI_SUCCESS;
 
     MPIR_FUNC_ENTER;
@@ -224,6 +232,10 @@ MPL_STATIC_INLINE_PREFIX int MPID_Irecv(void *buf,
                                         int tag,
                                         MPIR_Comm * comm, int attr, MPIR_Request ** request)
 {
+    if (MPIR_async_handoff_active(comm)) {
+        return MPIR_async_handoff_irecv(buf, count, datatype, rank, tag, comm, attr, request);
+    }
+
     int mpi_errno = MPI_SUCCESS;
     MPIR_FUNC_ENTER;
 

@@ -168,6 +168,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_UCX_recv(void *buf,
                                             int context_offset,
                                             MPIDI_av_entry_t * addr,
                                             int vci_dst, MPIR_Request ** request,
+                                            MPIR_Request * partner,
                                             MPIR_Request * am_req, int am_handler_id)
 {
     int mpi_errno = MPI_SUCCESS;
@@ -188,6 +189,13 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_UCX_recv(void *buf,
     }
     MPIDI_UCX_REQ(req).s.am_req = am_req;
     MPIDI_UCX_REQ(req).s.am_handler_id = am_handler_id;
+    /* If the message is already here, ucp_tag_recv_nbx calls MPIDI_UCX_recv_cmpl_cb before it
+     * returns, so link the anysource partner first. The callback then also drops both references
+     * to req; hold one more until we are done with it. */
+    MPIDI_REQUEST_SET_LOCAL(req, 0, partner);
+    if (partner) {
+        MPIR_Request_add_ref(req);
+    }
 
     ucp_request_param_t param = {
         .op_attr_mask =
@@ -214,6 +222,9 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_UCX_recv(void *buf,
 
     MPIDI_UCX_REQ(req).s.ucp_request = ucp_request;
     *request = req;
+    if (partner) {
+        MPIDI_CH4_REQUEST_FREE(req);
+    }
 
   fn_exit:
     MPIR_FUNC_EXIT;
@@ -305,9 +316,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_mpi_irecv(void *buf,
     }
     mpi_errno =
         MPIDI_UCX_recv(buf, count, datatype, rank, tag, comm, context_offset, addr, vci_dst,
-                       request, NULL, -1);
-    MPIDI_REQUEST_SET_LOCAL(*request, 0, partner);
-    MPIDI_UCX_REQ(*request).s.am_req = NULL;
+                       request, partner, NULL, -1);
     if (need_cs) {
         MPIDI_UCX_THREAD_CS_EXIT_VCI(vci_dst);
     }
@@ -341,7 +350,8 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_am_tag_recv(int rank, MPIR_Comm * comm,
     MPIR_Request *ucx_req = NULL;
     MPIDI_av_entry_t *addr = MPIDIU_comm_rank_to_av(comm, rank);
     mpi_errno = MPIDI_UCX_recv(buf, count, datatype, rank, tag, comm,
-                               0 /* context_offset */ , addr, vci_dst, &ucx_req, rreq, handler_id);
+                               0 /* context_offset */ , addr, vci_dst, &ucx_req, NULL, rreq,
+                               handler_id);
 
     /* This is an internal am step that user do not need to track */
     MPIR_Request_free_unsafe(ucx_req);

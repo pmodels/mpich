@@ -391,6 +391,7 @@ static int win_init(MPI_Aint length, int disp_unit, MPIR_Win ** win_ptr, MPIR_In
      * - check if disable_shm_accumulate hint is set
      * - check if SAME_OP_NO_OP is set for accumulates */
     MPIDI_WIN(win, winattr) = 0;
+    MPIDI_WIN(win, handoff_errno) = MPI_SUCCESS;
 
     if (MPIR_Process.comm_world) {
         int comm_compare_result = MPI_UNEQUAL;
@@ -467,6 +468,7 @@ static int win_finalize(MPIR_Win ** win_ptr)
 
     MPIDIG_win_target_cleanall(win);
     MPIDIG_win_hash_clear(win);
+    MPL_free((void *) MPIDIG_WIN(win, sync).pw.posted);
 
     if (win->create_flavor == MPI_WIN_FLAVOR_ALLOCATE ||
         win->create_flavor == MPI_WIN_FLAVOR_SHARED) {
@@ -1145,4 +1147,49 @@ int MPIDIG_mpi_win_create_dynamic(MPIR_Info * info, MPIR_Comm * comm, MPIR_Win *
     return mpi_errno;
   fn_fail:
     goto fn_exit;
+}
+
+/* ---- synchronization calls handed off to the async progress thread ---- */
+
+struct win_sync_handoff {
+    struct MPIDIG_win_sync_call call;
+    enum MPIDIG_win_sync_op op;
+    struct MPIDIG_win_sync_args args;
+    MPIR_Win *win;
+};
+
+static int win_sync_handoff_start(void *state)
+{
+    struct win_sync_handoff *h = state;
+    int vci = MPIDI_WIN(h->win, am_vci);
+
+    MPID_THREAD_VCI_ENTER(vci);
+    int mpi_errno = MPIDIG_win_sync_start(&h->call, h->op, &h->args, h->win);
+    MPID_THREAD_VCI_EXIT(vci);
+    return mpi_errno;
+}
+
+static int win_sync_handoff_test(void *state, bool * done)
+{
+    struct win_sync_handoff *h = state;
+    int vci = MPIDI_WIN(h->win, am_vci);
+
+    MPID_THREAD_VCI_ENTER(vci);
+    int mpi_errno = MPIDIG_win_sync_test(&h->call, done);
+    MPID_THREAD_VCI_EXIT(vci);
+    if (mpi_errno == MPI_SUCCESS && *done) {
+        /* an error of an operation handed off before the call */
+        mpi_errno = MPIDI_rma_handoff_take_error(h->win);
+    }
+    return mpi_errno;
+}
+
+int MPIDIG_win_sync_handoff(enum MPIDIG_win_sync_op op, const struct MPIDIG_win_sync_args *args,
+                            MPIR_Win * win)
+{
+    struct win_sync_handoff h;
+    h.op = op;
+    h.args = *args;
+    h.win = win;
+    return MPIR_async_handoff_split(win_sync_handoff_start, win_sync_handoff_test, &h);
 }

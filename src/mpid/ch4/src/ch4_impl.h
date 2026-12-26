@@ -1065,4 +1065,30 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_set_comm_hint_vci(MPIR_Comm * comm, int type,
     return MPI_SUCCESS;
 }
 
+/* With async progress, the data calls hand off to the progress thread (ch4_rma_handoff.c) */
+int MPIDI_rma_handoff_put(const void *origin_addr, MPI_Aint origin_count,
+                          MPI_Datatype origin_datatype, int target_rank, MPI_Aint target_disp,
+                          MPI_Aint target_count, MPI_Datatype target_datatype, MPIR_Win * win);
+int MPIDI_rma_handoff_get(void *origin_addr, MPI_Aint origin_count,
+                          MPI_Datatype origin_datatype, int target_rank, MPI_Aint target_disp,
+                          MPI_Aint target_count, MPI_Datatype target_datatype, MPIR_Win * win);
+int MPIDI_rma_handoff_accumulate(const void *origin_addr, MPI_Aint origin_count,
+                                 MPI_Datatype origin_datatype, int target_rank,
+                                 MPI_Aint target_disp, MPI_Aint target_count,
+                                 MPI_Datatype target_datatype, MPI_Op op, MPIR_Win * win);
+int MPIDI_rma_handoff_get_accumulate(const void *origin_addr, MPI_Aint origin_count,
+                                     MPI_Datatype origin_datatype, void *result_addr,
+                                     MPI_Aint result_count, MPI_Datatype result_datatype,
+                                     int target_rank, MPI_Aint target_disp,
+                                     MPI_Aint target_count, MPI_Datatype target_datatype,
+                                     MPI_Op op, MPIR_Win * win);
+int MPIDI_rma_handoff_fetch_and_op(const void *origin_addr, void *result_addr,
+                                   MPI_Datatype datatype, int target_rank, MPI_Aint target_disp,
+                                   MPI_Op op, MPIR_Win * win);
+int MPIDI_rma_handoff_compare_and_swap(const void *origin_addr, const void *compare_addr,
+                                       void *result_addr, MPI_Datatype datatype,
+                                       int target_rank, MPI_Aint target_disp, MPIR_Win * win);
+/* Returns and clears the window's first error of handed-off operations */
+int MPIDI_rma_handoff_take_error(MPIR_Win * win);
+
 #endif /* CH4_IMPL_H_INCLUDED */

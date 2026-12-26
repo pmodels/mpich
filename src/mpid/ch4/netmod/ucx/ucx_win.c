@@ -155,6 +155,7 @@ static int win_allgather(MPIR_Win * win, size_t length, uint32_t disp_unit, void
     MPIR_Assert(MPIDI_UCX_WIN(win).target_sync);
     for (rank = 0; rank < win->comm_ptr->local_size; rank++)
         MPIDI_UCX_WIN(win).target_sync[rank].sync_state = MPIDI_UCX_WIN_ALL_CLEAR;
+    MPIDI_UCX_WIN(win).flush_in_flight = false;
 
     if (all_reachable)
         MPIDI_WIN(win, winattr) |= MPIDI_WINATTR_NM_REACHABLE;

@@ -144,7 +144,6 @@ extern MPIR_Object_alloc_t MPIR_Grequest_class_mem;
     } while (0)
 #endif
 
-#define MPIR_Request_is_complete(req_) (MPIR_cc_is_complete((req_)->cc_ptr))
 
 /* types of sched structure used in persistent collective */
 enum MPIR_sched_type {
@@ -278,9 +277,41 @@ void MPIR_Persist_coll_free_cb(MPIR_Request * request);
 #define MPIR_MAX_VCIS REQUEST_POOL_MAX
 #define MPIR_REQUEST_NUM_POOLS REQUEST_POOL_MAX
 
+/* Pool MPIR_ASYNC_HANDOFF_POOL holds no MPIR_Request objects: its handles name handoff
+ * requests (mpir_async_handoff.h), which these functions create, map and free. */
+#define MPIR_ASYNC_HANDOFF_POOL (MPIR_REQUEST_NUM_POOLS - 1)
+MPIR_Request *MPIR_async_handoff_request_create(MPIR_Request_kind_t kind, int ref_count,
+                                                size_t size);
+MPIR_Request *MPIR_async_handoff_request_ptr(int blk, int idx);
+void MPIR_async_handoff_request_free(MPIR_Request * req);
+void MPIR_async_handoff_request_sync(MPIR_Request * req);
+
+
 #define MPIR_REQUEST_POOL_FROM_HANDLE(handle) (((handle) & REQUEST_POOL_FLAG) ? \
     (((handle) & REQUEST_POOL_MASK) >> REQUEST_POOL_SHIFT) : 0)
 #define MPIR_REQUEST_POOL(req_) MPIR_REQUEST_POOL_FROM_HANDLE((req_)->handle)
+
+MPL_STATIC_INLINE_PREFIX bool MPIR_Request_is_complete(MPIR_Request * req)
+{
+    if (!MPIR_cc_is_complete(req->cc_ptr)) {
+        return false;
+    }
+    if (req->cc_ptr != &req->cc) {
+        /* The counter is another request's, e.g. the real request of a handoff request or
+         * of a persistent request, which the async thread may have issued and switched
+         * cc_ptr to after a write barrier (mpir_async_handoff.c). This read barrier pairs
+         * with it, so the real request is visible to the caller. The counter alone does
+         * not order it: a real request that completed as it was issued decremented its
+         * counter before it was stored. */
+        MPL_atomic_read_barrier();
+        /* a handoff request takes its status from the real request; it is done here,
+         * since code checks that a request is complete before it reads the status */
+        if (MPIR_REQUEST_POOL(req) == MPIR_ASYNC_HANDOFF_POOL) {
+            MPIR_async_handoff_request_sync(req);
+        }
+    }
+    return true;
+}
 
 extern MPIR_Request MPIR_Request_builtin[MPIR_REQUEST_N_BUILTIN];
 extern MPIR_Object_alloc_t MPIR_Request_mem[MPIR_REQUEST_NUM_POOLS];
@@ -310,7 +341,11 @@ extern MPIR_Request MPIR_Request_direct[MPIR_REQUEST_PREALLOC];
                 blk = ((a) & REQUEST_BLOCK_MASK) >> REQUEST_BLOCK_SHIFT; \
             } \
             idx = ((a) & REQUEST_OBJECT_MASK) >> REQUEST_OBJECT_SHIFT; \
-            ptr = ((MPIR_Request *) MPIR_Request_mem[pool].indirect[blk]) + idx; \
+            if (pool == MPIR_ASYNC_HANDOFF_POOL) { \
+                ptr = MPIR_async_handoff_request_ptr(blk, idx); \
+            } else { \
+                ptr = ((MPIR_Request *) MPIR_Request_mem[pool].indirect[blk]) + idx; \
+            } \
             break; \
         default: \
             ptr = NULL; \
@@ -566,6 +601,15 @@ static inline void MPIR_Request_free_with_safety(MPIR_Request * req,
 
     int pool = MPIR_REQUEST_POOL(req);
 
+    if (pool == MPIR_ASYNC_HANDOFF_POOL) {
+        int inuse;
+        MPIR_Request_release_ref(req, &inuse);
+        if (inuse == 0) {
+            MPIR_async_handoff_request_free(req);
+        }
+        return;
+    }
+
     if (need_safety) {
         MPID_THREAD_VCI_ENTER(pool);
     }
@@ -797,6 +841,7 @@ int MPIR_Waitsome_state(int incount, MPIR_Request * request_ptrs[],
                         int *outcount, int array_of_indices[], MPI_Status array_of_statuses[],
                         MPID_Progress_state * state);
 int MPIR_Wait_impl(MPIR_Request * request_ptr, MPI_Status * status);
+int MPIR_Startall_impl(int count, MPIR_Request * request_ptrs[]);
 int MPIR_Waitall_impl(int count, MPIR_Request * request_ptrs[], MPI_Status array_of_statuses[],
                       int request_properties);
 int MPIR_Waitany_impl(int count, MPIR_Request * request_ptrs[], int *indx, MPI_Status * status);

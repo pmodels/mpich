@@ -1249,6 +1249,7 @@
 /perf/transp_datatype
 /perf/twovec
 /pt2pt/anyall
+/pt2pt/anysrc_unexp
 /pt2pt/big_count_status
 /pt2pt/bottom
 /pt2pt/bsend1
@@ -1428,6 +1429,7 @@
 /rma/overlap_wins_fop
 /rma/overlap_wins_gacc
 /rma/overlap_wins_put
+/rma/pscw_early_post
 /rma/pscw_ordering
 /rma/pscw_ordering_shm
 /rma/put_base
