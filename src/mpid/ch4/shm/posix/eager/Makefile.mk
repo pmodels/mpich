@@ -15,6 +15,7 @@ noinst_HEADERS += src/mpid/ch4/shm/posix/eager/include/posix_eager.h \
 
 include $(top_srcdir)/src/mpid/ch4/shm/posix/eager/src/Makefile.mk
 include $(top_srcdir)/src/mpid/ch4/shm/posix/eager/iqueue/Makefile.mk
+include $(top_srcdir)/src/mpid/ch4/shm/posix/eager/flexlane/Makefile.mk
 include $(top_srcdir)/src/mpid/ch4/shm/posix/eager/stub/Makefile.mk
 
 endif

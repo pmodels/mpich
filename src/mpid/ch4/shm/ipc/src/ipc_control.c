@@ -400,8 +400,8 @@ int MPIDI_IPC_complete(MPIR_Request * req, MPIDI_IPCI_type_t ipc_type)
     int peer_rank = MPIDIG_REQUEST(req, u.ipc.peer_rank);
     int local_vci = MPIDIG_REQUEST(req, req->local_vci);
     int remote_vci = MPIDIG_REQUEST(req, req->remote_vci);
-    CH4_CALL(am_send_hdr(peer_rank, req->comm, MPIDI_IPC_ACK,
-                         &am_hdr, sizeof(am_hdr), local_vci, remote_vci), 1, mpi_errno);
+    CH4_CALL(am_send_hdr_reply(req->comm, peer_rank, MPIDI_IPC_ACK,
+                               &am_hdr, sizeof(am_hdr), local_vci, remote_vci), 1, mpi_errno);
     MPIR_ERR_CHECK(mpi_errno);
 
     if (MPIDIG_REQUEST(req, u.ipc.src_dt_ptr)) {

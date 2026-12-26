@@ -14,6 +14,11 @@ MPL_STATIC_INLINE_PREFIX size_t MPIDI_POSIX_eager_payload_limit(void)
     return MPIR_CVAR_CH4_SHM_POSIX_IQUEUE_CELL_SIZE - sizeof(MPIDI_POSIX_eager_iqueue_cell_t);
 }
 
+MPL_STATIC_INLINE_PREFIX size_t MPIDI_POSIX_eager_eager_limit(void)
+{
+    return MPIDI_POSIX_eager_payload_limit();
+}
+
 /* This function attempts to send the next chunk of a message via the queue. If no cells are
  * available, this function will return and the caller is expected to queue the message for later
  * and retry.
@@ -32,7 +37,7 @@ MPL_STATIC_INLINE_PREFIX size_t MPIDI_POSIX_eager_payload_limit(void)
 MPL_STATIC_INLINE_PREFIX int
 MPIDI_POSIX_eager_send(int grank, MPIDI_POSIX_am_header_t * msg_hdr, const void *am_hdr,
                        MPI_Aint am_hdr_sz, const void *buf, MPI_Aint count, MPI_Datatype datatype,
-                       MPI_Aint offset, int src_vci, int dst_vci, MPI_Aint * bytes_sent)
+                       MPI_Aint offset, int src_vci, int dst_vci, MPI_Aint * bytes_sent, int flags)
 {
     MPIDI_POSIX_eager_iqueue_transport_t *transport;
     MPIDI_POSIX_eager_iqueue_cell_t *cell;

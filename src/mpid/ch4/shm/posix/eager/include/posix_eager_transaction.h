@@ -8,6 +8,13 @@
 
 #include "posix_eager_pre.h"
 
+/* Hints from the message layer to MPIDI_POSIX_eager_send (flags). A transport may ignore them.
+ *   EXPECT_REPLY: the receiver will answer this message with a REPLY message
+ *   REPLY:        this message is the answer to an EXPECT_REPLY message from its receiver */
+#define MPIDI_POSIX_EAGER_FLAG_NONE         0
+#define MPIDI_POSIX_EAGER_FLAG_EXPECT_REPLY 0x1
+#define MPIDI_POSIX_EAGER_FLAG_REPLY        0x2
+
 typedef struct MPIDI_POSIX_eager_recv_transaction {
 
     /* Public */
