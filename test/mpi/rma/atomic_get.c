@@ -182,10 +182,13 @@ int run(const char *arg)
     /* This test needs to work with 3 processes. */
     assert(nproc >= 3);
 
-    MPI_Alloc_mem(pairtype_size * DATA_SIZE, MPI_INFO_NULL, &orig_buf);
+    /* rank 2 gives each accumulate of an epoch its own origin slot: an origin buffer must
+     * not be updated until the operation completes at the origin (the closing fence) */
+    MPI_Alloc_mem(pairtype_size * OPS_NUM, MPI_INFO_NULL, &orig_buf);
     MPI_Alloc_mem(pairtype_size * DATA_SIZE, MPI_INFO_NULL, &result_buf);
 
-    MPI_Win_allocate(pairtype_size * DATA_SIZE, pairtype_size,
+    /* all operations target the first 1 or GACC_SZ pairs */
+    MPI_Win_allocate(pairtype_size * GACC_SZ, pairtype_size,
                      MPI_INFO_NULL, MPI_COMM_WORLD, &tar_buf, &win);
 
     for (j = 0; j < LOOP * 6; j++) {
@@ -193,8 +196,10 @@ int run(const char *arg)
         MPI_Win_lock(MPI_LOCK_EXCLUSIVE, rank, 0, win);
 
         /* initialize data */
-        for (i = 0; i < DATA_SIZE; i++) {
+        for (i = 0; i < GACC_SZ; i++) {
             set_value((char *) tar_buf + pairtype_size * i, pairtype_dt, 0, 0);
+        }
+        for (i = 0; i < DATA_SIZE; i++) {
             set_value((char *) result_buf + pairtype_size * i, pairtype_dt, 0, 0);
         }
 
@@ -210,22 +215,23 @@ int run(const char *arg)
                 for (i = 0; i < OPS_NUM; i++) {
 
                     int curr_val = j * OPS_NUM + i;
-                    set_value(orig_buf, pairtype_dt, curr_val, curr_val);
+                    void *p = (char *) orig_buf + pairtype_size * i;
+                    set_value(p, pairtype_dt, curr_val, curr_val);
 
-                    MPI_Accumulate(orig_buf, 1, pairtype_dt,
-                                   0, 0, 1, pairtype_dt, MPI_REPLACE, win);
+                    MPI_Accumulate(p, 1, pairtype_dt, 0, 0, 1, pairtype_dt, MPI_REPLACE, win);
                 }
             } else {
                 /* Work with GACC test (Test #3 to Test #6) */
                 for (i = 0; i < OPS_NUM / GACC_SZ; i++) {
 
+                    void *origin = (char *) orig_buf + pairtype_size * (i * GACC_SZ);
                     for (k = 0; k < GACC_SZ; k++) {
                         int curr_val = j * OPS_NUM + i * GACC_SZ + k;
-                        void *p = (char *) orig_buf + pairtype_size * k;
+                        void *p = (char *) origin + pairtype_size * k;
                         set_value(p, pairtype_dt, curr_val, curr_val);
                     }
 
-                    MPI_Accumulate(orig_buf, GACC_SZ, pairtype_dt,
+                    MPI_Accumulate(origin, GACC_SZ, pairtype_dt,
                                    0, 0, GACC_SZ, pairtype_dt, MPI_REPLACE, win);
                 }
             }
@@ -295,7 +301,7 @@ int run(const char *arg)
             }
         }
 
-        if (j % LOOP == 0) {
+        if ((j + 1) % LOOP == 0) {
             errs += curr_errors;
             curr_errors = 0;
         }
