@@ -89,6 +89,8 @@ multi_psend_derived 2
 dtype_send 2
 recv_any 2
 recv_any 2 arg=-nb
+anysrc_unexp 2
+anysrc_unexp 2 env=MPIR_CVAR_NUM_CLIQUES=2
 large_tag 2
 precv_anysrc 2 timeLimit=60
 precv_anysrc 2 timeLimit=60 env=MPIR_CVAR_CH4_OFI_AM_LONG_FORCE_PIPELINE=true
