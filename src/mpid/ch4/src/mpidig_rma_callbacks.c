@@ -693,7 +693,12 @@ static void win_post_proc(const MPIDIG_win_cntrl_msg_t * info, MPIR_Win * win)
 {
     MPIR_FUNC_ENTER;
 
-    ++MPIDIG_WIN(win, sync).pw.count;
+    if (MPIDIG_WIN(win, sync).pw.posted == NULL) {
+        MPIDIG_WIN(win, sync).pw.posted = MPL_calloc(win->comm_ptr->local_size, sizeof(bool),
+                                                     MPL_MEM_RMA);
+        MPIR_Assertp(MPIDIG_WIN(win, sync).pw.posted);
+    }
+    MPIDIG_WIN(win, sync).pw.posted[info->origin_rank] = true;
 
     MPIR_FUNC_EXIT;
 }

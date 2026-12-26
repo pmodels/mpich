@@ -372,6 +372,7 @@ rma/manyrma2
 rma/wintest
 rma/transpose3
 rma/nullpscw
+rma/pscw_early_post
 rma/pscw_ordering
 rma/get_flushlocal
 rma/test2
