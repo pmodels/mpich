@@ -85,10 +85,6 @@ MPIDI_POSIX_release_gather_eligible(MPIR_Csel_coll_sig_s * coll_sig,
 {
     *is_comm_const = true;
 
-    if (MPIR_IS_THREADED) {
-        return false;
-    }
-
     /* Check whether comm is an intranode comm */
     MPIR_Comm *comm_ptr = coll_sig->comm_ptr;
     if ((comm_ptr->attr & MPIR_COMM_ATTR__SUBCOMM) &&
@@ -182,6 +178,12 @@ MPIDI_POSIX_release_gather_is_ready(MPIR_Comm * comm_ptr,
 MPL_STATIC_INLINE_PREFIX bool MPIDI_POSIX_check_release_gather(MPIR_Csel_coll_sig_s * coll_sig,
                                                                bool * is_comm_const)
 {
+    /* with MPI_THREAD_MULTIPLE, false on the other ranks too: no rank sets up the shared memory */
+    if (MPIR_IS_THREADED) {
+        *is_comm_const = true;
+        return false;
+    }
+
     MPIDI_POSIX_release_gather_opcode_t opcode;
     if (!MPIDI_POSIX_release_gather_eligible(coll_sig, &opcode, is_comm_const)) {
         return false;

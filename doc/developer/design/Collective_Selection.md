@@ -591,7 +591,9 @@ barrier) is the example.
   from `MPID_Init_coll_sig` before the selection, counts the calls on the
   communicator and sets up the shared memory after
   `MPIR_CVAR_POSIX_NUM_COLLS_THRESHOLD` calls, or at once when a CVAR forces
-  release_gather. Every communicator, including
+  release_gather. Thread levels can differ between the ranks, so they are
+  compared before the first setup, and there is no setup if any rank has
+  `MPI_THREAD_MULTIPLE`. Every communicator, including
   `node_comm` and `node_roots_comm`, carries `MPIR_COMM_ATTR__HIERARCHY`, so
   such checks can rely on the hierarchy fields.
 - **Composability.** A condition supplied as a black box, like

@@ -25,6 +25,7 @@ typedef struct MPIDI_POSIX_release_gather_comm_t {
     int is_initialized;
     int num_collective_calls;
     int init_failed;            /* bit (1 << opcode) set when its initialization failed */
+    int none_threaded;          /* set once it is known that no rank has MPI_THREAD_MULTIPLE */
 
     MPIR_Treealgo_tree_t bcast_tree, reduce_tree, reduce_tree_large;
     /* shm mem allocated to this comm */

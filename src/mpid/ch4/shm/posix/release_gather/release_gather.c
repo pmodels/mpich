@@ -185,6 +185,7 @@ int MPIDI_POSIX_mpi_release_gather_comm_init_null(MPIR_Comm * comm_ptr)
     RELEASE_GATHER_FIELD(comm_ptr, num_collective_calls) = 0;
     RELEASE_GATHER_FIELD(comm_ptr, is_initialized) = 0;
     RELEASE_GATHER_FIELD(comm_ptr, init_failed) = 0;
+    RELEASE_GATHER_FIELD(comm_ptr, none_threaded) = 0;
 
     NB_RELEASE_GATHER_FIELD(comm_ptr, num_collective_calls) = 0;
     NB_RELEASE_GATHER_FIELD(comm_ptr, is_initialized) = 0;
@@ -217,8 +218,9 @@ static bool cvar_forces_release_gather(int coll_type)
 /* Called for every collective before the algorithm selection, so that the condition
  * MPIDI_CH4_release_gather has no side effects. Counts the calls on an eligible comm and,
  * past MPIR_CVAR_POSIX_NUM_COLLS_THRESHOLD calls or when the algorithm CVAR forces
- * release_gather, creates the shared memory the collective needs. A failed creation (e.g.
- * over MPIR_CVAR_COLL_SHM_LIMIT_PER_NODE) is not retried; the condition stays false. */
+ * release_gather, creates the shared memory the collective needs, unless a rank of the comm has
+ * MPI_THREAD_MULTIPLE. A failed creation (e.g. over MPIR_CVAR_COLL_SHM_LIMIT_PER_NODE) is not
+ * retried; the condition stays false. */
 void MPIDI_POSIX_release_gather_prepare(MPIR_Csel_coll_sig_s * coll_sig)
 {
     MPIDI_POSIX_release_gather_opcode_t opcode;
@@ -228,6 +230,10 @@ void MPIDI_POSIX_release_gather_prepare(MPIR_Csel_coll_sig_s * coll_sig)
     }
 
     MPIR_Comm *comm_ptr = coll_sig->comm_ptr;
+    if (RELEASE_GATHER_FIELD(comm_ptr, init_failed) == ~0) {
+        /* release_gather is ruled out for good on this comm: stop counting the calls */
+        return;
+    }
     RELEASE_GATHER_FIELD(comm_ptr, num_collective_calls)++;
     if (MPIDI_POSIX_release_gather_is_ready(comm_ptr, opcode) ||
         (RELEASE_GATHER_FIELD(comm_ptr, init_failed) & (1 << opcode))) {
@@ -239,7 +245,21 @@ void MPIDI_POSIX_release_gather_prepare(MPIR_Csel_coll_sig_s * coll_sig)
         return;
     }
 
-    int mpi_errno = MPIDI_POSIX_mpi_release_gather_comm_init(comm_ptr, opcode);
+    int mpi_errno = MPI_SUCCESS;
+
+    /* Thread levels can differ between ranks. Compare them once, before the first creation. */
+    if (!RELEASE_GATHER_FIELD(comm_ptr, none_threaded)) {
+        int is_threaded = (MPIR_ThreadInfo.thread_provided == MPI_THREAD_MULTIPLE);
+        mpi_errno = MPIR_Allreduce_fallback(MPI_IN_PLACE, &is_threaded, 1, MPIR_INT_INTERNAL,
+                                            MPI_MAX, comm_ptr, 0);
+        if (mpi_errno != MPI_SUCCESS || is_threaded) {
+            RELEASE_GATHER_FIELD(comm_ptr, init_failed) = ~0;
+            return;
+        }
+        RELEASE_GATHER_FIELD(comm_ptr, none_threaded) = 1;
+    }
+
+    mpi_errno = MPIDI_POSIX_mpi_release_gather_comm_init(comm_ptr, opcode);
     if (mpi_errno != MPI_SUCCESS) {
         RELEASE_GATHER_FIELD(comm_ptr, init_failed) |= (1 << opcode);
     }
