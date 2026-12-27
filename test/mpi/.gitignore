@@ -1618,6 +1618,7 @@
 /threads/rma/multifence
 /threads/rma/multiget
 /threads/rma/multirma
+/threads/spawn/mixed_levels
 /threads/spawn/multispawn
 /threads/spawn/th_taskmanager
 /threads/testlist

@@ -6,4 +6,4 @@
 include $(top_srcdir)/Makefile_threads.mtest
 
 
-noinst_PROGRAMS = multispawn th_taskmanager
+noinst_PROGRAMS = mixed_levels multispawn th_taskmanager

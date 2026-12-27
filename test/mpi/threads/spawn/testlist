@@ -1,3 +1,4 @@
+mixed_levels 1 env=MPIR_CVAR_ASYNC_PROGRESS=0
 multispawn 1
 th_taskmanager 1 timeLimit=600
 th_taskmanager 2 timeLimit=600
