@@ -101,6 +101,7 @@ noinst_PROGRAMS =          \
     rputget                \
     req_example            \
     pscw_ordering          \
+    pscw_early_post        \
     mutex_bench            \
     rma_contig             \
     badrma                 \

@@ -129,6 +129,7 @@ racc_local_comp 2
 linked_list_lockall 4
 pscw_ordering 4
 pscw_ordering 4 arg=-use-win-allocate
+pscw_early_post 4
 linked_list_bench_lock_all 4
 linked_list_bench_lock_excl 4
 linked_list_bench_lock_shr 4
