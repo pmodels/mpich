@@ -98,6 +98,7 @@ extern MPID_Thread_mutex_t MPIR_THREAD_VCI_HANDLE_MUTEX;
 extern MPID_Thread_mutex_t MPIR_THREAD_VCI_CTX_MUTEX;
 extern MPID_Thread_mutex_t MPIR_THREAD_VCI_PMI_MUTEX;
 extern MPID_Thread_mutex_t MPIR_THREAD_VCI_BSEND_MUTEX;
+extern MPID_Thread_mutex_t MPIR_THREAD_VCI_SHM_SEG_MUTEX;
 extern MPID_Thread_mutex_t MPIR_THREAD_VCI_GPU_MUTEX;
 extern MPIR_padded_mutex_t MPIR_THREAD_VCI_REQUEST_POOL_MUTEXES[];
 #endif /* MPICH_THREAD_GRANULARITY */

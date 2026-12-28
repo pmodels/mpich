@@ -68,7 +68,8 @@ typedef struct MPIDU_shm_seg {
 } MPIDU_shm_seg_t;
 
 /* Linked list internally used to keep track
- * of allocate shared memory segments */
+ * of allocate shared memory segments. It is shared by all comms and windows, thus
+ * protected by MPIR_THREAD_VCI_SHM_SEG_MUTEX. */
 typedef struct seg_list {
     void *key;
     MPIDU_shm_seg_t *shm_seg;
@@ -612,7 +613,9 @@ int MPIDU_shm_alloc_symm_all(MPIR_Comm * comm_ptr, size_t len, size_t offset, vo
     MPIR_CHKPMEM_MALLOC(el, sizeof(*el), MPL_MEM_SHM);
     el->key = *ptr;
     el->shm_seg = shm_seg;
+    MPID_THREAD_CS_ENTER(VCI, MPIR_THREAD_VCI_SHM_SEG_MUTEX);
     LL_APPEND(seg_list_head, seg_list_tail, el);
+    MPID_THREAD_CS_EXIT(VCI, MPIR_THREAD_VCI_SHM_SEG_MUTEX);
 
     MPIR_CHKPMEM_COMMIT();
 
@@ -661,7 +664,9 @@ int MPIDU_shm_alloc(MPIR_Comm * shm_comm_ptr, size_t len, void **ptr)
     MPIR_CHKPMEM_MALLOC(el, sizeof(*el), MPL_MEM_SHM);
     el->key = *ptr;
     el->shm_seg = shm_seg;
+    MPID_THREAD_CS_ENTER(VCI, MPIR_THREAD_VCI_SHM_SEG_MUTEX);
     LL_APPEND(seg_list_head, seg_list_tail, el);
+    MPID_THREAD_CS_EXIT(VCI, MPIR_THREAD_VCI_SHM_SEG_MUTEX);
 
     MPIR_CHKPMEM_COMMIT();
 
@@ -685,6 +690,7 @@ int MPIDU_shm_free(void *ptr)
     seg_list_t *el = NULL;
 
     /* retrieve memory handle for baseaddr */
+    MPID_THREAD_CS_ENTER(VCI, MPIR_THREAD_VCI_SHM_SEG_MUTEX);
     LL_FOREACH(seg_list_head, el) {
         if (el->key == ptr) {
             shm_seg = el->shm_seg;
@@ -693,6 +699,7 @@ int MPIDU_shm_free(void *ptr)
             break;
         }
     }
+    MPID_THREAD_CS_EXIT(VCI, MPIR_THREAD_VCI_SHM_SEG_MUTEX);
 
     MPIR_Assert(shm_seg != NULL);
 
