@@ -41,6 +41,8 @@ MPL_STATIC_INLINE_PREFIX MPIR_Comm *MPIDI_POSIX_release_gather_owner(MPIR_Comm *
             if (++spin_count >= MPIR_CVAR_POSIX_POLL_FREQUENCY) {    \
                 /* Call progress only after waiting for a while */ \
                 MPID_Progress_test(NULL);                              \
+                /* Let other threads run, they may be needed to set the flag */ \
+                MPIDI_PROGRESS_YIELD();                                \
                 spin_count = 0;                                    \
                 DEBUG_PROGRESS_CHECK; \
             }                                                      \
@@ -85,12 +87,14 @@ MPIDI_POSIX_release_gather_eligible(MPIR_Csel_coll_sig_s * coll_sig,
 {
     *is_comm_const = true;
 
-    if (MPIR_IS_THREADED) {
+    MPIR_Comm *comm_ptr = coll_sig->comm_ptr;
+
+    /* The state is per process, but the ranks of a threadcomm are threads */
+    if (comm_ptr->threadcomm) {
         return false;
     }
 
     /* Check whether comm is an intranode comm */
-    MPIR_Comm *comm_ptr = coll_sig->comm_ptr;
     if ((comm_ptr->attr & MPIR_COMM_ATTR__SUBCOMM) &&
         comm_ptr->subcomm.type != MPIR_SUBCOMM__NODE_LOCAL) {
         /* only a node subcomm has a place for the state, in its parent */

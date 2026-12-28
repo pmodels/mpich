@@ -294,7 +294,7 @@ out of date: a restriction's bit is its index in `coll_algorithms.txt`, which
 changes when restrictions are removed, so read the current index there. A comm
 on one node where release_gather can run gets `100`; a comm on several nodes
 with several ranks per node gets `10`; any other comm, e.g. one rank per node
-or release_gather unavailable under `MPI_THREAD_MULTIPLE`, gets `0`. Without
+or a threadcomm, gets `0`. Without
 `bcast-intra-110`, a call where both hold would take `100`, the larger mask;
 here it takes what `10` takes. `bcast-intra-100`
 falls back to `bcast-intra-0` for large messages by leaving its restriction
@@ -584,7 +584,7 @@ barrier) is the example.
   `release_gather`, and the JSON names the function like any MPIR algorithm.
 - **Condition.** `MPIDI_CH4_release_gather` is a conditional condition, so the
   same tree works for CH3 and every CH4 configuration.
-  `MPIDI_POSIX_check_release_gather` rejects threaded runs, communicators that
+  `MPIDI_POSIX_check_release_gather` rejects threadcomms, communicators that
   span nodes (`num_external > 1`), and unsupported reduce types or
   non-commutative ops, and it passes only once the shared-memory state is
   ready. It has no side effects: `MPIDI_POSIX_release_gather_prepare`, called
