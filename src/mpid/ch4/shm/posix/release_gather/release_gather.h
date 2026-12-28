@@ -87,12 +87,14 @@ MPIDI_POSIX_release_gather_eligible(MPIR_Csel_coll_sig_s * coll_sig,
 {
     *is_comm_const = true;
 
-    if (MPIR_IS_THREADED) {
+    MPIR_Comm *comm_ptr = coll_sig->comm_ptr;
+
+    /* The state is per process, but the ranks of a threadcomm are threads */
+    if (comm_ptr->threadcomm) {
         return false;
     }
 
     /* Check whether comm is an intranode comm */
-    MPIR_Comm *comm_ptr = coll_sig->comm_ptr;
     if ((comm_ptr->attr & MPIR_COMM_ATTR__SUBCOMM) &&
         comm_ptr->subcomm.type != MPIR_SUBCOMM__NODE_LOCAL) {
         /* only a node subcomm has a place for the state, in its parent */
