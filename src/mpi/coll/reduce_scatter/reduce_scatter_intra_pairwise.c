@@ -93,7 +93,7 @@ int MPIR_Reduce_scatter_intra_pairwise(const void *sendbuf, void *recvbuf,
 
         if (sendbuf != MPI_IN_PLACE) {
             mpi_errno = MPIR_Reduce_local(tmp_recvbuf, recvbuf, recvcounts[rank], datatype, op);
-        } else {
+        } else if (rank == 0 || i < comm_size - 1) {
             mpi_errno = MPIR_Reduce_local(tmp_recvbuf, ((char *) recvbuf + disps[rank] * extent),
                                           recvcounts[rank], datatype, op);
             /* we can't store the result at the beginning of
@@ -101,6 +101,11 @@ int MPIR_Reduce_scatter_intra_pairwise(const void *sendbuf, void *recvbuf,
              * there that other process/processes need. at the
              * end, we will copy back the result to the
              * beginning of recvbuf. */
+        } else {
+            /* last step: leave the result in tmp_recvbuf. We may not be able to
+             * copy it from recvbuf[disps[rank]] to recvbuf[0] due to memory overlap. */
+            mpi_errno = MPIR_Reduce_local(((char *) recvbuf + disps[rank] * extent), tmp_recvbuf,
+                                          recvcounts[rank], datatype, op);
         }
         MPIR_ERR_CHECK(mpi_errno);
     }
@@ -108,9 +113,8 @@ int MPIR_Reduce_scatter_intra_pairwise(const void *sendbuf, void *recvbuf,
     /* if MPI_IN_PLACE, move output data to the beginning of
      * recvbuf. already done for rank 0. */
     if ((sendbuf == MPI_IN_PLACE) && (rank != 0)) {
-        mpi_errno = MPIR_Localcopy(((char *) recvbuf +
-                                    disps[rank] * extent),
-                                   recvcounts[rank], datatype, recvbuf, recvcounts[rank], datatype);
+        mpi_errno = MPIR_Localcopy(tmp_recvbuf, recvcounts[rank], datatype,
+                                   recvbuf, recvcounts[rank], datatype);
         MPIR_ERR_CHECK(mpi_errno);
     }
 
