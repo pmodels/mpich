@@ -41,6 +41,8 @@ MPL_STATIC_INLINE_PREFIX MPIR_Comm *MPIDI_POSIX_release_gather_owner(MPIR_Comm *
             if (++spin_count >= MPIR_CVAR_POSIX_POLL_FREQUENCY) {    \
                 /* Call progress only after waiting for a while */ \
                 MPID_Progress_test(NULL);                              \
+                /* Let other threads run, they may be needed to set the flag */ \
+                MPIDI_PROGRESS_YIELD();                                \
                 spin_count = 0;                                    \
                 DEBUG_PROGRESS_CHECK; \
             }                                                      \
