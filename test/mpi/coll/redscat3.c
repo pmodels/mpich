@@ -100,6 +100,33 @@ int run(const char *arg)
             }
         }
     }
+
+    /* in place with increasing recvcounts: a rank's block can be larger than all the blocks
+     * before it, so it overlaps with the beginning of the buffer, where the result goes */
+    int unit = 2 * mycount / (size + 1);
+    int total = 0, disp = 0;
+    for (i = 0; i < size; i++) {
+        if (i == rank)
+            disp = total;
+        recvcounts[i] = unit * (i + 1);
+        total += recvcounts[i];
+    }
+    for (i = 0; i < total; i++)
+        sendbuf[i] = rank + i;
+
+    MTest_Reduce_scatter(is_blocking, MPI_IN_PLACE, sendbuf, recvcounts, MPI_INT, MPI_SUM, comm);
+
+    for (i = 0; i < recvcounts[rank]; i++) {
+        sumval = size * (disp + i) + ((size - 1) * size) / 2;
+        if (sendbuf[i] != sumval) {
+            errs++;
+            if (errs < MAX_ERRORS) {
+                fprintf(stdout,
+                        "Did not get expected value for reduce scatter (in place, uneven counts)\n");
+                fprintf(stdout, "[%d] Got buf[%d] = %d expected %d\n", rank, i, sendbuf[i], sumval);
+            }
+        }
+    }
 #endif
 
     free(sendbuf);
