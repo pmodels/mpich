@@ -28,6 +28,7 @@ static int vtx_issue(int vtxid, MPII_Genutil_vtx_t * vtxp, MPII_Genutil_sched_t 
 static void vtx_release_in_start(MPII_Genutil_vtx_list_t * deps, MPII_Genutil_sched_t * sched);
 static void vtx_release_in_poke(MPII_Genutil_vtx_list_t * deps, MPII_Genutil_sched_t * sched);
 static int drain_ready(MPII_Genutil_sched_t * sched);
+static void record_error(MPII_Genutil_sched_t * sched, int err);
 
 /* Issues the vertices with no dependency, when the schedule starts. A vertex they release is
  * issued when the scan reaches it, since dependencies point to older vertices. */
@@ -159,6 +160,7 @@ int MPII_Genutil_sched_poke(MPII_Genutil_sched_t * sched, int *is_complete, int 
 
             case MPII_GENUTIL_VTX_KIND__IRECV:
                 if (MPIR_Request_is_complete(vtxp->u.irecv.req)) {
+                    record_error(sched, MPIR_Process_status(&vtxp->u.irecv.req->status));
                     MPIR_Request_free(vtxp->u.irecv.req);
                     vtxp->u.irecv.req = NULL;
 #ifdef MPL_USE_DBG_LOGGING
@@ -177,6 +179,7 @@ int MPII_Genutil_sched_poke(MPII_Genutil_sched_t * sched, int *is_complete, int 
 
             case MPII_GENUTIL_VTX_KIND__IRECV_STATUS:
                 if (MPIR_Request_is_complete(vtxp->u.irecv_status.req)) {
+                    record_error(sched, MPIR_Process_status(&vtxp->u.irecv_status.req->status));
                     if (vtxp->u.irecv_status.status != MPI_STATUS_IGNORE) {
                         MPI_Aint recvd;
                         vtxp->u.irecv_status.status->MPI_ERROR =
@@ -203,6 +206,7 @@ int MPII_Genutil_sched_poke(MPII_Genutil_sched_t * sched, int *is_complete, int 
 
             case MPII_GENUTIL_VTX_KIND__SCHED:
                 if (MPIR_Request_is_complete(vtxp->u.sched.req)) {
+                    record_error(sched, vtxp->u.sched.req->status.MPI_ERROR);
                     MPIR_Request_free(vtxp->u.sched.req);
                     vtxp->u.sched.req = NULL;
 #ifdef MPL_USE_DBG_LOGGING
@@ -258,19 +262,6 @@ int MPII_Genutil_sched_poke(MPII_Genutil_sched_t * sched, int *is_complete, int 
     if (*is_complete) {
         if (made_progress)
             *made_progress = true;
-
-        /* error handling */
-        switch (sched->req->u.nbc.coll_attr) {
-            case MPIR_ERR_PROC_FAILED:
-                MPIR_ERR_SET(sched->req->status.MPI_ERROR, MPIX_ERR_PROC_FAILED, "**comm");
-                break;
-            case MPIR_ERR_OTHER:
-                MPIR_ERR_SET(sched->req->status.MPI_ERROR, MPI_ERR_OTHER, "**comm");
-                break;
-            case 0:
-            default:
-                break;
-        }
 
         if (sched->is_persistent == false) {
             mpi_errno = MPII_Genutil_sched_recycle(sched);
@@ -395,8 +386,8 @@ void MPII_Genutil_vtx_add_dependencies(MPII_Genutil_sched_t * sched, int vtx_id,
  * subschedule, some generic ones) joins the issued list, which each poke walks to find the ones
  * that completed. Releasing a vertex counts down the dependencies of its dependents; the ones
  * released during a poke go to the ready queue, which the poke drains in order before it returns.
- * An error in issuing a vertex is returned; a failed callback is recorded in the request
- * (coll_attr) and reported when the schedule completes. */
+ * An error in issuing a vertex is returned; a failed callback, receive or subschedule is recorded
+ * in the request's status, which the user gets when the schedule completes. */
 
 static void vtx_release_dependents_impl(MPII_Genutil_vtx_list_t * deps,
                                         MPII_Genutil_sched_t * sched, bool queue);
@@ -472,6 +463,14 @@ static int drain_ready(MPII_Genutil_sched_t * sched)
     goto fn_exit;
 }
 
+/* Records the first error in the schedule's request */
+static void record_error(MPII_Genutil_sched_t * sched, int err)
+{
+    if (unlikely(err) && !sched->req->status.MPI_ERROR) {
+        sched->req->status.MPI_ERROR = err;
+    }
+}
+
 /* Issues vtxp, which has no pending dependency; *immediate_complete tells whether it completed
  * at once. The caller releases its dependents. */
 static int vtx_issue(int vtxid, MPII_Genutil_vtx_t * vtxp, MPII_Genutil_sched_t * sched,
@@ -531,6 +530,7 @@ static int vtx_issue(int vtxid, MPII_Genutil_vtx_t * vtxp, MPII_Genutil_sched_t 
                 MPIR_ERR_CHECK(mpi_errno);
 
                 if (MPIR_Request_is_complete(vtxp->u.irecv.req)) {
+                    record_error(sched, MPIR_Process_status(&vtxp->u.irecv.req->status));
                     MPIR_Request_free(vtxp->u.irecv.req);
                     vtxp->u.irecv.req = NULL;
 #ifdef MPL_USE_DBG_LOGGING
@@ -559,6 +559,7 @@ static int vtx_issue(int vtxid, MPII_Genutil_vtx_t * vtxp, MPII_Genutil_sched_t 
                 MPIR_ERR_CHECK(mpi_errno);
 
                 if (MPIR_Request_is_complete(vtxp->u.irecv_status.req)) {
+                    record_error(sched, MPIR_Process_status(&vtxp->u.irecv_status.req->status));
                     if (vtxp->u.irecv_status.status != MPI_STATUS_IGNORE) {
                         MPI_Aint recvd;
                         vtxp->u.irecv_status.status->MPI_ERROR =
@@ -645,15 +646,7 @@ static int vtx_issue(int vtxid, MPII_Genutil_vtx_t * vtxp, MPII_Genutil_sched_t 
         case MPII_GENUTIL_VTX_KIND__CB:{
                 /* ignore communicator and tag */
                 int ret_errno = vtxp->u.cb.cb_p(NULL, -1, vtxp->u.cb.cb_data);
-                if (unlikely(ret_errno)) {
-                    if (0 == r->u.nbc.coll_attr) {
-                        if (MPIX_ERR_PROC_FAILED == MPIR_ERR_GET_CLASS(ret_errno)) {
-                            r->u.nbc.coll_attr = MPIR_ERR_PROC_FAILED;
-                        } else {
-                            r->u.nbc.coll_attr = MPIR_ERR_OTHER;
-                        }
-                    }
-                }
+                record_error(sched, ret_errno);
                 MPL_DBG_MSG_FMT(MPIR_DBG_COLL, VERBOSE,
                                 (MPL_DBG_FDEST, "  --> GENTRAN transport (cb) performed"));
                 done = true;
