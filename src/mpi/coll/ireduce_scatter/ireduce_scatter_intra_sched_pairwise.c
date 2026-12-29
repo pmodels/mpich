@@ -86,7 +86,7 @@ int MPIR_Ireduce_scatter_intra_sched_pairwise(const void *sendbuf, void *recvbuf
         if (sendbuf != MPI_IN_PLACE) {
             mpi_errno = MPIR_Sched_reduce(tmp_recvbuf, recvbuf, recvcounts[rank], datatype, op, s);
             MPIR_ERR_CHECK(mpi_errno);
-        } else {
+        } else if (rank == 0 || i < comm_size - 1) {
             mpi_errno = MPIR_Sched_reduce(tmp_recvbuf, ((char *) recvbuf + disps[rank] * extent),
                                           recvcounts[rank], datatype, op, s);
             MPIR_ERR_CHECK(mpi_errno);
@@ -94,6 +94,12 @@ int MPIR_Ireduce_scatter_intra_sched_pairwise(const void *sendbuf, void *recvbuf
              * recvbuf right here because there is useful data there that
              * other process/processes need.  At the end we will copy back
              * the result to the beginning of recvbuf. */
+        } else {
+            /* last step: leave the result in tmp_recvbuf. We may not be able to
+             * copy it from recvbuf[disps[rank]] to recvbuf[0] due to memory overlap. */
+            mpi_errno = MPIR_Sched_reduce(((char *) recvbuf + disps[rank] * extent), tmp_recvbuf,
+                                          recvcounts[rank], datatype, op, s);
+            MPIR_ERR_CHECK(mpi_errno);
         }
         MPIR_SCHED_BARRIER(s);
     }
@@ -101,9 +107,8 @@ int MPIR_Ireduce_scatter_intra_sched_pairwise(const void *sendbuf, void *recvbuf
     /* if MPI_IN_PLACE, move output data to the beginning of
      * recvbuf. already done for rank 0. */
     if ((sendbuf == MPI_IN_PLACE) && (rank != 0)) {
-        mpi_errno = MPIR_Sched_copy(((char *) recvbuf + disps[rank] * extent),
-                                    recvcounts[rank], datatype, recvbuf, recvcounts[rank], datatype,
-                                    s);
+        mpi_errno = MPIR_Sched_copy(tmp_recvbuf, recvcounts[rank], datatype,
+                                    recvbuf, recvcounts[rank], datatype, s);
         MPIR_ERR_CHECK(mpi_errno);
         MPIR_SCHED_BARRIER(s);
     }

@@ -87,6 +87,8 @@ int MPII_Cnc_comm_cleanup(MPIR_Comm * comm_ptr)
 
 static int cnc_can_run(MPIR_Comm * comm_ptr)
 {
+    /* FIXME: isThreaded is local to the process. If the processes of the comm have different
+     * thread levels, they will not agree on whether to run the cnc algorithm. */
     return !MPIR_ThreadInfo.isThreaded && comm_ptr->coll.cnc_priv != CNC_PRIV_SKIP;
 }
 
