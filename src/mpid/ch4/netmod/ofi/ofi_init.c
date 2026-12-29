@@ -1470,6 +1470,14 @@ static int update_global_limits(struct fi_info *prov)
     MPIDI_OFI_global.max_buffered_send = prov->tx_attr->inject_size;
     MPIDI_OFI_global.max_buffered_write = prov->tx_attr->inject_size;
     MPIDI_OFI_global.max_msg_size = MPL_MIN(prov->ep_attr->max_msg_size, MPIR_AINT_MAX);
+
+    /* The sender injects up to max_buffered_send regardless of the eager threshold, while the
+     * receiver posts at most MPIDI_OFI_EAGER_THRESH */
+    if (MPIR_CVAR_CH4_OFI_EAGER_THRESHOLD != -1 &&
+        MPIR_CVAR_CH4_OFI_EAGER_THRESHOLD < MPIDI_OFI_global.max_buffered_send) {
+        MPIR_CVAR_CH4_OFI_EAGER_THRESHOLD = MPIDI_OFI_global.max_buffered_send;
+    }
+
     MPIDI_OFI_global.cq_data_size = prov->domain_attr->cq_data_size;
     MPIDI_OFI_global.stripe_threshold = MPIR_CVAR_CH4_OFI_MULTI_NIC_STRIPING_THRESHOLD;
     if (prov->ep_attr->max_order_raw_size > MPIR_AINT_MAX) {
