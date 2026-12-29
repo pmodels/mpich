@@ -221,16 +221,17 @@ void MPIDU_Sched_set_tag(struct MPIDU_Sched *s, int tag)
     s->tag = tag;
 }
 
-/* a callback failed: fail the entry, and let the request report it when the schedule completes */
+/* Records the first error in the schedule's request */
+static void record_error(MPIR_Request * r, int errcode)
+{
+    if (!r->status.MPI_ERROR) {
+        r->status.MPI_ERROR = errcode;
+    }
+}
+
 static void entry_set_failed(MPIR_Request * r, struct MPIDU_Sched_entry *e, int errcode)
 {
-    if (0 == r->u.nbc.coll_attr) {
-        if (MPIX_ERR_PROC_FAILED == MPIR_ERR_GET_CLASS(errcode)) {
-            r->u.nbc.coll_attr = MPIR_ERR_PROC_FAILED;
-        } else {
-            r->u.nbc.coll_attr = MPIR_ERR_OTHER;
-        }
-    }
+    record_error(r, errcode);
     e->status = MPIDU_SCHED_ENTRY_STATUS_FAILED;
 }
 
@@ -266,16 +267,8 @@ static int MPIDU_Sched_start_entry(struct MPIDU_Sched *s, size_t idx, struct MPI
             }
             /* Check if the error is actually fatal to the NBC or we can continue. */
             if (unlikely(ret_errno)) {
-                if (0 == r->u.nbc.coll_attr) {
-                    if (MPIX_ERR_PROC_FAILED == MPIR_ERR_GET_CLASS(ret_errno)) {
-                        r->u.nbc.coll_attr = MPIR_ERR_PROC_FAILED;
-                    } else {
-                        r->u.nbc.coll_attr = MPIR_ERR_OTHER;
-                    }
-                }
-                e->status = MPIDU_SCHED_ENTRY_STATUS_FAILED;
-                MPL_DBG_MSG_D(MPIR_DBG_COMM, VERBOSE, "Sched SEND failed. Errflag: %d\n",
-                              (int) r->u.nbc.coll_attr);
+                entry_set_failed(r, e, ret_errno);
+                MPL_DBG_MSG_D(MPIR_DBG_COMM, VERBOSE, "Sched SEND failed. Error: %d\n", ret_errno);
                 if (MPIR_CVAR_REQUEST_ERR_FATAL) {
                     return ret_errno;
                 }
@@ -290,18 +283,11 @@ static int MPIDU_Sched_start_entry(struct MPIDU_Sched *s, size_t idx, struct MPI
                                    e->u.recv.src, s->tag, comm, &e->u.recv.rreq);
             /* Check if the error is actually fatal to the NBC or we can continue. */
             if (unlikely(ret_errno)) {
-                if (0 == r->u.nbc.coll_attr) {
-                    if (MPIX_ERR_PROC_FAILED == MPIR_ERR_GET_CLASS(ret_errno)) {
-                        r->u.nbc.coll_attr = MPIR_ERR_PROC_FAILED;
-                    } else {
-                        r->u.nbc.coll_attr = MPIR_ERR_OTHER;
-                    }
-                }
+                record_error(r, ret_errno);
                 /* We should set the status to failed here - since the request is not freed. this
                  * will be handled later in MPIDU_Sched_progress_state, so set to started here */
                 e->status = MPIDU_SCHED_ENTRY_STATUS_STARTED;
-                MPL_DBG_MSG_D(MPIR_DBG_COMM, VERBOSE, "Sched RECV failed. Errflag: %d\n",
-                              (int) r->u.nbc.coll_attr);
+                MPL_DBG_MSG_D(MPIR_DBG_COMM, VERBOSE, "Sched RECV failed. Error: %d\n", ret_errno);
                 if (MPIR_CVAR_REQUEST_ERR_FATAL) {
                     return ret_errno;
                 }
@@ -314,7 +300,7 @@ static int MPIDU_Sched_start_entry(struct MPIDU_Sched *s, size_t idx, struct MPI
                                    e->u.send.dest, e->u.send.tag, e->u.send.comm,
                                    0, &e->u.send.sreq);
             if (unlikely(ret_errno)) {
-                e->status = MPIDU_SCHED_ENTRY_STATUS_FAILED;
+                entry_set_failed(r, e, ret_errno);
                 if (MPIR_CVAR_REQUEST_ERR_FATAL) {
                     return ret_errno;
                 }
@@ -327,7 +313,7 @@ static int MPIDU_Sched_start_entry(struct MPIDU_Sched *s, size_t idx, struct MPI
                                    e->u.recv.src, e->u.recv.tag, e->u.recv.comm,
                                    0, &e->u.recv.rreq);
             if (unlikely(ret_errno)) {
-                e->status = MPIDU_SCHED_ENTRY_STATUS_FAILED;
+                entry_set_failed(r, e, ret_errno);
                 if (MPIR_CVAR_REQUEST_ERR_FATAL) {
                     return ret_errno;
                 }
@@ -360,14 +346,7 @@ static int MPIDU_Sched_start_entry(struct MPIDU_Sched *s, size_t idx, struct MPI
                 ret_errno = e->u.cb.u.cb_p(r->comm, s->tag, e->u.cb.cb_state);
                 MPIR_Assert(e == &s->entries[idx]);
                 if (unlikely(ret_errno)) {
-                    if (0 == r->u.nbc.coll_attr) {
-                        if (MPIX_ERR_PROC_FAILED == MPIR_ERR_GET_CLASS(ret_errno)) {
-                            r->u.nbc.coll_attr = MPIR_ERR_PROC_FAILED;
-                        } else {
-                            r->u.nbc.coll_attr = MPIR_ERR_OTHER;
-                        }
-                    }
-                    e->status = MPIDU_SCHED_ENTRY_STATUS_FAILED;
+                    entry_set_failed(r, e, ret_errno);
                     if (MPIR_CVAR_REQUEST_ERR_FATAL) {
                         return ret_errno;
                     }
@@ -378,14 +357,7 @@ static int MPIDU_Sched_start_entry(struct MPIDU_Sched *s, size_t idx, struct MPI
                 ret_errno = e->u.cb.u.cb2_p(r->comm, s->tag, e->u.cb.cb_state, e->u.cb.cb_state2);
                 MPIR_Assert(e == &s->entries[idx]);
                 if (unlikely(ret_errno)) {
-                    if (0 == r->u.nbc.coll_attr) {
-                        if (MPIX_ERR_PROC_FAILED == MPIR_ERR_GET_CLASS(ret_errno)) {
-                            r->u.nbc.coll_attr = MPIR_ERR_PROC_FAILED;
-                        } else {
-                            r->u.nbc.coll_attr = MPIR_ERR_OTHER;
-                        }
-                    }
-                    e->status = MPIDU_SCHED_ENTRY_STATUS_FAILED;
+                    entry_set_failed(r, e, ret_errno);
                     if (MPIR_CVAR_REQUEST_ERR_FATAL) {
                         return ret_errno;
                     }
@@ -422,7 +394,7 @@ static int MPIDU_Sched_start_entry(struct MPIDU_Sched *s, size_t idx, struct MPI
   fn_fail:
     e->status = MPIDU_SCHED_ENTRY_STATUS_FAILED;
     if (r)
-        r->status.MPI_ERROR = mpi_errno;
+        record_error(r, mpi_errno);
     goto fn_exit;
 }
 
@@ -1096,7 +1068,7 @@ static int MPIDU_Sched_progress_state(struct MPIDU_Sched_state *state, int *made
                         MPL_DBG_MSG_FMT(MPIR_DBG_COMM, VERBOSE,
                                         (MPL_DBG_FDEST, "completed SEND entry %d, sreq=%p\n",
                                          (int) i, e->u.send.sreq));
-                        if (s->req->u.nbc.coll_attr != 0)
+                        if (s->req->status.MPI_ERROR)
                             e->status = MPIDU_SCHED_ENTRY_STATUS_FAILED;
                         else
                             e->status = MPIDU_SCHED_ENTRY_STATUS_COMPLETE;
@@ -1118,7 +1090,7 @@ static int MPIDU_Sched_progress_state(struct MPIDU_Sched_state *state, int *made
                             MPIR_STATUS_SET_COUNT(*(e->u.recv.status), recvd);
                         }
                         if (err)
-                            e->status = MPIDU_SCHED_ENTRY_STATUS_FAILED;
+                            entry_set_failed(s->req, e, err);
                         else
                             e->status = MPIDU_SCHED_ENTRY_STATUS_COMPLETE;
                         MPIR_Request_free(e->u.recv.rreq);
@@ -1141,13 +1113,13 @@ static int MPIDU_Sched_progress_state(struct MPIDU_Sched_state *state, int *made
                         /* pass the receive status (source, tag, count, cancel bit) to the
                          * schedule request, which is what MPI_Isendrecv(_replace) returns */
                         MPI_Status *rstatus = &e->u.recv.rreq->status;
-                        MPIR_Process_status(rstatus);
+                        int err = MPIR_Process_status(rstatus);
                         s->req->status.MPI_SOURCE = rstatus->MPI_SOURCE;
                         s->req->status.MPI_TAG = rstatus->MPI_TAG;
                         s->req->status.count_lo = rstatus->count_lo;
                         s->req->status.count_hi_and_cancelled = rstatus->count_hi_and_cancelled;
-                        if (s->req->status.MPI_ERROR) {
-                            e->status = MPIDU_SCHED_ENTRY_STATUS_FAILED;
+                        if (err) {
+                            entry_set_failed(s->req, e, err);
                         } else {
                             e->status = MPIDU_SCHED_ENTRY_STATUS_COMPLETE;
                         }
@@ -1200,17 +1172,6 @@ static int MPIDU_Sched_progress_state(struct MPIDU_Sched_state *state, int *made
             DL_DELETE(state->head, s);
 
             /* TODO refactor into a sched_complete routine? */
-            switch (s->req->u.nbc.coll_attr) {
-                case MPIR_ERR_PROC_FAILED:
-                    MPIR_ERR_SET(s->req->status.MPI_ERROR, MPIX_ERR_PROC_FAILED, "**proc_failed");
-                    break;
-                case MPIR_ERR_OTHER:
-                    MPIR_ERR_SET(s->req->status.MPI_ERROR, MPI_ERR_OTHER, "**other");
-                    break;
-                case 0:
-                default:
-                    break;
-            }
 
             /* NOTE: persistent sched s may get freed by MPI_Request_free as soon as we
              *       complete the request. Access s->kind before we complete the request.

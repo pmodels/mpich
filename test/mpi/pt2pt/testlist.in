@@ -30,6 +30,7 @@ bsend_iflush 1
 isendself 1
 issendselfcancel 1 xfail=ticket2276
 isendirecv 10
+isendirecv 10 env=MPIR_CVAR_NOLOCAL=1 env=MPIR_CVAR_CH4_OFI_EAGER_THRESHOLD=16
 isendrecv 4
 isendrecv 4 arg=-stride=2
 isendrecv_replace 4

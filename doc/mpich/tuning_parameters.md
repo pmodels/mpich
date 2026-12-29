@@ -1085,9 +1085,9 @@ GPU pipeline uses host buffer and pipelining technique to send internode
 messages instead of GPU RDMA. To enable this mode, use the following two
 CVARs:
 
-* `MPIR_CVAR_CH4_OFI_EAGER_THRESHOLD`: This CVAR enables enables the RNDV
+* `MPIR_CVAR_CH4_OFI_EAGER_THRESHOLD`: This CVAR enables the RNDV
 (rendezvous) path for large messages above the threshold. Recommended value
-is 1MB.
+is 1MB. The value must be the same on all processes.
 
 * `MPIR_CVAR_CH4_OFI_RNDV_PROTOCOL=pipeline`: Forces the RNDV algorithm to
 use pipelining. The default is "auto", which will select best algorithms

@@ -2384,12 +2384,12 @@ Used in functions: `MPIDI_OFI_do_put`
 
 ### MPIR_CVAR_CH4_OFI_EAGER_THRESHOLD
 
-Sets the message-size threshold used by CH4 OFI point-to-point tagged sends to choose between direct eager sending and MPICH-level rendezvous. It is applied only for non-active-message sends after the inject path is not selected; active-message sends and injected sends do not use this threshold. The effective eager threshold uses the OFI provider maximum message size when this CVAR is left at its automatic setting. When active, this CVAR sets the cutoff above which CH4 OFI starts a rendezvous handshake before sending the data.
+Sets the message-size threshold used by CH4 OFI point-to-point tagged sends to choose between direct eager sending and MPICH-level rendezvous. It is applied only for non-active-message sends after the inject path is not selected; active-message sends and injected sends do not use this threshold. The effective eager threshold uses the OFI provider maximum message size when this CVAR is left at its automatic setting. When active, this CVAR sets the cutoff above which CH4 OFI starts a rendezvous handshake before sending the data. The receiver uses the same threshold to limit the size of the buffer it posts, so the value must be the same on all processes; otherwise a message can be truncated.
 
 * -1 - default, use the OFI provider maximum message size as the eager threshold.
 * integer - use the specified byte threshold for choosing between eager tagged send and MPICH-level rendezvous.
 
-Used in functions: `MPIDI_OFI_send`
+Used in functions: `MPIDI_OFI_send`, `MPIDI_OFI_do_irecv`
 
 ### MPIR_CVAR_CH4_OFI_ENABLE_AM
 

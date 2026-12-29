@@ -29,14 +29,15 @@ cvars:
       default     : -1
       class       : none
       verbosity   : MPI_T_VERBOSITY_USER_BASIC
-      scope       : MPI_T_SCOPE_LOCAL
+      scope       : MPI_T_SCOPE_ALL_EQ
       description : >-
         Messages below MPIR_CVAR_CH4_OFI_EAGER_THRESHOLD will be sent eagerly using
         fi_tagged interfaces. Messages above the threshold will perform an MPICH-level
         rendezvous handshake before sending the data. If set to -1, MPICH will only
         perform rendezvous for messages larger than the provider max_msg_size.
         Note the MPICH eager/rendezvous threshold is independent of any internal
-        libfabric provider threshold.
+        libfabric provider threshold. The value must be the same on all processes, because
+        the receiver relies on it to limit the size of the buffer it posts.
 
 === END_MPI_T_CVAR_INFO_BLOCK ===
 */
