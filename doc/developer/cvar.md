@@ -2193,12 +2193,12 @@ Used in functions: `MPIR_Typerep_reduce_is_supported`
 
 ### MPIR_CVAR_CH4_CMA_ENABLE
 
-Controls whether the CH4 CMA shared-memory IPC path may be selected for intranode point-to-point communication. It is used only when MPICH is built with the CMA shared-memory submodule; during CMA local initialization, MPICH may force this setting off when Linux Yama ptrace permissions do not allow CMA. The CMA path is selected only for messages at least as large as `MPIR_CVAR_CH4_IPC_CMA_P2P_THRESHOLD` and datatypes whose contiguous-block count fits in the CMA iovec limit. When active, this CVAR enables use of CMA-based single-copy IPC transfers.
+Controls whether the CH4 CMA shared-memory IPC path may be selected for intranode point-to-point communication. It is used only when MPICH is built with the CMA shared-memory submodule; during initialization, MPICH forces this setting off when Linux Yama ptrace permissions do not allow CMA, or, for all processes on the node, when a test copy between any two of them fails (e.g. they run in separate containers). The CMA path is selected only for messages at least as large as `MPIR_CVAR_CH4_IPC_CMA_P2P_THRESHOLD` and datatypes whose contiguous-block count fits in the CMA iovec limit. When active, this CVAR enables use of CMA-based single-copy IPC transfers.
 
 * true - default, allow eligible intranode point-to-point messages to use CMA-based single-copy IPC transfers.
 * false - disable selection of the CMA-based IPC transfer path.
 
-Used in functions: `MPIDI_CMA_init_local`, `MPIDI_CMA_get_ipc_attr`
+Used in functions: `MPIDI_CMA_init_local`, `MPIDI_CMA_comm_bootstrap`, `MPIDI_CMA_get_ipc_attr`
 
 ### MPIR_CVAR_CH4_ENABLE_STREAM_WORKQ
 
