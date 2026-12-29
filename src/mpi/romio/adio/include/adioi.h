@@ -562,6 +562,7 @@ struct ADIOI_NBC_Request {
     int rdwr;                   /* ADIOI_READ or ADIOI_WRITE */
     MPI_Request req;            /* MPIX_Grequest */
     MPI_Count nbytes;           /* data read or written */
+    int error_code;             /* first I/O error, returned when the request completes */
 
     union {
         struct {
@@ -580,6 +581,7 @@ struct ADIOI_NBC_Request {
     ADIOI_Icalc_others_req_vars *cor_vars;
 };
 
+void ADIOI_NBC_save_error(ADIOI_NBC_Request * nbc_req, int *error_code);
 void ADIOI_Icalc_others_req(ADIOI_NBC_Request * nbc_req, int *error_code);
 void ADIOI_Icalc_others_req_main(ADIOI_NBC_Request * nbc_req, int *error_code);
 void ADIOI_Icalc_others_req_fini(ADIOI_NBC_Request * nbc_req, int *error_code);

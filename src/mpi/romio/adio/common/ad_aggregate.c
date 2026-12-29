@@ -537,6 +537,15 @@ void ADIOI_Free_others_req(int nprocs, MPI_Count * count_others_req_per_proc,
     ADIOI_Free(others_req);
 }
 
+/* Move an I/O error into the request and clear *error_code, so that the operation continues and
+ * stays matched with the other processes. */
+void ADIOI_NBC_save_error(ADIOI_NBC_Request * nbc_req, int *error_code)
+{
+    if (nbc_req->error_code == MPI_SUCCESS)
+        nbc_req->error_code = *error_code;
+    *error_code = MPI_SUCCESS;
+}
+
 /* Nonblocking version of ADIOI_Calc_others_req().
    It consists of three functions - ADIOI_Icalc_others_req(),
    ADIOI_Icalc_others_req_main(), and ADIOI_Icalc_others_req_fini(). */

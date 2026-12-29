@@ -57,7 +57,6 @@ struct ADIOI_GEN_IwriteStridedColl_vars {
     ADIO_Offset *end_offsets;
     MPI_Aint *buf_idx;
     ADIO_Offset *len_list;
-    int old_error;
     int tmp_error;
     int error_code;
 };
@@ -380,8 +379,10 @@ static void ADIOI_GEN_IwriteStridedColl_indio(ADIOI_NBC_Request * nbc_req, int *
         } else {
             ADIO_WriteStrided(fd, buf, count, datatype, file_ptr_type, offset, &status, error_code);
         }
+        ADIOI_NBC_save_error(nbc_req, error_code);
         ADIOI_GEN_IwriteStridedColl_fini(nbc_req, error_code);
 #else
+        vars->req_ind_io = MPI_REQUEST_NULL;
         if (vars->buftype_is_contig && filetype_is_contig) {
             if (file_ptr_type == ADIO_EXPLICIT_OFFSET) {
                 off = fd->disp + (ADIO_Offset) (fd->etype_size) * offset;
@@ -394,6 +395,7 @@ static void ADIOI_GEN_IwriteStridedColl_indio(ADIOI_NBC_Request * nbc_req, int *
             ADIO_IwriteStrided(fd, buf, count, datatype, file_ptr_type,
                                offset, &vars->req_ind_io, error_code);
         }
+        ADIOI_NBC_save_error(nbc_req, error_code);
 
         nbc_req->data.wr.state = ADIOI_IWC_STATE_GEN_IWRITESTRIDEDCOLL_INDIO;
 #endif
@@ -486,8 +488,7 @@ static void ADIOI_GEN_IwriteStridedColl_bcast(ADIOI_NBC_Request * nbc_req, int *
      * specific error code, we can still have that process report the
      * additional information */
 
-    vars->old_error = *error_code;
-    if (*error_code != MPI_SUCCESS)
+    if (nbc_req->error_code != MPI_SUCCESS)
         *error_code = MPI_ERR_IO;
 
     /* optimization: if only one process performing i/o, we can perform
@@ -513,7 +514,6 @@ static void ADIOI_GEN_IwriteStridedColl_free(ADIOI_NBC_Request * nbc_req, int *e
     ADIOI_GEN_IwriteStridedColl_vars *vars = nbc_req->data.wr.wsc_vars;
     ADIO_File fd = vars->fd;
     ADIOI_Access *others_req = vars->others_req;
-    int old_error = vars->old_error;
 
 #ifdef ADIOI_MPE_LOGGING
     MPE_Log_event(ADIOI_MPE_postwrite_b, 0, NULL);
@@ -522,8 +522,8 @@ static void ADIOI_GEN_IwriteStridedColl_free(ADIOI_NBC_Request * nbc_req, int *e
     MPE_Log_event(5012, 0, NULL);
 #endif
 
-    if ((old_error != MPI_SUCCESS) && (old_error != MPI_ERR_IO))
-        *error_code = old_error;
+    /* keeps the more specific error if this process has one */
+    ADIOI_NBC_save_error(nbc_req, error_code);
 
     /* free all memory allocated for collective I/O */
     ADIOI_Free_my_req(vars->nprocs, vars->count_my_req_per_proc, vars->my_req, vars->buf_idx);
@@ -787,6 +787,7 @@ static void ADIOI_Iexch_and_write_l1_begin(ADIOI_NBC_Request * nbc_req, int *err
                                                                MPI_ERR_ARG,
                                                                "Filetype specifies overlapping write regions (which is illegal according to the MPI-2 specification)",
                                                                0);
+                            ADIOI_NBC_save_error(nbc_req, error_code);
                             /* allow to continue since additional
                              * communication might have to occur
                              */
@@ -855,14 +856,18 @@ static void ADIOI_Iexch_and_write_l1_body(ADIOI_NBC_Request * nbc_req, int *erro
         if (count[i])
             flag = 1;
 
-    if (flag) {
+    /* don't write after an error: write_buf is invalid if the read of a read-modify-write failed */
+    if (flag && nbc_req->error_code == MPI_SUCCESS) {
 #if defined(ROMIO_RUN_ON_LINUX) && !defined(HAVE_AIO_LITE_H)
         MPI_Status status;
         ADIO_WriteContig(fd, write_buf, size, MPI_BYTE,
                          ADIO_EXPLICIT_OFFSET, vars->off, &status, error_code);
+        ADIOI_NBC_save_error(nbc_req, error_code);
 #else
+        vars->req3 = MPI_REQUEST_NULL;
         ADIO_IwriteContig(fd, write_buf, size, MPI_BYTE,
                           ADIO_EXPLICIT_OFFSET, vars->off, &vars->req3, error_code);
+        ADIOI_NBC_save_error(nbc_req, error_code);
 
         nbc_req->data.wr.state = ADIOI_IWC_STATE_IEXCH_AND_WRITE_L1_BODY;
         return;
@@ -1107,6 +1112,7 @@ static void ADIOI_W_Iexchange_data_hole(ADIOI_NBC_Request * nbc_req, int *error_
 
     if (nprocs_recv) {
         if (*hole) {
+            vars->req2 = MPI_REQUEST_NULL;
             ADIO_IreadContig(fd, vars->write_buf, size, MPI_BYTE,
                              ADIO_EXPLICIT_OFFSET, off, &vars->req2, &vars->err);
             nbc_req->data.wr.state = ADIOI_IWC_STATE_W_IEXCHANGE_DATA_HOLE;
@@ -1298,8 +1304,7 @@ static int ADIOI_GEN_iwc_query_fn(void *extra_state, MPI_Status * status)
     /* tag has no meaning for this generalized request */
     status->MPI_TAG = MPI_UNDEFINED;
 
-    /* this generalized request never fails */
-    return MPI_SUCCESS;
+    return nbc_req->error_code;
 }
 
 static int ADIOI_GEN_iwc_free_fn(void *extra_state)
@@ -1407,7 +1412,7 @@ static int ADIOI_GEN_iwc_poll_fn(void *extra_state, MPI_Status * status)
                                                    MPIR_ERR_RECOVERABLE,
                                                    "ADIOI_W_EXCHANGE_DATA",
                                                    __LINE__, MPI_ERR_IO, "**ioRMWrdwr", 0);
-                    break;;
+                    ADIOI_NBC_save_error(nbc_req, &errcode);
                 }
                 /* --END ERROR HANDLING-- */
                 ADIOI_W_Iexchange_data_send(nbc_req, &errcode);
