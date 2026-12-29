@@ -21,7 +21,9 @@ cvars:
       description : >-
         Set to 0 to disable CMA (cross memory attach) single-copy transfers for
         intranode messages. It is enabled by default, and MPICH turns it off at
-        initialization if the Linux Yama ptrace_scope setting does not allow CMA.
+        initialization if the Linux Yama ptrace_scope setting does not allow CMA, or if a
+        test copy between any two processes on the node fails, e.g. when they run in separate
+        containers.
 
     - name        : MPIR_CVAR_CH4_IPC_CMA_P2P_THRESHOLD
       category    : CH4
