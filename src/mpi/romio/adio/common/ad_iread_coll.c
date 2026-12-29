@@ -20,6 +20,7 @@ struct ADIOI_GEN_IreadStridedColl_vars {
     /* requests */
     MPI_Request req_offset[2];  /* ADIOI_IRC_STATE_GEN_IREADSTRIDEDCOLL */
     MPI_Request req_ind_io;     /* ADIOI_IRC_STATE_GEN_IREADSTRIDEDCOLL_INDIO */
+    MPI_Request req_err;        /* ADIOI_IRC_STATE_GEN_IREADSTRIDEDCOLL_BCAST */
 
     /* parameters */
     ADIO_File fd;
@@ -59,6 +60,8 @@ struct ADIOI_GEN_IreadStridedColl_vars {
     ADIO_Offset *end_offsets;
     ADIO_Offset *len_list;
     MPI_Aint *buf_idx;
+    int tmp_error;
+    int error_code;
 };
 
 /* ADIOI_Iread_and_exch */
@@ -169,6 +172,7 @@ void ADIOI_Fill_user_buffer(ADIO_File fd, void *buf, ADIOI_Flatlist_node
 static void ADIOI_GEN_IreadStridedColl_inter(ADIOI_NBC_Request *, int *);
 static void ADIOI_GEN_IreadStridedColl_indio(ADIOI_NBC_Request *, int *);
 static void ADIOI_GEN_IreadStridedColl_read(ADIOI_NBC_Request *, int *);
+static void ADIOI_GEN_IreadStridedColl_bcast(ADIOI_NBC_Request *, int *);
 static void ADIOI_GEN_IreadStridedColl_free(ADIOI_NBC_Request *, int *);
 static void ADIOI_GEN_IreadStridedColl_fini(ADIOI_NBC_Request *, int *);
 
@@ -363,8 +367,10 @@ static void ADIOI_GEN_IreadStridedColl_indio(ADIOI_NBC_Request * nbc_req, int *e
         } else {
             ADIO_ReadStrided(fd, buf, count, datatype, file_ptr_type, offset, &status, error_code);
         }
+        ADIOI_NBC_save_error(nbc_req, error_code);
         ADIOI_GEN_IreadStridedColl_fini(nbc_req, error_code);
 #else
+        vars->req_ind_io = MPI_REQUEST_NULL;
         if (vars->buftype_is_contig && filetype_is_contig) {
             if (file_ptr_type == ADIO_EXPLICIT_OFFSET) {
                 off = fd->disp + (fd->etype_size) * offset;
@@ -377,6 +383,7 @@ static void ADIOI_GEN_IreadStridedColl_indio(ADIOI_NBC_Request * nbc_req, int *e
             ADIO_IreadStrided(fd, buf, count, datatype, file_ptr_type,
                               offset, &vars->req_ind_io, error_code);
         }
+        ADIOI_NBC_save_error(nbc_req, error_code);
 
         nbc_req->data.rd.state = ADIOI_IRC_STATE_GEN_IREADSTRIDEDCOLL_INDIO;
 #endif
@@ -471,9 +478,33 @@ static void ADIOI_GEN_IreadStridedColl_read(ADIOI_NBC_Request * nbc_req, int *er
     rae_vars->fd_start = vars->fd_start;
     rae_vars->fd_end = vars->fd_end;
     rae_vars->buf_idx = vars->buf_idx;
-    rae_vars->next_fn = ADIOI_GEN_IreadStridedColl_free;
+    rae_vars->next_fn = ADIOI_GEN_IreadStridedColl_bcast;
 
     ADIOI_Iread_and_exch(nbc_req, error_code);
+}
+
+/* Synchronize the error code, so that all processes report an error if any aggregator fails. */
+static void ADIOI_GEN_IreadStridedColl_bcast(ADIOI_NBC_Request * nbc_req, int *error_code)
+{
+    ADIOI_GEN_IreadStridedColl_vars *vars = nbc_req->data.rd.rsc_vars;
+    ADIO_File fd = vars->fd;
+
+    /* Only the aggregators know whether the reads succeeded. Tell the processes that they sent
+     * data to. */
+    vars->error_code = (nbc_req->error_code == MPI_SUCCESS) ? MPI_SUCCESS : MPI_ERR_IO;
+
+    /* optimization: if only one process performing i/o, we can perform
+     * a less-expensive Bcast  */
+    if (fd->hints->cb_nodes == 1) {
+        *error_code = MPI_Ibcast(&vars->error_code, 1, MPI_INT,
+                                 fd->hints->ranklist[0], fd->comm, &vars->req_err);
+    } else {
+        vars->tmp_error = vars->error_code;
+        *error_code = MPI_Iallreduce(&vars->tmp_error, &vars->error_code, 1,
+                                     MPI_INT, MPI_MAX, fd->comm, &vars->req_err);
+    }
+
+    nbc_req->data.rd.state = ADIOI_IRC_STATE_GEN_IREADSTRIDEDCOLL_BCAST;
 }
 
 static void ADIOI_GEN_IreadStridedColl_free(ADIOI_NBC_Request * nbc_req, int *error_code)
@@ -481,6 +512,9 @@ static void ADIOI_GEN_IreadStridedColl_free(ADIOI_NBC_Request * nbc_req, int *er
     ADIOI_GEN_IreadStridedColl_vars *vars = nbc_req->data.rd.rsc_vars;
     ADIO_File fd = vars->fd;
     ADIOI_Access *others_req = vars->others_req;
+
+    /* keeps the more specific error if this process has one */
+    ADIOI_NBC_save_error(nbc_req, error_code);
 
     /* free all memory allocated for collective I/O */
     ADIOI_Free_my_req(vars->nprocs, vars->count_my_req_per_proc, vars->my_req, vars->buf_idx);
@@ -810,9 +844,12 @@ static void ADIOI_Iread_and_exch_l1_begin(ADIOI_NBC_Request * nbc_req, int *erro
         MPI_Status status;
         ADIO_ReadContig(fd, read_buf + vars->for_curr_iter, (int) size,
                         MPI_BYTE, ADIO_EXPLICIT_OFFSET, vars->off, &status, error_code);
+        ADIOI_NBC_save_error(nbc_req, error_code);
 #else
+        vars->req2 = MPI_REQUEST_NULL;
         ADIO_IreadContig(fd, read_buf + vars->for_curr_iter, (int) size,
                          MPI_BYTE, ADIO_EXPLICIT_OFFSET, vars->off, &vars->req2, error_code);
+        ADIOI_NBC_save_error(nbc_req, error_code);
 
         nbc_req->data.rd.state = ADIOI_IRC_STATE_IREAD_AND_EXCH_L1_BEGIN;
         return;
@@ -1127,8 +1164,7 @@ static int ADIOI_GEN_irc_query_fn(void *extra_state, MPI_Status * status)
     /* tag has no meaning for this generalized request */
     status->MPI_TAG = MPI_UNDEFINED;
 
-    /* this generalized request never fails */
-    return MPI_SUCCESS;
+    return nbc_req->error_code;
 }
 
 static int ADIOI_GEN_irc_free_fn(void *extra_state)
@@ -1168,6 +1204,15 @@ static int ADIOI_GEN_irc_poll_fn(void *extra_state, MPI_Status * status)
             if (errcode == MPI_SUCCESS && flag) {
                 /* call the last function */
                 ADIOI_GEN_IreadStridedColl_fini(nbc_req, &errcode);
+            }
+            break;
+
+        case ADIOI_IRC_STATE_GEN_IREADSTRIDEDCOLL_BCAST:
+            rsc_vars = nbc_req->data.rd.rsc_vars;
+            errcode = MPI_Test(&rsc_vars->req_err, &flag, MPI_STATUS_IGNORE);
+            if (errcode == MPI_SUCCESS && flag) {
+                errcode = rsc_vars->error_code;
+                ADIOI_GEN_IreadStridedColl_free(nbc_req, &errcode);
             }
             break;
 

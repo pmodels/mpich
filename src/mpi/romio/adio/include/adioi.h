@@ -498,6 +498,7 @@ void ADIOI_Free_others_req(int nprocs, MPI_Count * count_others_req_per_proc,
 typedef enum {
     ADIOI_IRC_STATE_GEN_IREADSTRIDEDCOLL,
     ADIOI_IRC_STATE_GEN_IREADSTRIDEDCOLL_INDIO,
+    ADIOI_IRC_STATE_GEN_IREADSTRIDEDCOLL_BCAST,
     ADIOI_IRC_STATE_ICALC_OTHERS_REQ,
     ADIOI_IRC_STATE_ICALC_OTHERS_REQ_MAIN,
     ADIOI_IRC_STATE_IREAD_AND_EXCH,
@@ -562,6 +563,7 @@ struct ADIOI_NBC_Request {
     int rdwr;                   /* ADIOI_READ or ADIOI_WRITE */
     MPI_Request req;            /* MPIX_Grequest */
     MPI_Count nbytes;           /* data read or written */
+    int error_code;             /* first I/O error, returned when the request completes */
 
     union {
         struct {
@@ -580,6 +582,7 @@ struct ADIOI_NBC_Request {
     ADIOI_Icalc_others_req_vars *cor_vars;
 };
 
+void ADIOI_NBC_save_error(ADIOI_NBC_Request * nbc_req, int *error_code);
 void ADIOI_Icalc_others_req(ADIOI_NBC_Request * nbc_req, int *error_code);
 void ADIOI_Icalc_others_req_main(ADIOI_NBC_Request * nbc_req, int *error_code);
 void ADIOI_Icalc_others_req_fini(ADIOI_NBC_Request * nbc_req, int *error_code);
