@@ -14,6 +14,11 @@ typedef struct win_shared_info {
     MPIDI_IPCI_ipc_handle_t ipc_handle;
 } win_shared_info_t;
 
+#ifdef MPIDI_CH4_SHM_ENABLE_XPMEM
+static bool win_can_use_xpmem(MPIR_Comm * shm_comm_ptr);
+#endif
+static int free_shared_table(MPIR_Win * win);
+
 int MPIDI_IPC_mpi_win_create_hook(MPIR_Win * win)
 {
     int mpi_errno = MPI_SUCCESS;
@@ -57,10 +62,14 @@ int MPIDI_IPC_mpi_win_create_hook(MPIR_Win * win)
     }
 #endif
 #ifdef MPIDI_CH4_SHM_ENABLE_XPMEM
-    if (!done) {
-        mpi_errno = MPIDI_XPMEM_get_ipc_attr(win->base, win->size, MPIR_BYTE_INTERNAL, &ipc_attr);
-        MPIR_ERR_CHECK(mpi_errno);
-        done = (ipc_attr.ipc_type != MPIDI_IPCI_TYPE__NONE);
+    /* The thresholds in MPIDI_XPMEM_get_ipc_attr are for messages. A window is mapped once and
+     * the user may query any size with MPI_Win_shared_query. */
+    if (!done && win_can_use_xpmem(shm_comm_ptr)) {
+        ipc_attr.ipc_type = MPIDI_IPCI_TYPE__XPMEM;
+        ipc_attr.u.xpmem.buf = win->base;
+        ipc_attr.u.xpmem.count = win->size;
+        ipc_attr.u.xpmem.datatype = MPIR_BYTE_INTERNAL;
+        done = true;
     }
 #endif
 
@@ -128,12 +137,17 @@ int MPIDI_IPC_mpi_win_create_hook(MPIR_Win * win)
     }
 
     /* Attach remote memory regions based on its IPC type */
+    bool has_xpmem = false;
+    int attach_ok = 1;
     for (i = 0; i < shm_comm_ptr->local_size; i++) {
         shared_table[i].size = ipc_shared_table[i].size;
         shared_table[i].disp_unit = ipc_shared_table[i].disp_unit;
         shared_table[i].shm_base_addr = NULL;
         shared_table[i].ipc_mapped_device = -1;
         shared_table[i].ipc_type = ipc_shared_table[i].ipc_type;
+        if (ipc_shared_table[i].ipc_type == MPIDI_IPCI_TYPE__XPMEM) {
+            has_xpmem = true;
+        }
 
         if (i == shm_comm_ptr->rank) {
             shared_table[i].shm_base_addr = win->base;
@@ -142,10 +156,10 @@ int MPIDI_IPC_mpi_win_create_hook(MPIR_Win * win)
             switch (ipc_shared_table[i].ipc_type) {
 #ifdef MPIDI_CH4_SHM_ENABLE_XPMEM
                 case MPIDI_IPCI_TYPE__XPMEM:
-                    mpi_errno =
-                        MPIDI_XPMEM_ipc_handle_map(ipc_shared_table[i].ipc_handle.xpmem,
-                                                   &shared_table[i].shm_base_addr);
-                    MPIR_ERR_CHECK(mpi_errno);
+                    if (MPIDI_XPMEM_ipc_handle_map(ipc_shared_table[i].ipc_handle.xpmem,
+                                                   &shared_table[i].shm_base_addr) != MPI_SUCCESS) {
+                        attach_ok = 0;
+                    }
                     break;
 #endif
 #ifdef MPIDI_CH4_SHM_ENABLE_GPU
@@ -191,6 +205,18 @@ int MPIDI_IPC_mpi_win_create_hook(MPIR_Win * win)
                   shared_table[i].shm_base_addr, ipc_shared_table[i].ipc_type);
     }
 
+    /* If any process failed to attach, no process on the node shares the window */
+    if (has_xpmem) {
+        mpi_errno = MPIR_Allreduce_fallback(MPI_IN_PLACE, &attach_ok, 1, MPIR_INT_INTERNAL,
+                                            MPI_MIN, shm_comm_ptr, MPIR_COLL_ATTR_SYNC);
+        MPIR_ERR_CHECK(mpi_errno);
+        if (!attach_ok) {
+            mpi_errno = free_shared_table(win);
+            MPIR_ERR_CHECK(mpi_errno);
+            goto fn_exit;
+        }
+    }
+
     /* Initialize POSIX shm window components (e.g., shared mutex), thus
      * we can reuse POSIX operation routines. */
     mpi_errno = MPIDI_POSIX_shm_win_init_hook(win);
@@ -205,6 +231,24 @@ int MPIDI_IPC_mpi_win_create_hook(MPIR_Win * win)
     goto fn_exit;
 }
 
+#ifdef MPIDI_CH4_SHM_ENABLE_XPMEM
+/* The XPMEM segment IDs are exchanged only within MPI_COMM_WORLD, so a window that includes
+ * spawned or connected processes on the node can't use it. */
+static bool win_can_use_xpmem(MPIR_Comm * shm_comm_ptr)
+{
+    if (!MPIR_CVAR_CH4_XPMEM_ENABLE) {
+        return false;
+    }
+
+    for (int i = 0; i < shm_comm_ptr->local_size; i++) {
+        if (MPIR_LPID_WORLD_INDEX(MPIR_comm_rank_to_lpid(shm_comm_ptr, i)) != 0) {
+            return false;
+        }
+    }
+    return true;
+}
+#endif
+
 int MPIDI_IPC_mpi_win_free_hook(MPIR_Win * win)
 {
     int mpi_errno = MPI_SUCCESS;
@@ -215,7 +259,23 @@ int MPIDI_IPC_mpi_win_free_hook(MPIR_Win * win)
         !shm_comm_ptr || !MPIDIG_WIN(win, shared_table))
         goto fn_exit;
 
+    mpi_errno = free_shared_table(win);
+    MPIR_ERR_CHECK(mpi_errno);
+
+  fn_exit:
+    MPIR_FUNC_EXIT;
+    return mpi_errno;
+  fn_fail:
+    goto fn_exit;
+}
+
+/* XPMEM attachments stay in the segment cache until finalize */
+static int free_shared_table(MPIR_Win * win)
+{
+    int mpi_errno = MPI_SUCCESS;
+
 #ifdef MPIDI_CH4_SHM_ENABLE_GPU
+    MPIR_Comm *shm_comm_ptr = win->comm_ptr->node_comm;
     MPIDIG_win_shared_info_t *shared_table = MPIDIG_WIN(win, shared_table);
     for (int i = 0; i < shm_comm_ptr->local_size; i++) {
         if (i == shm_comm_ptr->rank)
@@ -230,10 +290,11 @@ int MPIDI_IPC_mpi_win_free_hook(MPIR_Win * win)
 #endif
 
     MPL_free(MPIDIG_WIN(win, shared_table));
+    MPIDIG_WIN(win, shared_table) = NULL;
+    /* extra just to silence potential unused-label warnings */
     MPIR_ERR_CHECK(mpi_errno);
 
   fn_exit:
-    MPIR_FUNC_EXIT;
     return mpi_errno;
   fn_fail:
     goto fn_exit;
