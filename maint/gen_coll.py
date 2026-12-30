@@ -21,6 +21,7 @@ def main():
     #   - G.restrictions: the names of the restrictions, in index order
     #   - G.algos:      a two level array: [func-commkind][algo]
     load_coll_algos("src/mpi/coll/coll_algorithms.txt")
+    check_general_colls()
     check_inner()
     check_local_algos()
     # Loading the collective CVARs, for the types of the algorithm parameters -
@@ -569,9 +570,11 @@ def dump_MPIR_Coll_cvar_to_algo_id():
         algo_id_prefix = "MPII_CSEL_CONTAINER_TYPE__ALGORITHM"
 
         dump_open("switch (cvar_val) {")
-        if commkind == "intra" and not name.startswith('i'):
-            G.out.append("case MPIR_CVAR_%s_%s_ALGORITHM_nb:" % (name.upper(), commkind.upper()))
-            G.out.append("    return %s__%s;" % (algo_id_prefix, "MPIR_Coll_nb"))
+        if commkind == "intra":
+            for algo in G.algos['general']:
+                if name in get_general_colls(algo):
+                    G.out.append("case MPIR_CVAR_%s_INTRA_ALGORITHM_%s:" % (name.upper(), algo['cvar_value']))
+                    G.out.append("    return %s__%s;" % (algo_id_prefix, get_algo_funcname(algo)))
 
         func_commkind = name + '-' + commkind
         for algo in G.algos[func_commkind]:
@@ -862,6 +865,24 @@ def check_local_algos():
                 want = "$coll-intra@comm[%s=0]" % r
                 if func_commkind != "general" or algo.get("inner", "").replace(' ', '') != want:
                     raise Exception("%s %s: restricted on %s, so it must be a general algorithm with inner: %s" % (func_commkind, algo['name'], r, want))
+
+def get_general_colls(algo):
+    if 'colls' not in algo:
+        return []
+    return algo['colls'].replace(' ', '').split(',')
+
+def check_general_colls():
+    # cvar_value and colls: a general algorithm that the algorithm CVARs of colls can select
+    for func_commkind, algo_list in G.algos.items():
+        for algo in algo_list:
+            if func_commkind == "general":
+                if ('colls' in algo) != ('cvar_value' in algo):
+                    raise Exception("%s: colls and cvar_value must be used together" % algo['name'])
+                for a in get_general_colls(algo):
+                    if a not in G.coll_names:
+                        raise Exception("%s: colls: unknown collective %s" % (algo['name'], a))
+            elif 'colls' in algo or 'cvar_value' in algo:
+                raise Exception("%s %s: colls and cvar_value are only for general algorithms" % (func_commkind, algo['name']))
 
 def check_inner():
     """The "inner" key: <section>@<communicator>[k=v], an existing section, a known communicator

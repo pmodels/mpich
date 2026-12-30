@@ -87,6 +87,11 @@
 #         calls the wrapper again with that copy as the sendbuf. The algorithm then needs no
 #         in-place code of its own, and the in-place case costs one copy and p blocks of extra
 #         memory. Algorithms without it handle MPI_IN_PLACE themselves or are restricted to it.
+#   * cvar_value and colls:
+#         For a general algorithm: the blocking intra collectives (colls, comma-separated) whose
+#         algorithm CVARs, e.g. MPIR_CVAR_BCAST_INTRA_ALGORITHM, can select it, and the value that
+#         does (cvar_value), which each of these CVARs must list in cvars.txt. Without them, only a
+#         JSON file can select it.
 #   * inner:
 #         The collectives a compositional algorithm calls through the selection, as a
 #         comma-separated list of <section>@<communicator>, e.g. bcast-intra@node_comm. The
@@ -160,6 +165,8 @@ general:
         restrictions: gpu_local
         inner: $coll-intra@comm[gpu_local=0]
     MPIR_Coll_nb
+        cvar_value: nb
+        colls: barrier, bcast, gather, gatherv, scatter, scatterv, allgather, allgatherv, alltoall, alltoallv, alltoallw, reduce, allreduce, reduce_scatter, reduce_scatter_block, scan, exscan, neighbor_allgather, neighbor_allgatherv, neighbor_alltoall, neighbor_alltoallv, neighbor_alltoallw
         inner: i$coll-intra@comm
 
 # ----
