@@ -144,9 +144,12 @@ int MPIR_Ireduce_intra_sched_reduce_scatter_gather(const void *sendbuf, void *re
     last_idx = send_idx = 0;    /* suppress spurious compiler warnings */
 
     if (newrank != -1) {
-        for (i = 0; i < (pof2 - 1); i++)
+        for (i = 0; i < pof2; i++)
             cnts[i] = count / pof2;
-        cnts[pof2 - 1] = count - (count / pof2) * (pof2 - 1);
+        if ((count % pof2) > 0) {
+            for (i = 0; i < (count % pof2); i++)
+                cnts[i] += 1;
+        }
 
         if (pof2)
             disps[0] = 0;
@@ -220,9 +223,12 @@ int MPIR_Ireduce_intra_sched_reduce_scatter_gather(const void *sendbuf, void *re
         if (root % 2 != 0) {
             if (rank == root) { /* recv */
                 /* initialize the arrays that weren't initialized */
-                for (i = 0; i < (pof2 - 1); i++)
+                for (i = 0; i < pof2; i++)
                     cnts[i] = count / pof2;
-                cnts[pof2 - 1] = count - (count / pof2) * (pof2 - 1);
+                if ((count % pof2) > 0) {
+                    for (i = 0; i < (count % pof2); i++)
+                        cnts[i] += 1;
+                }
 
                 disps[0] = 0;
                 for (i = 1; i < pof2; i++)
