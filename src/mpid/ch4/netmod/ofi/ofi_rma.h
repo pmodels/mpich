@@ -21,7 +21,8 @@ cvars:
       scope       : MPI_T_SCOPE_LOCAL
       description : >-
         Avoid use fi_inject_write. For some provider, e.g. tcp;ofi_rxm,
-        inject write may break the synchronization.
+        inject write may break the synchronization. Always set for the tcp
+        provider, including tcp;ofi_rxm.
 
 === END_MPI_T_CVAR_INFO_BLOCK ===
 */

@@ -1476,6 +1476,14 @@ static int update_global_limits(struct fi_info *prov)
     MPIDI_OFI_global.max_buffered_write = prov->tx_attr->inject_size;
     MPIDI_OFI_global.max_msg_size = MPL_MIN(prov->ep_attr->max_msg_size, MPIR_AINT_MAX);
 
+    /* tcp completes an inject write once it is sent, before the target writes the data, even
+     * with FI_DELIVERY_COMPLETE. Flush and fence can't wait for it. */
+    const char *prov_name = prov->fabric_attr->prov_name;
+    size_t n = strcspn(prov_name, ";");
+    if (n == strlen("tcp") && strncmp(prov_name, "tcp", n) == 0) {
+        MPIR_CVAR_CH4_OFI_DISABLE_INJECT_WRITE = true;
+    }
+
     /* The sender injects up to max_buffered_send regardless of the eager threshold, while the
      * receiver posts at most MPIDI_OFI_EAGER_THRESH */
     if (MPIR_CVAR_CH4_OFI_EAGER_THRESHOLD != -1 &&
