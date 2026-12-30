@@ -3048,10 +3048,12 @@ Used in functions: `MPIDI_UCX_init_local`
 
 Controls whether the CH4 XPMEM shared-memory IPC path may be initialized and selected for intranode point-to-point communication. It is used only when MPICH is built with the XPMEM shared-memory submodule; initialization is skipped when there is only one local process, and MPICH may force this setting off at runtime if XPMEM setup fails and silent fallback is enabled. XPMEM IPC selection also requires messages at least as large as `MPIR_CVAR_CH4_IPC_XPMEM_P2P_THRESHOLD`, no active upper-threshold exclusion from `MPIR_CVAR_CH4_IPC_XPMEM_P2P_UPPER_THRESHOLD`, and repeated-address detection for the buffer. When active, this CVAR enables use of XPMEM-based single-copy IPC transfers.
 
+It also controls whether `MPI_Win_create` shares host window memory between processes on the same node. These message thresholds do not apply to windows. A shared window supports `MPI_Win_shared_query` and load/store based intranode RMA. Windows that include spawned or connected processes on the node are not shared.
+
 * true - default, allow eligible intranode point-to-point messages to use XPMEM-based single-copy IPC transfers.
 * false - disable XPMEM initialization and selection of the XPMEM-based IPC transfer path.
 
-Used in functions: `MPIDI_XPMEM_init_local`, `MPIDI_XPMEM_comm_bootstrap`, `MPIDI_XPMEM_get_ipc_attr`
+Used in functions: `MPIDI_XPMEM_init_local`, `MPIDI_XPMEM_comm_bootstrap`, `MPIDI_XPMEM_get_ipc_attr`, `win_can_use_xpmem`
 
 ### MPIR_CVAR_GENQ_SHMEM_POOL_FREE_QUEUE_SENDER_SIDE
 
