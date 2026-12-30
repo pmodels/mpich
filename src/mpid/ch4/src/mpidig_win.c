@@ -1128,5 +1128,7 @@ int MPIDIG_mpi_win_create_dynamic(MPIR_Info * info, MPIR_Comm * comm, MPIR_Win *
     MPIR_FUNC_EXIT;
     return mpi_errno;
   fn_fail:
+    if (win_ptr && *win_ptr)
+        win_finalize(win_ptr);
     goto fn_exit;
 }
