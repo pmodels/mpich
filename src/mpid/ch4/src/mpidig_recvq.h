@@ -146,12 +146,12 @@ MPL_STATIC_INLINE_PREFIX MPIR_Request *MPIDIG_recvq_search(int rank, int tag,
     DL_FOREACH_SAFE(*list, curr, tmp) {
         MPIDIG_PVAR_QUEUE_COUNTER_INC(qtype);
         if (MPIDIG_match_request(rank, tag, context_id, curr, is_local, qtype)) {
+            req = curr;
             if (dequeue == true) {
                 DL_DELETE(*list, curr);
                 MPIDIG_DO_DEQUEUE_EVENT(qtype);
                 MPIDIG_PVAR_QUEUE_LEVEL_DEC(qtype);
             }
-            req = curr;
             break;
         }
     }
