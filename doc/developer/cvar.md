@@ -2375,12 +2375,12 @@ Used in functions: `MPIDI_OFI_init_settings`, `MPIDI_OFI_update_global_settings`
 
 ### MPIR_CVAR_CH4_OFI_DISABLE_INJECT_WRITE
 
-Controls whether CH4 OFI avoids the `fi_inject_write` path for small contiguous RMA put operations. It is used only after the native OFI RMA put path is selected, the target memory region is available, the origin and target datatypes are contiguous, the origin buffer is not GPU device memory, and the operation size is within the OFI buffered-write limit. No alternate CVAR name is visible in `src/mpid/ch4/netmod/ofi/ofi_rma.h`. When active, this CVAR disables use of libfabric inject write so the operation proceeds through another RMA put path instead.
+Controls whether CH4 OFI avoids the `fi_inject_write` path for small contiguous RMA put operations. It is used only after the native OFI RMA put path is selected, the target memory region is available, the origin and target datatypes are contiguous, the origin buffer is not GPU device memory, and the operation size is within the OFI buffered-write limit. No alternate CVAR name is visible in `src/mpid/ch4/netmod/ofi/ofi_rma.h`. When active, this CVAR disables use of libfabric inject write so the operation proceeds through another RMA put path instead. It is always set when the provider is tcp, including `tcp;ofi_rxm`, because tcp completes an inject write once it is sent, before the target writes the data, so flush and fence cannot wait for it.
 
-* false - default, allow eligible small contiguous RMA put operations to use `fi_inject_write`.
+* false - default, allow eligible small contiguous RMA put operations to use `fi_inject_write`, except with the tcp provider.
 * true - avoid `fi_inject_write` for eligible small contiguous RMA put operations.
 
-Used in functions: `MPIDI_OFI_do_put`
+Used in functions: `MPIDI_OFI_do_put`, `update_global_limits`
 
 ### MPIR_CVAR_CH4_OFI_EAGER_THRESHOLD
 

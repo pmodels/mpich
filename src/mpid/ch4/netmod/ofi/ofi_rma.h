@@ -21,7 +21,8 @@ cvars:
       scope       : MPI_T_SCOPE_LOCAL
       description : >-
         Avoid use fi_inject_write. For some provider, e.g. tcp;ofi_rxm,
-        inject write may break the synchronization.
+        inject write may break the synchronization. Always set for the tcp
+        provider, including tcp;ofi_rxm.
 
 === END_MPI_T_CVAR_INFO_BLOCK ===
 */
@@ -216,7 +217,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_do_put(const void *origin_addr,
     /* small contiguous messages */
     /* skip fi_inject path for GPU messages because this path can be
      * very slow */
-    if (!sigreq && origin_contig && target_contig &&
+    if (!sigreq && origin_contig && target_contig && !MPIR_CVAR_CH4_OFI_DISABLE_INJECT_WRITE &&
         (origin_bytes <= MPIDI_OFI_global.max_buffered_write && MPL_gpu_attr_is_host(&attr))) {
         MPID_THREAD_VCI_ENTER(vci);
         MPIDI_OFI_win_cntr_incr(win);
