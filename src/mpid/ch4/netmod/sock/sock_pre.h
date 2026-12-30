@@ -45,6 +45,7 @@ typedef struct {
 typedef struct {
     struct sockaddr_storage saddr;
     int port;                   /* host byte order; 0 means the address is not set */
+    int reserved;               /* zero; leaves no padding, which a struct copy may not copy */
 } MPIDI_SOCK_name_t;
 
 struct MPIDI_SOCK_conn;
