@@ -31,6 +31,7 @@ Selects the intra-communicator Allgatherv algorithm. Automatic selection may be 
 * nb - forces the nonblocking algorithm.
 * recursive_doubling - forces the recursive-doubling algorithm.
 * ring - forces the ring algorithm.
+* ucc - Forces the UCC algorithm. Needs a build with UCC (`--with-ucc`).
 
 Used in functions: `MPI_Allgatherv`
 
@@ -114,6 +115,7 @@ Selects the intra-communicator Allgather algorithm. Automatic selection may be o
 * recexch_doubling - forces the recursive-exchange distance-doubling algorithm.
 * recexch_halving - forces the recursive-exchange distance-halving algorithm.
 * circ_graph - forces the queued circulant graph algorithm.
+* ucc - Forces the UCC algorithm. Needs a build with UCC (`--with-ucc`).
 
 Used in functions: `MPI_Allgather`
 
@@ -229,6 +231,7 @@ Selects the intra-communicator Allreduce algorithm. Automatic selection may be o
 * ring - Forces the ring algorithm.
 * k_reduce_scatter_allgather - Forces the k reduce-scatter-allgather algorithm.
 * ccl - Forces the CCL algorithm.
+* ucc - Forces the UCC algorithm. Needs a build with UCC (`--with-ucc`).
 
 Used in functions: `MPI_Allreduce`
 
@@ -375,6 +378,7 @@ Selects the intra-communicator Alltoallv algorithm. It is used for `MPI_Alltoall
 * nb - Forces the nonblocking algorithm.
 * pairwise_sendrecv_replace - Forces the pairwise sendrecv-replace algorithm.
 * scattered - Forces the scattered algorithm.
+* ucc - Forces the UCC algorithm. Needs a build with UCC (`--with-ucc`).
 
 Used in functions: `MPI_Alltoallv`
 
@@ -449,6 +453,7 @@ Selects the intra-communicator Alltoall algorithm. It is used for `MPI_Alltoall`
 * pairwise - Forces the pairwise algorithm.
 * pairwise_sendrecv_replace - Forces the pairwise sendrecv-replace algorithm.
 * scattered - Forces the scattered algorithm.
+* ucc - Forces the UCC algorithm. Needs a build with UCC (`--with-ucc`).
 
 Used in functions: `MPI_Alltoall`
 
@@ -515,6 +520,7 @@ Selects the intra-communicator Barrier algorithm. It is used for `MPI_Barrier` o
 * smp - Forces the SMP Barrier algorithm.
 * k_dissemination - Forces the high-radix dissemination Barrier algorithm.
 * recexch - Forces the recursive-exchange Barrier algorithm.
+* ucc - Forces the UCC algorithm. Needs a build with UCC (`--with-ucc`).
 
 Used in functions: `MPI_Barrier`
 
@@ -627,6 +633,7 @@ Selects the intra-communicator Bcast algorithm. It is used for `MPI_Bcast` on in
 * scatter_ring_allgather - Forces the Scatter Ring algorithm.
 * pipelined_tree - Forces the tree-based pipelined algorithm.
 * tree - Forces the tree-based algorithm.
+* ucc - Forces the UCC algorithm. Needs a build with UCC (`--with-ucc`).
 
 Used in functions: `MPI_Bcast`
 
@@ -958,6 +965,7 @@ Selects the intra-communicator Gatherv algorithm. It is used for `MPI_Gatherv` o
 * auto - default, uses internal algorithm selection, which can be overridden with `MPIR_CVAR_COLL_SELECTION_TUNING_JSON_FILE`.
 * linear - Forces the linear Gatherv algorithm.
 * nb - Forces the nonblocking Gatherv algorithm.
+* ucc - Forces the UCC algorithm. Needs a build with UCC (`--with-ucc`).
 
 Used in functions: `MPI_Gatherv`
 
@@ -979,6 +987,7 @@ Selects the intra-communicator Gather algorithm. It is used for `MPI_Gather` on 
 * auto - default, uses internal algorithm selection, which can be overridden with `MPIR_CVAR_COLL_SELECTION_TUNING_JSON_FILE`.
 * binomial - Forces the binomial Gather algorithm.
 * nb - Forces the nonblocking Gather algorithm.
+* ucc - Forces the UCC algorithm. Needs a build with UCC (`--with-ucc`).
 
 Used in functions: `MPI_Gather`
 
@@ -2067,6 +2076,7 @@ Selects the intra-communicator Reduce algorithm. It is used for `MPI_Reduce` on 
 * nb - Forces the nonblocking Reduce algorithm.
 * smp - Forces the SMP Reduce algorithm.
 * reduce_scatter_gather - Forces the reduce-scatter-gather Reduce algorithm.
+* ucc - Forces the UCC algorithm. Needs a build with UCC (`--with-ucc`).
 
 Used in functions: `MPI_Reduce`
 
@@ -2090,6 +2100,7 @@ Selects the intra-communicator Reduce_scatter_block algorithm. It is used for `M
 * pairwise - Forces the pairwise algorithm.
 * recursive_halving - Forces the recursive-halving algorithm.
 * nb - Forces the nonblocking algorithm.
+* ucc - Forces the UCC algorithm. Needs a build with UCC (`--with-ucc`).
 
 Used in functions: `MPI_Reduce_scatter_block`
 
@@ -2113,6 +2124,7 @@ Selects the intra-communicator Reduce_scatter algorithm. It is used for `MPI_Red
 * pairwise - Forces the pairwise algorithm.
 * recursive_doubling - Forces the recursive-doubling algorithm.
 * recursive_halving - Forces the recursive-halving algorithm.
+* ucc - Forces the UCC algorithm. Needs a build with UCC (`--with-ucc`).
 
 Used in functions: `MPI_Reduce_scatter`
 
@@ -2144,6 +2156,7 @@ Selects the intra-communicator Scatterv algorithm. It is used for `MPI_Scatterv`
 * auto - default, uses internal algorithm selection, which can be overridden with `MPIR_CVAR_COLL_SELECTION_TUNING_JSON_FILE`.
 * linear - Forces the linear Scatterv algorithm.
 * nb - Forces the nonblocking Scatterv algorithm.
+* ucc - Forces the UCC algorithm. Needs a build with UCC (`--with-ucc`).
 
 Used in functions: `MPI_Scatterv`
 
@@ -2165,6 +2178,7 @@ Selects the intra-communicator Scatter algorithm. It is used for `MPI_Scatter` o
 * auto - default, uses internal algorithm selection, which can be overridden with `MPIR_CVAR_COLL_SELECTION_TUNING_JSON_FILE`.
 * binomial - Forces the binomial Scatter algorithm.
 * nb - Forces the nonblocking Scatter algorithm.
+* ucc - Forces the UCC algorithm. Needs a build with UCC (`--with-ucc`).
 
 Used in functions: `MPI_Scatter`
 
@@ -3035,7 +3049,7 @@ Used in functions: `MPIDI_POSIX_mpi_comm_commit_post_hook`, `init_transport`, `M
 
 ### MPIR_CVAR_CH4_UCX_UCC_VERBOSITY_LEVEL
 
-Sets the verbosity output level passed into common UCC initialization for CH4 UCX UCC wrappers. It is used only when MPICH is built with UCC support and `MPIR_CVAR_CH4_UCX_ENABLE_UCC` is enabled during UCX local initialization. When active, this CVAR sets the UCC wrapper verbosity level using both the configured string and its integer conversion.
+Sets the verbosity output level passed into common UCC initialization for CH4 UCX UCC wrappers. It is used only when MPICH is built with UCC support. When active, this CVAR sets the UCC wrapper verbosity level using both the configured string and its integer conversion.
 
 * 0 - default, use UCC wrapper verbosity level 0.
 * integer string - set the UCC wrapper verbosity level to the specified integer value when UCC support is initialized.
@@ -3539,20 +3553,9 @@ Controls whether CH4 OFI uses libfabric inject operations for eligible small poi
 
 Used in functions: `MPIDI_OFI_send`
 
-### MPIR_CVAR_CH4_UCX_ENABLE_UCC
-
-Controls whether CH4 UCX initializes UCC collective support during UCX local initialization. It is used only when MPICH is built with UCC support; when enabled, the UCC configuration also uses `MPIR_CVAR_CH4_UCX_UCC_VERBOSITY_LEVEL` and `MPIR_CVAR_CH4_UCX_UCC_ENABLE_DEBUG`, and threaded builds set the UCC threaded flag. When active, this CVAR enables UCC support for CH4 UCX.
-
-* false - default, do not enable UCC support for CH4 UCX.
-* true - enable UCC support for CH4 UCX when MPICH is built with UCC support.
-
-Alternate name: MPIR_CVAR_CH4_UCC_ENABLE
-
-Used in functions: `MPIDI_UCX_init_local`
-
 ### MPIR_CVAR_CH4_UCX_UCC_ENABLE_DEBUG
 
-Controls whether CH4 UCX passes the UCC wrapper debug setting into common UCC initialization. It is used only when MPICH is built with UCC support and `MPIR_CVAR_CH4_UCX_ENABLE_UCC` is enabled during UCX local initialization. When active, this CVAR enables additional debug output for UCC wrappers.
+Controls whether CH4 UCX passes the UCC wrapper debug setting into common UCC initialization. It is used only when MPICH is built with UCC support. When active, this CVAR enables additional debug output for UCC wrappers.
 
 * false - default, do not enable additional debug output for UCC wrappers.
 * true - enable additional debug output for UCC wrappers when UCC support is initialized.
