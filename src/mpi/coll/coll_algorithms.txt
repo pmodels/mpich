@@ -156,11 +156,11 @@ conditions:
 
 # ----
 general:
-    MPIR_Coll_nb
-        inner: i$coll-intra@comm
     MPIR_Coll_buffer_swap
         restrictions: gpu_local
         inner: $coll-intra@comm[gpu_local=0]
+    MPIR_Coll_nb
+        inner: i$coll-intra@comm
 
 # ----
 barrier-intra:
