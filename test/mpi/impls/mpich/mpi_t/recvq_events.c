@@ -6,39 +6,57 @@
 /* A simple test of the proposed MPI_T_ interface that assumes the
  * presence of two events: "unexp_message_enqueued" and
  * "unexp_message_dequeued".  Some information about these events
- * is printed to stdout and then a few messages are sent/received to
- * show that the call backs for these events are triggered.
- *
+ * is queried and then rank 0 sends a message that rank 1 probes before
+ * receiving, so it goes through the unexpected queue and triggers the
+ * callbacks. Only messages from the same node are guaranteed to trigger
+ * the events.
  */
 
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include "mpi.h"
 #include "mpitestconf.h"
 #include "mpitest.h"
 
+#define TAG 11
+
 static int errs = 0;
+static int num_enqueued = 0;
+static int num_dequeued = 0;
+
+static void check_event(MPI_T_event_instance event_instance)
+{
+    int rank = -1, tag = -1;
+    int buf[2] = { -1, -1 };
+
+    MPI_T_event_read(event_instance, 0, &rank);
+    MPI_T_event_read(event_instance, 1, &tag);
+    if (rank != 0 || tag != TAG) {
+        fprintf(stderr, "MPI_T_event_read: got rank %d, tag %d, expect 0, %d\n", rank, tag, TAG);
+        errs++;
+    }
+
+    MPI_T_event_copy(event_instance, buf);
+    if (buf[0] != 0 || buf[1] != TAG) {
+        fprintf(stderr, "MPI_T_event_copy: got rank %d, tag %d, expect 0, %d\n",
+                buf[0], buf[1], TAG);
+        errs++;
+    }
+}
 
 static void uenq_cb_fn(MPI_T_event_instance event_instance, MPI_T_event_registration er,
                        MPI_T_cb_safety cb_safety, void *user_data)
 {
-    int rank;
-    int tag;
-    MPI_T_event_read(event_instance, 0, &rank);
-    MPI_T_event_read(event_instance, 1, &tag);
-    if (rank != 0 || tag != 11)
-        errs = 1;
+    num_enqueued++;
+    check_event(event_instance);
 }
 
 static void udeq_cb_fn(MPI_T_event_instance event_instance, MPI_T_event_registration er,
                        MPI_T_cb_safety cb_safety, void *user_data)
 {
-    int rank;
-    int tag;
-    MPI_T_event_read(event_instance, 0, &rank);
-    MPI_T_event_read(event_instance, 1, &tag);
-    if (rank != 0 || tag != 11)
-        errs = 1;
+    num_dequeued++;
+    check_event(event_instance);
 }
 
 static void recvq_free_cb(MPI_T_event_registration event_registration, MPI_T_cb_safety cb_safety,
@@ -51,7 +69,8 @@ int main(int argc, char *argv[])
 {
     int i;
     int num;
-    int rank, size;
+    int rank, size, node_size;
+    MPI_Comm node_comm;
     char *name;
     char *desc;
     int verbos;
@@ -59,7 +78,7 @@ int main(int argc, char *argv[])
     MPI_Aint *at;
     int num_elements;
     int bind;
-    int provided, maxnamelen, maxdesclen, maxne = 0;
+    int provided, maxnamelen = 0, maxdesclen = 0, maxne = 0;
     MPI_T_enum enumtype;
     MPI_Info info;
     int uenq_idx = -1, udeq_idx = -1;
@@ -70,6 +89,14 @@ int main(int argc, char *argv[])
 
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
     MPI_Comm_size(MPI_COMM_WORLD, &size);
+    if (size != 2) {
+        fprintf(stderr, "This test requires 2 processes\n");
+        MPI_Abort(MPI_COMM_WORLD, 1);
+    }
+
+    MPI_Comm_split_type(MPI_COMM_WORLD, MPI_COMM_TYPE_SHARED, 0, MPI_INFO_NULL, &node_comm);
+    MPI_Comm_size(node_comm, &node_size);
+    MPI_Comm_free(&node_comm);
 
     MPI_T_event_get_num(&num);
     if (num == 0) {
@@ -83,6 +110,7 @@ int main(int argc, char *argv[])
         int desclen = 0;
         char fname[5];
         char fdesc[5];
+        num_elements = 0;
         MPI_T_event_get_info(i, fname, &namelen, &verbos, NULL, NULL, &num_elements, &enumtype,
                              &info, fdesc, &desclen, &bind);
         if (namelen > maxnamelen)
@@ -101,6 +129,7 @@ int main(int argc, char *argv[])
     at = (MPI_Aint *) malloc(sizeof(MPI_Aint) * maxne);
 
     for (i = 0; i < num; ++i) {
+        num_elements = maxne;
         MPI_T_event_get_info(i, name, &maxnamelen, &verbos, dt, at, &num_elements, &enumtype, &info,
                              desc, &maxdesclen, &bind);
         if (0 == strcmp(name, "unexp_message_enqueued")) {
@@ -120,29 +149,19 @@ int main(int argc, char *argv[])
     MPI_T_event_register_callback(udeq_er, MPI_T_CB_REQUIRE_MPI_RESTRICTED, info, NULL,
                                   (MPI_T_event_cb_function *) udeq_cb_fn);
 
-    /* now send/recv some messages and track the lengths of the queues */
-    {
-        int buf1, buf2, buf3, buf4;
-        MPI_Request r1, r2, r3, r4;
-
-        buf1 = buf2 = buf3 = buf4 = 0xfeedface;
-        r1 = r2 = r3 = r4 = MPI_REQUEST_NULL;
-
-
-        MPI_Isend(&buf1, 1, MPI_INT, 0, /*tag= */ 11, MPI_COMM_SELF, &r1);
-
-        MPI_Isend(&buf1, 1, MPI_INT, 0, /*tag= */ 22, MPI_COMM_SELF, &r2);
-
-        MPI_Irecv(&buf2, 1, MPI_INT, 0, /*tag= */ 33, MPI_COMM_SELF, &r3);
-
-        MPI_Recv(&buf3, 1, MPI_INT, 0, /*tag= */ 22, MPI_COMM_SELF, MPI_STATUS_IGNORE);
-        MPI_Wait(&r2, MPI_STATUS_IGNORE);
-
-        MPI_Recv(&buf3, 1, MPI_INT, 0, /*tag= */ 11, MPI_COMM_SELF, MPI_STATUS_IGNORE);
-        MPI_Wait(&r1, MPI_STATUS_IGNORE);
-
-        MPI_Send(&buf3, 1, MPI_INT, 0, /*tag= */ 33, MPI_COMM_SELF);
-        MPI_Wait(&r3, MPI_STATUS_IGNORE);
+    /* rank 1 receives an unexpected message from rank 0 */
+    if (rank == 0) {
+        int buf = 1;
+        MPI_Send(&buf, 1, MPI_INT, 1, TAG, MPI_COMM_WORLD);
+    } else if (rank == 1) {
+        int buf;
+        MPI_Probe(0, TAG, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+        MPI_Recv(&buf, 1, MPI_INT, 0, TAG, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+        if (node_size == size && (num_enqueued != 1 || num_dequeued != 1)) {
+            fprintf(stderr, "Got %d enqueued and %d dequeued events, expect 1 and 1\n",
+                    num_enqueued, num_dequeued);
+            errs++;
+        }
     }
 
     /* cleanup */
