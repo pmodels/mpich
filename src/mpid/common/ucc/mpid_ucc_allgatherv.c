@@ -7,6 +7,19 @@
 #include "mpid_ucc_collops.h"
 #include "mpid_ucc_dtypes.h"
 
+static inline bool is_displs_contig(const MPI_Aint rcounts[], const MPI_Aint rdispls[],
+                                    int comm_size)
+{
+    MPI_Aint pos = 0;
+    for (int i = 0; i < comm_size; i++) {
+        if (rdispls[i] != pos) {
+            return false;
+        }
+        pos += rcounts[i];
+    }
+    return true;
+}
+
 static inline ucc_status_t mpidi_ucc_allgatherv_init(const void *sbuf, MPI_Aint scount,
                                                      MPI_Datatype sdtype, void *rbuf,
                                                      const MPI_Aint rcounts[],
@@ -34,7 +47,10 @@ static inline ucc_status_t mpidi_ucc_allgatherv_init(const void *sbuf, MPI_Aint 
         MPIDI_COMMON_UCC_VERBOSE_DTYPE_PACKING_RES(allgatherv, ucc_sdt);
     }
 
-    if (ucc_rdt == MPIDI_COMMON_UCC_DTYPE_UNSUPPORTED) {
+    /* UCC selects its algorithm by whether the local displacements are contiguous, but they can
+     * differ between ranks. Give it contiguous ones on every rank. */
+    if (ucc_rdt == MPIDI_COMMON_UCC_DTYPE_UNSUPPORTED ||
+        !is_displs_contig(rcounts, rdispls, comm_size)) {
         MPIDI_COMMON_UCC_VERBOSE_DTYPE_PACKING_TRY_R(allgatherv);
         ucc_rdt =
             mpidi_ucc_dtype_packing_recv_prepv(rbuf, rcounts, rdispls, rdtype, comm_size, req);
