@@ -85,6 +85,9 @@ void MPIDI_SOCK_conn_close(MPIDI_SOCK_conn_t * conn)
     conn->recv_buf = NULL;
     MPL_free(conn->recv_chunk);
     conn->recv_chunk = NULL;
+    MPL_free(conn->rbuf);
+    conn->rbuf = NULL;
+    conn->rbuf_pos = conn->rbuf_len = 0;
     while (conn->sendq_head) {
         MPIDI_SOCK_sendq_elem_t *elem = conn->sendq_head;
         conn->sendq_head = elem->next;

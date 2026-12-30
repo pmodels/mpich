@@ -108,6 +108,11 @@ typedef struct MPIDI_SOCK_conn {
     char *recv_direct;          /* read the data here if not NULL, otherwise into recv_chunk */
     char *recv_chunk;           /* MPIDI_SOCK_RECV_CHUNK_SIZE bytes */
     MPI_Aint recv_chunk_len;    /* bytes in recv_chunk not yet handed to the request */
+
+    /* incoming: bytes read from the socket but not yet consumed */
+    char *rbuf;
+    MPI_Aint rbuf_pos;
+    MPI_Aint rbuf_len;
 } MPIDI_SOCK_conn_t;
 
 typedef struct {
@@ -121,6 +126,7 @@ typedef struct {
     MPIDI_SOCK_conn_t **conns;
     int num_pollfds;
     int max_pollfds;
+    bool has_buffered;          /* some connection has unread bytes in rbuf */
 
     /* received dynamic messages, in the order of arrival */
     MPIDI_SOCK_dynamic_msg_t *dynamic_head;

@@ -11,6 +11,8 @@
  * that a busy connection does not starve the others */
 #define MAX_RECV_PER_CONN 16
 
+#define RBUF_SIZE 65536
+
 static int sock_writev(MPIDI_SOCK_conn_t * conn, struct iovec *iov, int iov_cnt,
                        MPI_Aint * p_written);
 static int conn_flush(MPIDI_SOCK_conn_t * conn, int *made_progress);
@@ -120,9 +122,10 @@ int MPIDI_SOCK_progress(int *made_progress)
     MPIR_ERR_CHKANDJUMP2(ret < 0, mpi_errno, MPI_ERR_OTHER, "**ch4_sock_poll",
                          "**ch4_sock_poll %s %d",
                          MPIR_Strerror(errno, strerrbuf, MPIR_STRERROR_BUF_SIZE), errno);
-    if (ret == 0) {
+    if (ret == 0 && !MPIDI_SOCK_global.has_buffered) {
         goto fn_exit;
     }
+    MPIDI_SOCK_global.has_buffered = false;
 
     /* The handlers below may add connections, which appends to the arrays and
      * may reallocate them. Only look at the entries that were polled and
@@ -130,12 +133,12 @@ int MPIDI_SOCK_progress(int *made_progress)
     int num = MPIDI_SOCK_global.num_pollfds;
     for (int i = 1; i < num; i++) {
         short revents = MPIDI_SOCK_global.pollfds[i].revents;
-        if (revents == 0) {
+        MPIDI_SOCK_conn_t *conn = MPIDI_SOCK_global.conns[i];
+        if (revents == 0 && conn->rbuf_pos == conn->rbuf_len) {
             continue;
         }
         MPIDI_SOCK_global.pollfds[i].revents = 0;
 
-        MPIDI_SOCK_conn_t *conn = MPIDI_SOCK_global.conns[i];
         if (conn->is_outgoing) {
             /* on error, the write reports it */
             mpi_errno = conn_flush(conn, made_progress);
@@ -326,10 +329,12 @@ static void conn_fail(MPIDI_SOCK_conn_t * conn, int mpi_errno)
 /* Each connection has a receive state machine that progress resumes: the
  * hello (accepted connections only), the netmod header, then either the am
  * header and data together (buffered) or the am header, the handler and the
- * data (direct). A read error or a close in the middle of a message closes
- * the connection, so that the error is reported once. */
+ * data (direct). conn_read takes the bytes from the connection's receive
+ * buffer. A read error or a close in the middle of a message closes the
+ * connection, so that the error is reported once. */
 
-static int recv_bytes(MPIDI_SOCK_conn_t * conn, int *made_progress, bool * p_stop);
+static int recv_bytes(MPIDI_SOCK_conn_t * conn, bool * p_may_read, int *made_progress,
+                      bool * p_stop);
 static int recv_state_done(MPIDI_SOCK_conn_t * conn, bool * p_msg_done, bool * p_stop);
 
 /* Read from an incoming connection and run the handler of each complete
@@ -339,10 +344,11 @@ static int conn_recv(MPIDI_SOCK_conn_t * conn, int *made_progress)
     int mpi_errno = MPI_SUCCESS;
 
     int num_msgs = 0;
+    bool may_read = true;
     while (num_msgs < MAX_RECV_PER_CONN) {
         bool stop = false;
         if (conn->recv_got < conn->recv_need) {
-            mpi_errno = recv_bytes(conn, made_progress, &stop);
+            mpi_errno = recv_bytes(conn, &may_read, made_progress, &stop);
             MPIR_ERR_CHECK(mpi_errno);
             if (stop) {
                 break;
@@ -362,6 +368,9 @@ static int conn_recv(MPIDI_SOCK_conn_t * conn, int *made_progress)
             num_msgs++;
         }
     }
+    if (conn->rbuf_pos < conn->rbuf_len) {
+        MPIDI_SOCK_global.has_buffered = true;
+    }
 
   fn_exit:
     return mpi_errno;
@@ -369,9 +378,12 @@ static int conn_recv(MPIDI_SOCK_conn_t * conn, int *made_progress)
     goto fn_exit;
 }
 
+static ssize_t conn_read(MPIDI_SOCK_conn_t * conn, char *p, MPI_Aint want, bool * p_may_read);
+
 /* Read once toward the bytes of the current state. *p_stop is set when there
  * is nothing more to read now or the connection is closed. */
-static int recv_bytes(MPIDI_SOCK_conn_t * conn, int *made_progress, bool * p_stop)
+static int recv_bytes(MPIDI_SOCK_conn_t * conn, bool * p_may_read, int *made_progress,
+                      bool * p_stop)
 {
     int mpi_errno = MPI_SUCCESS;
     char strerrbuf[MPIR_STRERROR_BUF_SIZE] ATTRIBUTE((unused));
@@ -396,10 +408,7 @@ static int recv_bytes(MPIDI_SOCK_conn_t * conn, int *made_progress, bool * p_sto
         p = conn->recv_buf + conn->recv_got;
     }
 
-    ssize_t n;
-    do {
-        n = read(conn->fd, p, want);
-    } while (n < 0 && errno == EINTR);
+    ssize_t n = conn_read(conn, p, want, p_may_read);
 
     if (n < 0) {
         *p_stop = true;
@@ -440,15 +449,60 @@ static int recv_bytes(MPIDI_SOCK_conn_t * conn, int *made_progress, bool * p_sto
         }
     }
 
-    if (conn->recv_got < conn->recv_need && n < want) {
-        /* we got less than we asked for, there is no more for now */
-        *p_stop = true;
-    }
-
   fn_exit:
     return mpi_errno;
   fn_fail:
     goto fn_exit;
+}
+
+/* Read up to want bytes like read(), but through the connection's receive
+ * buffer, so that one system call picks up several small messages. Large reads
+ * with an empty buffer go straight to p. After a short read the socket is
+ * drained, so *p_may_read is cleared and later calls return EAGAIN without a
+ * system call. */
+static ssize_t conn_read(MPIDI_SOCK_conn_t * conn, char *p, MPI_Aint want, bool * p_may_read)
+{
+    if (conn->rbuf_pos < conn->rbuf_len) {
+        MPI_Aint n = MPL_MIN(want, conn->rbuf_len - conn->rbuf_pos);
+        memcpy(p, conn->rbuf + conn->rbuf_pos, n);
+        conn->rbuf_pos += n;
+        return n;
+    }
+    if (!*p_may_read) {
+        errno = EAGAIN;
+        return -1;
+    }
+
+    ssize_t n;
+    if (want >= RBUF_SIZE) {
+        do {
+            n = read(conn->fd, p, want);
+        } while (n < 0 && errno == EINTR);
+        if (n >= 0 && n < want) {
+            *p_may_read = false;
+        }
+        return n;
+    }
+
+    if (!conn->rbuf) {
+        conn->rbuf = MPL_malloc(RBUF_SIZE, MPL_MEM_BUFFER);
+        if (!conn->rbuf) {
+            errno = ENOMEM;
+            return -1;
+        }
+    }
+    do {
+        n = read(conn->fd, conn->rbuf, RBUF_SIZE);
+    } while (n < 0 && errno == EINTR);
+    if (n <= 0) {
+        return n;
+    }
+    if (n < RBUF_SIZE) {
+        *p_may_read = false;
+    }
+    conn->rbuf_pos = 0;
+    conn->rbuf_len = n;
+    return conn_read(conn, p, want, p_may_read);
 }
 
 static int conn_recv_start_data(MPIDI_SOCK_conn_t * conn);
