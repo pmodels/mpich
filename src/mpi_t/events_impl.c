@@ -182,6 +182,7 @@ int MPIR_T_event_copy_impl(MPI_T_event_instance event_instance, void *buffer)
         MPI_Datatype dt = event->array_of_datatypes[i];
         MPI_Aint displ = event->array_of_displacements[i];
 
+        MPIR_DATATYPE_REPLACE_BUILTIN(dt);
         MPIR_Localcopy((char *) event_instance->data + displ, 1, dt, (char *) buffer + displ, 1,
                        dt);
     }
@@ -318,6 +319,7 @@ int MPIR_T_event_read_impl(MPI_T_event_instance event_instance, int element_inde
     }
 
     MPI_Datatype dt = event->array_of_datatypes[element_index];
+    MPIR_DATATYPE_REPLACE_BUILTIN(dt);
     MPIR_Localcopy((char *) event_instance->data + event->array_of_displacements[element_index], 1,
                    dt, buffer, 1, dt);
 
