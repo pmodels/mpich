@@ -859,10 +859,11 @@ AC_LANG_POP([Fortran 77])
 ])
 
 AC_DEFUN([PAC_FC_2008_SUPPORT],[
-AC_MSG_CHECKING([for Fortran 2008 support])
+AC_MSG_CHECKING([for Fortran 2008 support (with TS 29113 / Fortran 2018 C descriptors)])
 
 AC_LANG_PUSH([C])
 f08_works=yes
+pac_f08_cdesc_works=yes
 AC_COMPILE_IFELSE([
 	AC_LANG_SOURCE(
 [[
@@ -882,7 +883,7 @@ void test_assumed_rank_async_impl_c(CFI_cdesc_t * a_desc)
 	CFI_is_contiguous(a_desc);
 	return;
 }
-]])],[mv conftest.$OBJEXT conftest1.$OBJEXT],[f08_works=no])
+]])],[mv conftest.$OBJEXT conftest1.$OBJEXT],[f08_works=no; pac_f08_cdesc_works=no])
 AC_LANG_POP([C])
 
 AC_LANG_PUSH([Fortran])

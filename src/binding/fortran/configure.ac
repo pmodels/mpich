@@ -545,6 +545,13 @@ AM_CONDITIONAL([BUILD_FC_BINDING], [test "$enable_f90" = "yes"])
 # check requirement for f08
 PAC_FC_2008_SUPPORT([enable_f08=yes],[enable_f08=no])
 AM_CONDITIONAL([BUILD_F08_BINDING], [test "$enable_f08" = "yes"])
+if test "$enable_f08" = "no" ; then
+    if test "$pac_f08_cdesc_works" = "no" ; then
+        AC_MSG_WARN([The mpi_f08 module will not be built: $CC cannot compile a test using ISO_Fortran_binding.h. This header is normally installed with the Fortran compiler.])
+    else
+        AC_MSG_WARN([The mpi_f08 module will not be built: $FC does not support the required Fortran 2008 and TS 29113 features. See config.log for details.])
+    fi
+fi
 
 # prepare for localdefs.in
 fortran_bindings=
