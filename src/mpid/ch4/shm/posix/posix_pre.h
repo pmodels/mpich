@@ -69,7 +69,8 @@ typedef struct MPIDI_POSIX_am_request_header {
     int8_t src_vci;
     int8_t dst_vci;
     uint16_t am_hdr_sz;
-    uint8_t pad[4];
+    uint8_t eager_flags;        /* MPIDI_POSIX_EAGER_FLAG_xxx, for a postponed send */
+    uint8_t pad[3];
 
     MPIDI_POSIX_am_header_t *msg_hdr;
     MPIDI_POSIX_am_header_t msg_hdr_buf;

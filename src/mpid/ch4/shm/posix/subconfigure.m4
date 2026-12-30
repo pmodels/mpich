@@ -12,6 +12,7 @@ AC_DEFUN([PAC_SUBCFG_PREREQ_]PAC_SUBCFG_AUTO_SUFFIX,[
     [  --with-ch4-posix-eager-modules=module-list
     CH4 POSIX eager arguments:
             iqueue - Use Inverted Queue module for eager transport
+            flexlane - Use per-pair lanes and shared slabs for eager transport
             ],
             [posix_eager_modules=$withval],
             [posix_eager_modules=])
