@@ -11,6 +11,7 @@ struct HYDT_dmxu_callback *HYDT_dmxu_cb_list = NULL;
 struct HYDT_dmxu_fns HYDT_dmxu_fns;
 
 static int stdin_valid;
+static bool has_deregistered = false;
 
 HYD_status HYDT_dmx_init(char **demux)
 {
@@ -131,6 +132,7 @@ HYD_status HYDT_dmx_deregister_fd(int fd)
             if (cb_element->fd[i] == fd) {
                 cb_element->fd[i] = HYD_FD_UNSET;
                 HYDT_dmxu_num_cb_fds--;
+                has_deregistered = true;
                 goto fn_exit;
             }
         }
@@ -148,8 +150,39 @@ HYD_status HYDT_dmx_deregister_fd(int fd)
     goto fn_exit;
 }
 
+/* Deregistering only unsets the fd since it may be called from a callback, while
+ * wait_for_event is walking the list. */
+static void free_deregistered_callbacks(void)
+{
+    struct HYDT_dmxu_callback **p = &HYDT_dmxu_cb_list;
+
+    while (*p) {
+        struct HYDT_dmxu_callback *cb_element = *p;
+        bool in_use = false;
+        for (int i = 0; i < cb_element->num_fds; i++) {
+            if (cb_element->fd[i] != HYD_FD_UNSET) {
+                in_use = true;
+                break;
+            }
+        }
+
+        if (in_use) {
+            p = &cb_element->next;
+        } else {
+            *p = cb_element->next;
+            MPL_free(cb_element->fd);
+            MPL_free(cb_element);
+        }
+    }
+}
+
 HYD_status HYDT_dmx_wait_for_event(int wtime)
 {
+    if (has_deregistered) {
+        free_deregistered_callbacks();
+        has_deregistered = false;
+    }
+
     return HYDT_dmxu_fns.wait_for_event(wtime);
 }
 
