@@ -571,7 +571,6 @@ typedef enum {
                                          * and the shmmod supports load/store based RMA operations over the window
                                          * (e.g., may rely on support of interprocess mutex). */
     MPIDI_WINATTR_ACCU_NO_SHM = 4,      /* shortcut of disable_shm_accumulate in MPIDIG_win_info_args_t. */
-    MPIDI_WINATTR_ACCU_SAME_OP_NO_OP = 8,
     MPIDI_WINATTR_NM_REACHABLE = 16,    /* whether a netmod may reach the window. Set by netmod at win init.
                                          * Each netmod decides the definition of "reachable" at win_init based on
                                          * its internal optimization. */
@@ -580,6 +579,9 @@ typedef enum {
     MPIDI_WINATTR_NM_LAZY_MR = 128,     /* put and get may use MRs that targets send lazily
                                          * (mpidig_dwin.c). Valid only for dynamic window.
                                          * Set by netmod. Atomics ignore it and use AM. */
+    MPIDI_WINATTR_NM_NATIVE_ATOMICS = 256,      /* all atomics are issued natively by the netmod, none by
+                                                 * active messages or shared memory. Set by netmod at win init,
+                                                 * together with ACCU_NO_SHM. */
     MPIDI_WINATTR_LAST_BIT
 } MPIDI_winattr_bit_t;
 

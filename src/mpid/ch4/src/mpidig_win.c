@@ -129,11 +129,6 @@ static void update_winattr_after_set_info(MPIR_Win * win)
     else
         MPIDI_WIN(win, winattr) &= ~((unsigned) MPIDI_WINATTR_ACCU_NO_SHM);
 
-    if (MPIDIG_WIN(win, info_args).accumulate_ops == MPIDIG_ACCU_SAME_OP_NO_OP)
-        MPIDI_WIN(win, winattr) |= MPIDI_WINATTR_ACCU_SAME_OP_NO_OP;
-    else
-        MPIDI_WIN(win, winattr) &= ~((unsigned) MPIDI_WINATTR_ACCU_SAME_OP_NO_OP);
-
     if ((MPIDIG_WIN(win, info_args).perf_preference & (1 << MPIDIG_RMA_LAT_PREFERRED)) &&
         !(MPIDIG_WIN(win, info_args).perf_preference & (1 << MPIDIG_RMA_MR_PREFERRED))) {
         MPIDI_WIN(win, winattr) &= ~((unsigned) MPIDI_WINATTR_MR_PREFERRED);
@@ -388,8 +383,7 @@ static int win_init(MPI_Aint length, int disp_unit, MPIR_Win ** win_ptr, MPIR_In
 
     /* set winattr for performance optimization at fast path:
      * - check if comm is COMM_WORLD or dup of COMM_WORLD
-     * - check if disable_shm_accumulate hint is set
-     * - check if SAME_OP_NO_OP is set for accumulates */
+     * - check if disable_shm_accumulate hint is set */
     MPIDI_WIN(win, winattr) = 0;
 
     if (MPIR_Process.comm_world) {
@@ -402,17 +396,6 @@ static int win_init(MPI_Aint length, int disp_unit, MPIR_Win ** win_ptr, MPIR_In
     }
 
     update_winattr_after_set_info(win);
-
-    /* If no local processes on each node, set ACCU_NO_SHM to enable native atomics */
-    bool no_local = false, all_no_local = false;
-    if (!comm_ptr->node_comm)
-        no_local = true;
-
-    mpi_errno = MPIR_Allreduce_fallback(&no_local, &all_no_local, 1, MPIR_C_BOOL_INTERNAL,
-                                        MPI_LAND, comm_ptr, MPIR_COLL_ATTR_SYNC);
-    MPIR_ERR_CHECK(mpi_errno);
-    if (all_no_local)
-        MPIDI_WIN(win, winattr) |= MPIDI_WINATTR_ACCU_NO_SHM;
 
   fn_exit:
     MPIR_FUNC_EXIT;
@@ -1145,5 +1128,7 @@ int MPIDIG_mpi_win_create_dynamic(MPIR_Info * info, MPIR_Comm * comm, MPIR_Win *
     MPIR_FUNC_EXIT;
     return mpi_errno;
   fn_fail:
+    if (win_ptr && *win_ptr)
+        win_finalize(win_ptr);
     goto fn_exit;
 }

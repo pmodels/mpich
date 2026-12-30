@@ -138,9 +138,9 @@ request, the netmod for a remote one, and both when it is not known.
 
 Polling only the request's VCI is not always enough: the messages that
 complete a request may arrive on another VCI. For example, MPIDIG active
-messages for RMA use VCI 0 (`MPIDIG_wait_am_acc`, `ch4_impl.h`). So, every
-so often, a call does *global progress*: it polls every implicit VCI
-(`0 .. n_vcis - 1`) instead of those in `state`.
+messages for RMA use the VCI of the window (`am_vci`). So, every so often, a
+call does *global progress*: it polls every implicit VCI (`0 .. n_vcis - 1`)
+instead of those in `state`.
 
 There is no global progress with a single implicit VCI (`n_vcis == 1`), or
 when `state` holds a single explicit VCI.

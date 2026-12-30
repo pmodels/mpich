@@ -284,7 +284,6 @@ typedef struct {
     uint64_t max_atomic_count;
     uint64_t max_compare_atomic_count;
     uint64_t max_fetch_atomic_count;
-    bool mpi_acc_valid;
 } MPIDI_OFI_atomic_valid_t;
 
 typedef struct MPIDI_OFI_cq_list_t {
@@ -416,7 +415,6 @@ typedef struct {
     unsigned enable_tagged:1;
     unsigned enable_am:1;
     unsigned enable_rma:1;
-    unsigned enable_atomics:1;
     unsigned enable_pt2pt_nopack:1;
     unsigned enable_triggered:1;
     unsigned enable_hmem:1;
@@ -424,6 +422,9 @@ typedef struct {
     unsigned enable_data_auto_progress:1;
     unsigned enable_control_auto_progress:1;
     unsigned require_rdm:1;
+    unsigned have_atomics:1;    /* the selected provider has FI_ATOMICS */
+
+    uint64_t atomic_order;      /* MPIDI_OFI_ATOMIC_ORDER_FLAGS granted by the selected provider */
 
     int max_endpoints;
     int max_endpoints_bits;
@@ -515,15 +516,6 @@ typedef struct {
     MPIDI_OFI_capabilities_t settings;
 #endif
 } MPIDI_OFI_global_t;
-
-typedef struct MPIDI_OFI_win_acc_hint {
-    uint64_t dtypes_max_count[MPIDI_OFI_DT_MAX];        /* translate CH4 which_accumulate_ops hints to
-                                                         * atomicity support of all OFI datatypes. A datatype
-                                                         * is supported only when all enabled ops are valid atomic
-                                                         * provided by the OFI provider (recorded in MPIDI_OFI_global.win_op_table).
-                                                         * Invalid <dtype, op> defined in MPI standard are excluded.
-                                                         * This structure is prepared at window creation time. */
-} MPIDI_OFI_win_acc_hint_t;
 
 enum {
     MPIDI_OFI_PUT,
