@@ -39,6 +39,10 @@ extern const char **MPIR_Csel_condition_names;
 extern bool *MPIR_Csel_condition_has_thresh;
 extern int *MPIR_Coll_algo_counters;
 
+/* a general algorithm counts itself; the generated wrappers count the others */
+#define MPIR_COLL_COUNT_ALGO(name) \
+    MPIR_Coll_algo_counters[MPII_CSEL_CONTAINER_TYPE__ALGORITHM__##name]++
+
 int MPIR_Csel_load_file(const char *json_file);
 int MPIR_Csel_load_buf(const char *json_str);
 int MPIR_Csel_free(void);
