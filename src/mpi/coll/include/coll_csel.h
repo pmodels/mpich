@@ -420,6 +420,10 @@ MPL_STATIC_INLINE_PREFIX bool MPIR_Csel_ccl_supported(MPIR_Csel_coll_sig_s * col
 #endif
 }
 
+/* in src/mpid/common/ucc; without UCC, the check is always false and the algorithm is an error */
+bool MPIDI_common_ucc_check(MPIR_Csel_coll_sig_s * coll_sig, bool * is_comm_const);
+int MPIDI_common_ucc_coll(MPIR_Csel_coll_sig_s * coll_sig, MPII_Csel_container_s * cnt);
+
 #include "coll_autogen.h"
 
 #endif /* COLL_CSEL_H_INCLUDED */

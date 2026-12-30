@@ -152,6 +152,8 @@ restrictions:
     9  - gpu_local:                MPIR_Csel_is_gpu_local
     10 - gpu_coll:                 MPIR_Csel_is_gpu_coll
     11 - ccl_supported:            MPIR_Csel_ccl_supported
+    # the comm has a ucc_team, and UCC has the collective, datatype and op
+    12 - ucc_check:                MPIDI_common_ucc_check
 
 conditions:
     comm_size(thresh):      MPIR_Csel_comm_size
@@ -168,6 +170,10 @@ general:
         cvar_value: nb
         colls: barrier, bcast, gather, gatherv, scatter, scatterv, allgather, allgatherv, alltoall, alltoallv, alltoallw, reduce, allreduce, reduce_scatter, reduce_scatter_block, scan, exscan, neighbor_allgather, neighbor_allgatherv, neighbor_alltoall, neighbor_alltoallv, neighbor_alltoallw
         inner: i$coll-intra@comm
+    MPIDI_common_ucc_coll
+        cvar_value: ucc
+        colls: barrier, bcast, gather, gatherv, scatter, scatterv, allgather, allgatherv, alltoall, alltoallv, reduce, allreduce, reduce_scatter, reduce_scatter_block
+        restrictions: ucc_check
 
 # ----
 barrier-intra:

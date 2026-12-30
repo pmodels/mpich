@@ -3,6 +3,10 @@
 ## SPDX-License-Identifier: Apache-2.0
 ##
 
+# always built: the collective selection refers to its functions in every build
+mpi_core_sources += \
+    src/mpid/common/ucc/mpid_ucc_coll.c
+
 if BUILD_UCC
 
 mpi_core_sources +=  \
