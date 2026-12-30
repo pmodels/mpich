@@ -329,7 +329,7 @@ static void av_insert(MPIDI_av_entry_t * av, MPIR_Lpid lpid, const MPIDI_SOCK_na
 {
     if (MPIDI_SOCK_AV(av).name.port == 0) {
         MPIDI_SOCK_AV(av).name = *name;
-        MPIDI_SOCK_AV(av).conn = NULL;
+        MPIDI_SOCK_AV(av).peer = NULL;
         MPIDIU_upidhash_add(name, sizeof(MPIDI_SOCK_name_t), lpid);
     }
 }

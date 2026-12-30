@@ -48,11 +48,11 @@ typedef struct {
     int reserved;               /* zero; leaves no padding, which a struct copy may not copy */
 } MPIDI_SOCK_name_t;
 
-struct MPIDI_SOCK_conn;
+struct MPIDI_SOCK_peer;
 
 typedef struct {
     MPIDI_SOCK_name_t name;
-    struct MPIDI_SOCK_conn *conn;       /* outgoing connection, NULL until the first send */
+    struct MPIDI_SOCK_peer *peer;       /* NULL until the first send */
 } MPIDI_SOCK_addr_t;
 
 typedef struct {

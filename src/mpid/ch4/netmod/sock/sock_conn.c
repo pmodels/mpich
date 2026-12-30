@@ -11,6 +11,7 @@
 #include <netinet/tcp.h>
 
 static int add_conn(int fd, bool is_outgoing, MPIDI_SOCK_conn_t ** conn_p);
+static int set_nodelay(int fd);
 static int send_hello(int fd);
 
 int MPIDI_SOCK_set_nonblock(int fd)
@@ -55,13 +56,19 @@ int MPIDI_SOCK_conn_init(void)
     goto fn_exit;
 }
 
-/* Close all connections and free the poll array */
+/* Close all connections, free the poll array and the peers */
 int MPIDI_SOCK_conn_finalize(void)
 {
     for (int i = 1; i < MPIDI_SOCK_global.num_pollfds; i++) {
         MPIDI_SOCK_conn_t *conn = MPIDI_SOCK_global.conns[i];
         MPIDI_SOCK_conn_close(conn);
         MPL_free(conn);
+    }
+
+    MPIDI_SOCK_peer_t *peer, *tmp;
+    HASH_ITER(hh, MPIDI_SOCK_global.peers, peer, tmp) {
+        HASH_DEL(MPIDI_SOCK_global.peers, peer);
+        MPL_free(peer);
     }
     MPL_free(MPIDI_SOCK_global.pollfds);
     MPL_free(MPIDI_SOCK_global.conns);
@@ -70,6 +77,42 @@ int MPIDI_SOCK_conn_finalize(void)
     MPIDI_SOCK_global.num_pollfds = 0;
 
     return MPI_SUCCESS;
+}
+
+/* Find the peer of a name, creating it if it is new */
+int MPIDI_SOCK_peer_get(const MPIDI_SOCK_name_t * name, MPIDI_SOCK_peer_t ** peer_p)
+{
+    int mpi_errno = MPI_SUCCESS;
+
+    MPIDI_SOCK_peer_t *peer;
+    HASH_FIND(hh, MPIDI_SOCK_global.peers, name, sizeof(MPIDI_SOCK_name_t), peer);
+    if (!peer) {
+        peer = MPL_calloc(1, sizeof(MPIDI_SOCK_peer_t), MPL_MEM_ADDRESS);
+        MPIR_ERR_CHKANDJUMP(!peer, mpi_errno, MPI_ERR_OTHER, "**nomem");
+        peer->name = *name;
+        HASH_ADD(hh, MPIDI_SOCK_global.peers, name, sizeof(MPIDI_SOCK_name_t), peer,
+                 MPL_MEM_ADDRESS);
+    }
+    *peer_p = peer;
+
+  fn_exit:
+    return mpi_errno;
+  fn_fail:
+    goto fn_exit;
+}
+
+/* Poll for input unless reading is paused, and for output while there is
+ * something to write */
+void MPIDI_SOCK_conn_update_events(MPIDI_SOCK_conn_t * conn)
+{
+    short events = 0;
+    if (!conn->recv_paused) {
+        events |= POLLIN;
+    }
+    if (conn->sendq_head) {
+        events |= POLLOUT;
+    }
+    MPIDI_SOCK_global.pollfds[conn->poll_idx].events = events;
 }
 
 /* Close the socket of a connection. The connection keeps its slot in the poll
@@ -120,16 +163,20 @@ static int add_conn(int fd, bool is_outgoing, MPIDI_SOCK_conn_t ** conn_p)
 
     conn->fd = fd;
     conn->is_outgoing = is_outgoing;
-    conn->recv_state = MPIDI_SOCK_RECV_HELLO;
-    conn->recv_need = sizeof(MPIDI_SOCK_hello_t);
+    if (is_outgoing) {
+        conn->recv_state = MPIDI_SOCK_RECV_HDR;
+        conn->recv_need = sizeof(MPIDI_SOCK_am_header_t);
+    } else {
+        conn->recv_state = MPIDI_SOCK_RECV_HELLO;
+        conn->recv_need = sizeof(MPIDI_SOCK_hello_t);
+    }
 
     int idx = MPIDI_SOCK_global.num_pollfds++;
     conn->poll_idx = idx;
     MPIDI_SOCK_global.conns[idx] = conn;
     MPIDI_SOCK_global.pollfds[idx].fd = fd;
-    /* an outgoing connection is polled for POLLOUT only while its send queue is not empty */
-    MPIDI_SOCK_global.pollfds[idx].events = is_outgoing ? 0 : POLLIN;
     MPIDI_SOCK_global.pollfds[idx].revents = 0;
+    MPIDI_SOCK_conn_update_events(conn);
 
     *conn_p = conn;
 
@@ -137,6 +184,23 @@ static int add_conn(int fd, bool is_outgoing, MPIDI_SOCK_conn_t ** conn_p)
     return mpi_errno;
   fn_fail:
     MPL_free(conn);
+    goto fn_exit;
+}
+
+/* Messages are written in one piece, don't delay them */
+static int set_nodelay(int fd)
+{
+    int mpi_errno = MPI_SUCCESS;
+    char strerrbuf[MPIR_STRERROR_BUF_SIZE] ATTRIBUTE((unused));
+
+    int one = 1;
+    int ret = setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
+    MPIR_ERR_CHKANDJUMP2(ret != 0, mpi_errno, MPI_ERR_OTHER, "**setsockopt", "**setsockopt %s %d",
+                         MPIR_Strerror(errno, strerrbuf, MPIR_STRERROR_BUF_SIZE), errno);
+
+  fn_exit:
+    return mpi_errno;
+  fn_fail:
     goto fn_exit;
 }
 
@@ -148,6 +212,7 @@ static int send_hello(int fd)
     memset(&hello, 0, sizeof(hello));
     hello.magic = MPIDI_SOCK_HELLO_MAGIC;
     hello.version = MPIDI_SOCK_HELLO_VERSION;
+    hello.name = MPIDI_SOCK_global.name;
 
     const char *p = (const char *) &hello;
     size_t left = sizeof(hello);
@@ -165,19 +230,19 @@ static int send_hello(int fd)
     return 0;
 }
 
-/* Open the outgoing connection to a process.
+/* Open a connection to a process and make it the one we send on.
  *
  * The connect is blocking. It completes once the connection is in the listen
  * queue of the peer, so it does not depend on the peer calling accept. The
  * hello message is written before the socket is made non-blocking; it always
  * fits in the empty socket buffer. */
-int MPIDI_SOCK_conn_connect(MPIDI_av_entry_t * av, MPIDI_SOCK_conn_t ** conn_p)
+int MPIDI_SOCK_conn_connect(MPIDI_SOCK_peer_t * peer)
 {
     int mpi_errno = MPI_SUCCESS;
     char strerrbuf[MPIR_STRERROR_BUF_SIZE] ATTRIBUTE((unused));
     int fd = -1;
 
-    MPIDI_SOCK_name_t *name = &MPIDI_SOCK_AV(av).name;
+    MPIDI_SOCK_name_t *name = &peer->name;
     MPIR_ERR_CHKANDJUMP(name->port == 0, mpi_errno, MPI_ERR_OTHER, "**ch4_sock_noaddr");
 
     fd = MPL_socket();
@@ -187,9 +252,11 @@ int MPIDI_SOCK_conn_connect(MPIDI_av_entry_t * av, MPIDI_SOCK_conn_t ** conn_p)
     char addr_str[MPIDI_SOCK_PEER_STR_LEN - 16];
     MPL_sockaddr_to_str(&name->saddr, addr_str, sizeof(addr_str));
 
+    /* MPL_connect writes the port into the address; keep name, a hash key, intact */
+    MPL_sockaddr_t saddr = name->saddr;
     int ret;
     do {
-        ret = MPL_connect(fd, &name->saddr, name->port);
+        ret = MPL_connect(fd, &saddr, name->port);
     } while (ret != 0 && errno == EINTR);
     if (ret == 0) {
         ret = send_hello(fd);
@@ -202,18 +269,16 @@ int MPIDI_SOCK_conn_connect(MPIDI_av_entry_t * av, MPIDI_SOCK_conn_t ** conn_p)
 
     mpi_errno = MPIDI_SOCK_set_nonblock(fd);
     MPIR_ERR_CHECK(mpi_errno);
-
-    /* messages are written in one piece, don't delay them */
-    int one = 1;
-    ret = setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &one, sizeof(one));
-    MPIR_ERR_CHKANDJUMP2(ret != 0, mpi_errno, MPI_ERR_OTHER, "**setsockopt", "**setsockopt %s %d",
-                         MPIR_Strerror(errno, strerrbuf, MPIR_STRERROR_BUF_SIZE), errno);
-
-    mpi_errno = add_conn(fd, true, conn_p);
+    mpi_errno = set_nodelay(fd);
     MPIR_ERR_CHECK(mpi_errno);
-    snprintf((*conn_p)->peer, MPIDI_SOCK_PEER_STR_LEN, "%s port %d", addr_str, name->port);
 
-    MPIDI_SOCK_AV(av).conn = *conn_p;
+    MPIDI_SOCK_conn_t *conn;
+    mpi_errno = add_conn(fd, true, &conn);
+    MPIR_ERR_CHECK(mpi_errno);
+    snprintf(conn->peer_str, MPIDI_SOCK_PEER_STR_LEN, "%s port %d", addr_str, name->port);
+
+    conn->peer = peer;
+    peer->conn = conn;
 
   fn_exit:
     return mpi_errno;
@@ -249,13 +314,15 @@ int MPIDI_SOCK_conn_accept(void)
 
         mpi_errno = MPIDI_SOCK_set_nonblock(fd);
         MPIR_ERR_CHECK(mpi_errno);
+        mpi_errno = set_nodelay(fd);
+        MPIR_ERR_CHECK(mpi_errno);
 
         MPIDI_SOCK_conn_t *conn;
         mpi_errno = add_conn(fd, false, &conn);
         MPIR_ERR_CHECK(mpi_errno);
         /* the connection owns fd now */
         fd = -1;
-        MPL_sockaddr_to_str(&addr, conn->peer, MPIDI_SOCK_PEER_STR_LEN);
+        MPL_sockaddr_to_str(&addr, conn->peer_str, MPIDI_SOCK_PEER_STR_LEN);
     }
 
   fn_exit:
@@ -264,5 +331,50 @@ int MPIDI_SOCK_conn_accept(void)
     if (fd >= 0) {
         close(fd);
     }
+    goto fn_exit;
+}
+
+/* The hello of an accepted connection names the process that connected. Make
+ * the connection the one we send on to that process, unless we already have
+ * one: then both processes connected at the same time, and the connection made
+ * by the process with the lower name is kept. Both processes come to the same
+ * decision when each reads the hello of the other. */
+int MPIDI_SOCK_conn_hello(MPIDI_SOCK_conn_t * conn, const MPIDI_SOCK_name_t * name)
+{
+    int mpi_errno = MPI_SUCCESS;
+
+    int cmp = memcmp(&MPIDI_SOCK_global.name, name, sizeof(MPIDI_SOCK_name_t));
+    if (cmp == 0) {
+        /* we connected to ourselves; this end only receives */
+        goto fn_exit;
+    }
+
+    MPIDI_SOCK_peer_t *peer;
+    mpi_errno = MPIDI_SOCK_peer_get(name, &peer);
+    MPIR_ERR_CHECK(mpi_errno);
+    conn->peer = peer;
+
+    MPIDI_SOCK_conn_t *own = peer->conn;
+    if (!own) {
+        peer->conn = conn;
+    } else if (!own->is_outgoing) {
+        /* not expected: the peer connected a second time. Only receive on it. */
+    } else if (cmp < 0) {
+        /* ours is kept, the peer will switch to it */
+        conn->is_loser = true;
+    } else {
+        /* the peer's is kept: end ours and switch */
+        mpi_errno = MPIDI_SOCK_conn_send(own, MPIDI_SOCK_SWITCH_HANDLER_ID, NULL, 0, NULL, 0,
+                                         NULL, 0, 0, NULL);
+        MPIR_ERR_CHECK(mpi_errno);
+        peer->conn = conn;
+        mpi_errno = MPIDI_SOCK_conn_send(conn, MPIDI_SOCK_SWITCHED_HANDLER_ID, NULL, 0, NULL, 0,
+                                         NULL, 0, 0, NULL);
+        MPIR_ERR_CHECK(mpi_errno);
+    }
+
+  fn_exit:
+    return mpi_errno;
+  fn_fail:
     goto fn_exit;
 }

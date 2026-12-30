@@ -259,16 +259,16 @@ int MPIDI_SOCK_insert_upid(MPIR_Lpid lpid, const char *upid, int upid_len)
     if (is_dynamic) {
         /* dynamic entry */
         memcpy(&MPIDI_SOCK_AV(av).name, upid, sizeof(MPIDI_SOCK_name_t));
-        MPIDI_SOCK_AV(av).conn = NULL;
+        MPIDI_SOCK_AV(av).peer = NULL;
     } else if (MPIDI_SOCK_AV(av).name.port == 0) {
         /* new av entry */
         MPIDI_av_entry_t *dynamic_av = MPIDIU_find_dynamic_av(upid, upid_len);
         if (dynamic_av) {
-            /* just copy it over, including the connection if there is one */
+            /* just copy it over, including the peer if there is one */
             MPIDI_SOCK_AV(av) = MPIDI_SOCK_AV(dynamic_av);
         } else {
             memcpy(&MPIDI_SOCK_AV(av).name, upid, sizeof(MPIDI_SOCK_name_t));
-            MPIDI_SOCK_AV(av).conn = NULL;
+            MPIDI_SOCK_AV(av).peer = NULL;
         }
         MPIDIU_upidhash_add(upid, upid_len, lpid);
     } else {
