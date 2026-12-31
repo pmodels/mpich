@@ -636,6 +636,25 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_init_get_source(uint64_t match_bits)
     return ((int) ((match_bits & MPIDI_OFI_SOURCE_MASK) >> MPIDI_OFI_TAG_BITS));
 }
 
+/* The vci of a stream is chosen by the user, so an MPI_ANY_SOURCE receive learns the source vci
+ * only when it is matched. Update vci_remote, where the ack or cts is sent. */
+MPL_STATIC_INLINE_PREFIX void MPIDI_OFI_stream_update_source(MPIR_Request * rreq)
+{
+    MPIR_Comm *comm = rreq->comm;
+    if (likely(comm->stream_comm_type == MPIR_STREAM_COMM_NONE)) {
+        return;
+    }
+
+    if (comm->stream_comm_type == MPIR_STREAM_COMM_SINGLE) {
+        int vci_src = comm->stream_comm.single.vci_table[rreq->status.MPI_SOURCE];
+        int vci_dst = comm->stream_comm.single.vci_table[comm->rank];
+        /* if both are MPIX_STREAM_NULL, the vcis are implicit */
+        if (vci_src != 0 || vci_dst != 0) {
+            MPIDI_OFI_REQUEST(rreq, vci_remote) = vci_src;
+        }
+    }
+}
+
 MPL_STATIC_INLINE_PREFIX MPIR_Request *MPIDI_OFI_context_to_request(void *context)
 {
     char *base = (char *) context;
