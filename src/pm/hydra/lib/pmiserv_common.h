@@ -41,6 +41,7 @@ enum HYD_pmcd_cmd {
     CMD_PMI,
     CMD_STDOUT,
     CMD_STDERR,
+    CMD_STDIN_ACK,      /* CMD_STDIN data is consumed, ready for more */
     CMD_PROCESS_TERMINATED
 };
 

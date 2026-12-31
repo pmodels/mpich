@@ -108,6 +108,8 @@ const char *HYD_pmcd_cmd_name(int cmd)
             return "CMD_STDOUT";
         case CMD_STDERR:
             return "CMD_STDERR";
+        case CMD_STDIN_ACK:
+            return "CMD_STDIN_ACK";
         case CMD_PROCESS_TERMINATED:
             return "CMD_PROCESS_TERMINATED";
         default:

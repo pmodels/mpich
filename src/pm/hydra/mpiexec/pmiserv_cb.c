@@ -224,6 +224,12 @@ HYD_status HYD_pmcd_pmiserv_send_signal(struct HYD_proxy *proxy, int signum)
     goto fn_exit;
 }
 
+/* Called when stdin is readable. Read what is available, up to the buffer size, send it
+ * to the proxy, and wait for the proxy to reply CMD_STDIN_ACK before reading more, so we
+ * never read ahead of the process by more than a buffer. Stdin is deregistered to pause
+ * the reading, and registered again on CMD_STDIN_ACK. At EOF, send an empty CMD_STDIN,
+ * which has no reply.
+ */
 static HYD_status stdin_cb(int fd, HYD_event_t events, void *userp)
 {
     HYD_status status = HYD_SUCCESS;
@@ -236,6 +242,15 @@ static HYD_status stdin_cb(int fd, HYD_event_t events, void *userp)
     int pgid = 0, proxy_id = 0;
     pg = PMISERV_pg_by_id(pgid);
     proxy = &pg->proxy_list[proxy_id];
+
+    /* pause until CMD_STDIN_ACK */
+    status = HYDT_dmx_deregister_fd(STDIN_FILENO);
+    HYDU_ERR_POP(status, "unable to deregister STDIN\n");
+
+    if (proxy->control_fd == HYD_FD_CLOSED) {
+        /* the processes reading stdin have exited */
+        goto fn_exit;
+    }
 
     char *buf;
     /* Are we sure HYD_TMPBUF_SIZE (64k) is sufficient? */
@@ -250,12 +265,20 @@ static HYD_status stdin_cb(int fd, HYD_event_t events, void *userp)
     struct HYD_pmcd_hdr hdr;
     HYD_pmcd_init_header(&hdr);
     hdr.cmd = CMD_STDIN;
-    send_hdr_downstream(proxy, &hdr, buf, count);
-    HYDU_ERR_POP(status, "error writing to control socket\n");
+    hdr.pgid = proxy->pgid;
+    hdr.proxy_id = proxy->proxy_id;
+    hdr.buflen = count;
 
-    if (!count) {
-        status = HYDT_dmx_deregister_fd(STDIN_FILENO);
-        HYDU_ERR_POP(status, "unable to deregister STDIN\n");
+    /* The proxy may have exited if the application did not read all its stdin. It is
+     * not an error, and its exit status is yet to be read from the control socket. */
+    int sent, proxy_closed;
+    status = HYDU_sock_write_nosigpipe(proxy->control_fd, &hdr, sizeof(hdr), &sent, &proxy_closed,
+                                       HYDU_SOCK_COMM_MSGWAIT);
+    HYDU_ERR_POP(status, "error writing to control socket\n");
+    if (count && !proxy_closed) {
+        status = HYDU_sock_write_nosigpipe(proxy->control_fd, buf, count, &sent, &proxy_closed,
+                                           HYDU_SOCK_COMM_MSGWAIT);
+        HYDU_ERR_POP(status, "error writing to control socket\n");
     }
 
     MPL_free(buf);
@@ -386,6 +409,10 @@ static HYD_status control_cb(int fd, HYD_event_t events, void *userp)
         HYDU_ERR_POP(status, "error in the UI defined callback\n");
 
         MPL_free(buf);
+    } else if (hdr.cmd == CMD_STDIN_ACK) {
+        int fd_stdin = STDIN_FILENO;
+        status = HYDT_dmx_register_fd(1, &fd_stdin, HYD_POLLIN, proxy, stdin_cb);
+        HYDU_ERR_POP(status, "unable to register fd\n");
     } else if (hdr.cmd == CMD_PROCESS_TERMINATED) {
         int terminated_rank = hdr.u.data;
         if (HYD_server_info.user_global.auto_cleanup == 0) {
