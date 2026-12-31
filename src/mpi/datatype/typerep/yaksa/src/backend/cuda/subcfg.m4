@@ -326,6 +326,12 @@ if test "${have_cuda}" = "yes" ; then
     done
     AC_SUBST(CUDA_GENCODE)
 
+    # nvcc does not accept the visibility flag, pass it to the host compiler
+    if test -n "${YAKSA_VISIBILITY_CFLAGS}" ; then
+        NVCC_VISIBILITY_FLAGS="-Xcompiler ${YAKSA_VISIBILITY_CFLAGS}"
+    fi
+    AC_SUBST(NVCC_VISIBILITY_FLAGS)
+
     if test -z "${CUDA_GENCODE}" ; then
         AC_MSG_ERROR([--with-cuda-sm not specified; either specify it or disable cuda support])
     fi
