@@ -80,6 +80,7 @@ typedef struct {
     bool roundrobin_cmdq;
     /* Output */
     bool enable_ipc;
+    bool enable_host_mmap;      /* ZE: device memory can be mmap'd to host for fast_memcpy */
     bool ipc_handle_need_destroy;       /* default false; set to true in MPL_ze_set_fds (drmfd path) */
     MPL_gpu_ipc_handle_type_t ipc_handle_type;
 } MPL_gpu_info_t;
