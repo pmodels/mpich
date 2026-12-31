@@ -343,7 +343,7 @@ void ADIOI_OneSidedWriteAggregation(ADIO_File fd,
         coll_bufsize = stripeSize;
 
 #ifdef ROMIO_GPFS
-    if (romio_pthreadio == 1) {
+    if (romio_pthreadio) {
         /* split buffer in half for a kind of double buffering with the threads */
         coll_bufsize = (ADIO_Offset) (fd->hints->cb_buffer_size / 2);
     }
@@ -1720,7 +1720,7 @@ void ADIOI_OneSidedReadAggregation(ADIO_File fd,
 
     int coll_bufsize = fd->hints->cb_buffer_size;
 #ifdef ROMIO_GPFS
-    if (romio_pthreadio == 1) {
+    if (romio_pthreadio) {
         /* split buffer in half for a kind of double buffering with the threads */
         coll_bufsize = fd->hints->cb_buffer_size / 2;
     }

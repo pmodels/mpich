@@ -118,18 +118,39 @@ cvars:
     - name        : MPIR_CVAR_ROMIO_PTHREADIO
       alt-env     : ROMIO_PTHREADIO
       category    : ROMIO
-      type        : boolean
-      default     : false
+      type        : int
+      default     : 0
       class       : none
       verbosity   : MPI_T_VERBOSITY_USER_BASIC
       scope       : MPI_T_SCOPE_ALL_EQ
       description : >-
         Enables a very simple form of asynchronous I/O in two-phase
-        collective writes: a pthread does the writes of one round while the
+        collective writes: pthreads do the writes of earlier rounds while the
         main thread does the data aggregation of the next - useful for large
         files where multiple rounds are required (more than cb_buffer_size of
-        data per aggregator). The user must ensure there is hardware resource
-        available for the thread to run.
+        data per aggregator). 0 disables it. N > 0 keeps up to N writes in
+        flight (at most 16), each from its own buffer, so an aggregator needs
+        N + 1 collective buffers. 1 overlaps one write with the next round.
+        The generic and Lustre drivers support N > 1; the other paths treat
+        any N > 0 as 1. The generic and Lustre drivers also scatter the
+        received data with threads, see MPIR_CVAR_ROMIO_PTHREADIO_SCATTER.
+        The user must ensure there is hardware resource available for the
+        threads to run.
+
+    - name        : MPIR_CVAR_ROMIO_PTHREADIO_SCATTER
+      alt-env     : ROMIO_PTHREADIO_SCATTER
+      category    : ROMIO
+      type        : int
+      default     : 2
+      class       : none
+      verbosity   : MPI_T_VERBOSITY_USER_BASIC
+      scope       : MPI_T_SCOPE_ALL_EQ
+      description : >-
+        With MPIR_CVAR_ROMIO_PTHREADIO > 0, in two-phase collective writes of
+        the generic and Lustre drivers, receive fragmented exchange data
+        contiguously into a staging buffer and copy it into the collective
+        buffer with this many threads (at most 16), instead of unpacking it
+        in the aggregator's main thread. 0 disables it.
 
 === END_MPI_T_CVAR_INFO_BLOCK ===
 */
@@ -141,6 +162,7 @@ int romio_onesided_always_rmw;
 int romio_onesided_inform_rmw;
 int romio_tunegather;
 int romio_pthreadio;
+int romio_pthreadio_scatter;
 
 #ifndef ROMIO_INSIDE_MPICH
 static int get_env_int(const char *name, int dflt)
@@ -160,6 +182,7 @@ void ad_get_env_vars(void)
     romio_onesided_inform_rmw = MPIR_CVAR_ROMIO_ONESIDED_INFORM_RMW;
     romio_tunegather = MPIR_CVAR_ROMIO_TUNEGATHER;
     romio_pthreadio = MPIR_CVAR_ROMIO_PTHREADIO;
+    romio_pthreadio_scatter = MPIR_CVAR_ROMIO_PTHREADIO_SCATTER;
 #else
     romio_write_aggmethod = get_env_int("ROMIO_WRITE_AGGMETHOD", 0);
     romio_read_aggmethod = get_env_int("ROMIO_READ_AGGMETHOD", 0);
@@ -168,7 +191,12 @@ void ad_get_env_vars(void)
     romio_onesided_inform_rmw = get_env_int("ROMIO_ONESIDED_INFORM_RMW", 0);
     romio_tunegather = get_env_int("ROMIO_TUNEGATHER", 1);
     romio_pthreadio = get_env_int("ROMIO_PTHREADIO", 0);
+    romio_pthreadio_scatter = get_env_int("ROMIO_PTHREADIO_SCATTER", 2);
 #endif
+    if (romio_pthreadio < 0)
+        romio_pthreadio = 0;
+    if (romio_pthreadio_scatter < 0)
+        romio_pthreadio_scatter = 0;
     if (romio_onesided_always_rmw)
         romio_onesided_no_rmw = 1;
 }

@@ -35,6 +35,7 @@ extern int romio_onesided_always_rmw;
 extern int romio_onesided_inform_rmw;
 extern int romio_tunegather;
 extern int romio_pthreadio;
+extern int romio_pthreadio_scatter;
 
 /* set the tuning variables from the CVARs */
 void ad_get_env_vars(void);
