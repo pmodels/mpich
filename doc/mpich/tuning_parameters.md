@@ -1054,6 +1054,10 @@ disable IPC.
 ZE shareable IPC handle, it can be `drmfd` (the default) which uses device
 fd-based shareable IPC handle, or `pidfd`, which uses an implementation
 based on pidfd_getfd syscall (only available after Linux kernel 5.6.0).
+If MPICH is built without the libdrm headers, `pidfd` is used in place of
+`drmfd`. `pidfd` also needs ptrace permission between the local processes
+(e.g. `kernel.yama.ptrace_scope=0`); if it does not work, GPU IPC is
+disabled with a warning.
 
 * `MPIR_CVAR_CH4_IPC_GPU_ENGINE_TYPE`: select engine type to do the IPC
 copying, can be 0|1|2|auto. Default is using main copy engine. "auto"

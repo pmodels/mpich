@@ -2304,10 +2304,10 @@ Used in functions: `MPIDI_XPMEM_get_ipc_attr`
 
 Selects the implementation used for Level Zero shareable IPC handles. It is used during IPC FD communicator bootstrap only when the GPU IPC handle type is shareable FD; the reviewed FD setup path is for Level Zero and also requires multiple local ranks and a communicator that has not already initialized FD sharing. When active, this CVAR selects how shareable IPC handles are obtained for the CH4 GPU IPC path.
 
-* drmfd - default, use device FD-based shareable IPC handles and initialize local FD sharing for eligible shareable-FD GPU IPC use.
-* pidfd - use the `pidfd_getfd` syscall to implement shareable IPC handles.
+* drmfd - default, use device FD-based shareable IPC handles and initialize local FD sharing for eligible shareable-FD GPU IPC use. If MPICH is built without the libdrm headers, `MPID_Init` changes this to pidfd.
+* pidfd - use the `pidfd_getfd` syscall to implement shareable IPC handles. The bootstrap tests the syscall between the local processes, and disables GPU IPC on the node with a warning if it does not work.
 
-Used in functions: `MPIDI_FD_comm_bootstrap`
+Used in functions: `MPID_Init`, `MPIDI_GPU_comm_bootstrap`
 
 ### MPIR_CVAR_CH4_MAX_NUM_PACK_BUFFERS
 

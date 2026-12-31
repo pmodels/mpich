@@ -64,6 +64,10 @@ typedef volatile int MPL_gpu_event_t;
 #define MPL_GPU_DEV_AFFINITY_ENV "ZE_AFFINITY_MASK"
 
 /* ZE specific function */
+/* whether the drmfd shareable IPC handle is compiled in (it needs the libdrm headers) */
+bool MPL_ze_has_drmfd(void);
+/* whether this process is able to duplicate an fd from the process pid */
+bool MPL_ze_test_pidfd(pid_t pid, int remote_fd);
 int MPL_ze_init_device_fds(int *num_fds, int *device_fds, int *bdfs);
 void MPL_ze_set_fds(int num_fds, int *fds, int *bdfs);
 int MPL_ze_ipc_handle_create(const void *ptr, MPL_gpu_device_attr * ptr_attr, int local_dev_id,

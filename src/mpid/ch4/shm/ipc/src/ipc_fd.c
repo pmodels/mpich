@@ -31,14 +31,6 @@ int MPIDI_FD_comm_bootstrap(MPIR_Comm * comm)
 {
     int mpi_errno = MPI_SUCCESS;
 
-    if (MPL_gpu_info.ipc_handle_type != MPL_GPU_IPC_HANDLE_SHAREABLE_FD) {
-        goto fn_exit;
-    }
-
-    if (MPIR_CVAR_CH4_IPC_ZE_SHAREABLE_HANDLE != MPIR_CVAR_CH4_IPC_ZE_SHAREABLE_HANDLE_drmfd) {
-        goto fn_exit;
-    }
-
     MPIR_Comm *node_comm = MPIR_Comm_get_node_comm(comm);
 
     if (node_comm->local_size == 1) {

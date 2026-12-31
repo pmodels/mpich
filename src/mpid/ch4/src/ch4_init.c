@@ -421,6 +421,12 @@ int MPID_Init(int requested, int *provided)
     if (MPIR_CVAR_ENABLE_GPU) {
         bool force_insert = false;
 #ifdef MPL_HAVE_ZE
+        if (MPIR_CVAR_CH4_IPC_ZE_SHAREABLE_HANDLE == MPIR_CVAR_CH4_IPC_ZE_SHAREABLE_HANDLE_drmfd &&
+            !MPL_ze_has_drmfd()) {
+            /* MPIDI_GPU_comm_bootstrap checks whether pidfd works */
+            MPIR_CVAR_CH4_IPC_ZE_SHAREABLE_HANDLE = MPIR_CVAR_CH4_IPC_ZE_SHAREABLE_HANDLE_pidfd;
+        }
+
         /* the drmfd path cannot have duplicate handles from the same buffer, so the
          * handles are always cached */
         if (MPIR_CVAR_CH4_IPC_ZE_SHAREABLE_HANDLE == MPIR_CVAR_CH4_IPC_ZE_SHAREABLE_HANDLE_drmfd) {
