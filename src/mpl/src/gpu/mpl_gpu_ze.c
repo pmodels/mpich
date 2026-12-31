@@ -2304,6 +2304,32 @@ static void sort_bdfs(int n, int *bdfs)
     qsort(bdfs, n, sizeof(int) * 4, compareBDFFn);
 }
 
+bool MPL_ze_has_drmfd(void)
+{
+#ifdef MPL_ENABLE_DRMFD
+    return true;
+#else
+    return false;
+#endif
+}
+
+bool MPL_ze_test_pidfd(pid_t pid, int remote_fd)
+{
+    int pid_fd = syscall(__NR_pidfd_open, pid, 0);
+    if (pid_fd == -1) {
+        return false;
+    }
+
+    int fd = syscall(__NR_pidfd_getfd, pid_fd, remote_fd, 0);
+    close(pid_fd);
+    if (fd == -1) {
+        return false;
+    }
+
+    close(fd);
+    return true;
+}
+
 int MPL_ze_init_device_fds(int *num_fds, int *device_fds, int *bdfs)
 {
     int mpl_err = MPL_SUCCESS;

@@ -326,7 +326,7 @@ int MPIDI_GPU_get_ipc_attr(const void *buf, MPI_Aint count, MPI_Datatype datatyp
         /* if it's not host memory, we cannot do XPMEM or CMA IPC, so set default to SKIP */
         ipc_attr->ipc_type = MPIDI_IPCI_TYPE__SKIP;
     }
-    if (!MPL_gpu_attr_is_dev(&ipc_attr->u.gpu.gpu_attr)) {
+    if (!MPL_gpu_attr_is_dev(&ipc_attr->u.gpu.gpu_attr) || !MPL_gpu_info.enable_ipc) {
         goto fn_exit;
     }
 
