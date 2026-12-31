@@ -111,12 +111,12 @@ static int test_stream_send(MPI_Comm stream_comm, int src_idx, int dst_idx, MPIX
     /* test send/recv */
     if (rank == src) {
         MPI_Request reqs[2];
-        int data = DATA_VAL;
-        mpi_errno = MPIX_Stream_isend(&data, 1, MPI_INT, dst, tag, stream_comm,
+        int send_data = DATA_VAL;
+        mpi_errno = MPIX_Stream_isend(&send_data, 1, MPI_INT, dst, tag, stream_comm,
                                       src_idx, dst_idx, &reqs[0]);
         CHECK_MPI_ERROR;
 
-        data = -1;
+        int data = -1;
         mpi_errno = MPIX_Stream_irecv(&data, 1, MPI_INT, dst, tag, stream_comm,
                                       src_idx, dst_idx, &reqs[1]);
         CHECK_MPI_ERROR;
