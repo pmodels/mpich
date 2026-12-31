@@ -10,7 +10,7 @@ struct rdma_info {
     uint64_t rkeys[];
 };
 
-static MPI_Aint get_chunks_per_nic(MPI_Aint data_sz, int num_nics);
+static MPI_Aint get_chunks_per_nic(MPI_Aint data_sz, MPI_Aint chunk_sz, int num_nics);
 
 /*
  * Return whether we can / want to do MR caching for the given buffer. currently:
@@ -28,8 +28,8 @@ static bool rdma_use_mr_cache(MPL_pointer_attr_t * attr)
         !MPL_gpu_attr_is_host(attr);
 }
 
-static int prepare_rdma_info(const void *buf, MPI_Datatype datatype, MPI_Aint data_sz, int vci,
-                             int access, MPL_pointer_attr_t * attr,
+static int prepare_rdma_info(const void *buf, MPI_Datatype datatype, MPI_Aint data_sz,
+                             MPI_Aint chunk_sz, int vci, int access, MPL_pointer_attr_t * attr,
                              struct fid_mr **mrs, struct rdma_info *hdr)
 {
     int mpi_errno = MPI_SUCCESS;
@@ -56,8 +56,7 @@ static int prepare_rdma_info(const void *buf, MPI_Datatype datatype, MPI_Aint da
             rkeys[i] = 0;
         }
     }
-    MPI_Aint chunks_per_nic = get_chunks_per_nic(data_sz, num_nics);
-    MPI_Aint chunk_sz = MPIR_CVAR_CH4_OFI_PIPELINE_CHUNK_SZ;
+    MPI_Aint chunks_per_nic = get_chunks_per_nic(data_sz, chunk_sz, num_nics);
     MPI_Aint sz_per_nic = chunks_per_nic * chunk_sz;
     for (int i = 0; i < num_nics; i++) {
         MPIDI_OFI_context_t *ctx = &MPIDI_OFI_global.ctx[MPIDI_OFI_get_ctx_index(vci, i)];
@@ -143,9 +142,8 @@ static int release_rdma_mrs(struct fid_mr **mrs, MPL_pointer_attr_t * attr)
 /* utility routine for calculating chunks */
 /* Each nic is assigned with chunks_per_nic chunks. The last nic may have less chunks */
 
-static MPI_Aint get_chunks_per_nic(MPI_Aint data_sz, int num_nics)
+static MPI_Aint get_chunks_per_nic(MPI_Aint data_sz, MPI_Aint chunk_sz, int num_nics)
 {
-    MPI_Aint chunk_sz = MPIR_CVAR_CH4_OFI_PIPELINE_CHUNK_SZ;
     MPI_Aint num_chunks = data_sz / chunk_sz;
     if (chunk_sz * num_chunks < data_sz) {
         num_chunks++;
@@ -163,10 +161,9 @@ static MPI_Aint get_chunks_per_nic(MPI_Aint data_sz, int num_nics)
 }
 
 static void get_chunk_offsets(MPI_Aint chunk_index, int num_nics, MPI_Aint chunks_per_nic,
-                              MPI_Aint data_sz, MPI_Aint * total_offset_out, int *nic_out,
-                              MPI_Aint * nic_offset_out, MPI_Aint * chunk_sz_out)
+                              MPI_Aint chunk_sz, MPI_Aint data_sz, MPI_Aint * total_offset_out,
+                              int *nic_out, MPI_Aint * nic_offset_out, MPI_Aint * chunk_sz_out)
 {
-    MPI_Aint chunk_sz = MPIR_CVAR_CH4_OFI_PIPELINE_CHUNK_SZ;
     if (num_nics == 1) {
         *nic_out = 0;
         *nic_offset_out = *total_offset_out = chunk_index * chunk_sz;

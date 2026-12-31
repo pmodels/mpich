@@ -45,8 +45,8 @@ int MPIDI_OFI_rndvread_send(MPIR_Request * sreq, int tag)
     struct rdma_info *hdr = MPL_malloc(hdr_sz, MPL_MEM_OTHER);
     MPIR_Assertp(hdr);
 
-    mpi_errno = prepare_rdma_info((void *) p->buf, p->datatype, p->data_sz, p->vci_local,
-                                  FI_REMOTE_READ, &p->attr, p->u.send.mrs, hdr);
+    mpi_errno = prepare_rdma_info((void *) p->buf, p->datatype, p->data_sz, p->chunk_sz,
+                                  p->vci_local, FI_REMOTE_READ, &p->attr, p->u.send.mrs, hdr);
     MPIR_ERR_CHECK(mpi_errno);
 
     /* send rdma_info */
@@ -136,7 +136,7 @@ int MPIDI_OFI_rndvread_recv_mrs_event(struct fi_cq_tagged_entry *wc, MPIR_Reques
     }
 
     /* setup chunks */
-    p->u.recv.chunks_per_nic = get_chunks_per_nic(hdr->data_sz, num_nics);
+    p->u.recv.chunks_per_nic = get_chunks_per_nic(hdr->data_sz, p->chunk_sz, num_nics);
     MPL_free(r);
 
     p->u.recv.cur_chunk_index = 0;
@@ -165,7 +165,7 @@ static int rndvread_read_poll(MPIDI_OFI_async_t * thing)
         int nic;
         MPI_Aint total_offset, nic_offset, chunk_sz;
         get_chunk_offsets(p->u.recv.cur_chunk_index, num_nics,
-                          p->u.recv.chunks_per_nic, p->remote_data_sz,
+                          p->u.recv.chunks_per_nic, p->chunk_sz, p->remote_data_sz,
                           &total_offset, &nic, &nic_offset, &chunk_sz);
 
         if (chunk_sz > 0) {

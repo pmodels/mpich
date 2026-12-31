@@ -480,12 +480,16 @@ cvars:
     - name        : MPIR_CVAR_CH4_OFI_PIPELINE_CHUNK_SZ
       category    : CH4_OFI
       type        : int
-      default     : 1048576
+      default     : -1
       class       : none
       verbosity   : MPI_T_VERBOSITY_USER_BASIC
       scope       : MPI_T_SCOPE_LOCAL
       description : >-
-        Specifies the chunk size (in bytes) for pipeline data transfer.
+        Specifies the chunk size (in bytes) for the rendezvous pipeline, RDMA read and RDMA
+        write protocols. A value of -1 (auto), or any value of 0 or less, lets the receiver
+        choose the chunk size for each message, aiming at several chunks per message, up to
+        1 MB. A positive value fixes the chunk size. The chunk buffer pool uses the largest
+        chunk size.
 
     - name        : MPIR_CVAR_CH4_OFI_PIPELINE_NUM_CHUNKS
       category    : CH4_OFI
@@ -1614,7 +1618,7 @@ int MPIDI_OFI_init_per_vci(int vci)
     int mpi_errno = MPI_SUCCESS;
 
     /* Create chunk buffer pool (for pipeline etc.) */
-    mpi_errno = MPIDU_genq_private_pool_create(MPIR_CVAR_CH4_OFI_PIPELINE_CHUNK_SZ,
+    mpi_errno = MPIDU_genq_private_pool_create(MPIDI_OFI_PIPELINE_CHUNK_MAX,
                                                MPIR_CVAR_CH4_OFI_PIPELINE_NUM_CHUNKS,
                                                MPIR_CVAR_CH4_OFI_PIPELINE_MAX_CHUNKS,
                                                host_alloc_registered,

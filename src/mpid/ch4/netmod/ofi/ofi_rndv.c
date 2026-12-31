@@ -38,7 +38,7 @@ static int get_rndv_protocol_efa(bool send_need_pack, bool recv_need_pack, MPI_A
     /* Without packing, generic selection goes to direct, which sends through a single NIC. Use
      * read instead when there is more than a chunk of data, so it can be striped over NICs. */
     if (!send_need_pack && !recv_need_pack && MPIDI_OFI_global.num_nics > 1 &&
-        recv_data_sz > MPIR_CVAR_CH4_OFI_PIPELINE_CHUNK_SZ) {
+        recv_data_sz > MPIDI_OFI_PIPELINE_CHUNK_MAX) {
         return MPIR_CVAR_CH4_OFI_RNDV_PROTOCOL_read;
     }
     return get_rndv_protocol_generic(send_need_pack, recv_need_pack, recv_data_sz);
@@ -85,6 +85,7 @@ struct rndv_cts {
     int am_tag;
     int flag;
     MPI_Aint data_sz;
+    MPI_Aint chunk_sz;          /* for the pipeline, read and write protocols */
 };
 
 /* sender -> receiver */
@@ -95,6 +96,30 @@ struct rndv_info_hdr {
 };
 
 /* ---- receiver side ---- */
+
+/* Rendezvous chunk size. With MPIR_CVAR_CH4_OFI_PIPELINE_CHUNK_SZ at -1 (auto), the receiver
+ * picks it for each message. Each chunk has a large fixed cost, so a message that fits in one
+ * MPIDI_OFI_RNDV_AUTO_CHUNK_MAX chunk goes as a single chunk. A larger message is split into at
+ * most AUTO_NUM_CHUNKS chunks of a power of two, at least AUTO_MIN_CHUNK, since a few large
+ * chunks overlap copies and transfers poorly. */
+#define AUTO_MIN_CHUNK  262144
+#define AUTO_NUM_CHUNKS 8
+
+static MPI_Aint choose_chunk_sz(MPI_Aint data_sz)
+{
+    if (MPIR_CVAR_CH4_OFI_PIPELINE_CHUNK_SZ > 0) {
+        return MPIR_CVAR_CH4_OFI_PIPELINE_CHUNK_SZ;
+    }
+    if (data_sz <= MPIDI_OFI_RNDV_AUTO_CHUNK_MAX) {
+        return MPIDI_OFI_RNDV_AUTO_CHUNK_MAX;
+    }
+
+    MPI_Aint chunk_sz = AUTO_MIN_CHUNK;
+    while (chunk_sz < MPIDI_OFI_RNDV_AUTO_CHUNK_MAX && chunk_sz * AUTO_NUM_CHUNKS < data_sz) {
+        chunk_sz *= 2;
+    }
+    return chunk_sz;
+}
 
 int MPIDI_OFI_recv_rndv_event(int vci, struct fi_cq_tagged_entry *wc, MPIR_Request * rreq)
 {
@@ -170,6 +195,8 @@ int MPIDI_OFI_recv_rndv_event(int vci, struct fi_cq_tagged_entry *wc, MPIR_Reque
         /* mark remote_data_sz as unknown */
         p->remote_data_sz = -1;
     }
+    /* the receiver chooses the chunk size, so both sides split the data the same way */
+    p->chunk_sz = choose_chunk_sz(remote_data_sz > 0 ? MPL_MIN(remote_data_sz, data_sz) : data_sz);
 
     int am_tag = MPIDIG_get_next_am_tag(comm, src_rank);
     p->match_bits = MPIDI_OFI_init_sendtag(comm->recvcontext_id, 0, am_tag) | MPIDI_OFI_AM_SEND;
@@ -183,6 +210,7 @@ int MPIDI_OFI_recv_rndv_event(int vci, struct fi_cq_tagged_entry *wc, MPIR_Reque
     hdr.am_tag = am_tag;
     hdr.flag = MPIDI_OFI_CTS_FLAG__NONE;
     hdr.data_sz = data_sz;
+    hdr.chunk_sz = p->chunk_sz;
     if (recv_need_pack) {
         hdr.flag |= MPIDI_OFI_CTS_FLAG__NEED_PACK;
     }
@@ -238,6 +266,7 @@ int MPIDI_OFI_peek_rndv_event(int vci, struct fi_cq_tagged_entry *wc, MPIR_Reque
         hdr.am_tag = -1;        /* don't issue am_tag_recv yet */
         hdr.flag = MPIDI_OFI_CTS_FLAG__PROBE;
         hdr.data_sz = 0;
+        hdr.chunk_sz = 0;
 
         int context_id = MPIDI_OFI_REQUEST(rreq, context_id);
         int vci_remote = MPIDI_OFI_REQUEST(rreq, vci_remote);
@@ -290,6 +319,7 @@ int MPIDI_OFI_rndv_cts_event(int vci, struct fi_cq_tagged_entry *wc, MPIR_Reques
     MPIDI_OFI_rndv_common_t *p = &MPIDI_OFI_AMREQ_COMMON(sreq);
 
     p->remote_data_sz = hdr->data_sz;
+    p->chunk_sz = hdr->chunk_sz;
     p->match_bits =
         MPIDI_OFI_init_sendtag(sreq->comm->context_id, 0, hdr->am_tag) | MPIDI_OFI_AM_SEND;
 
