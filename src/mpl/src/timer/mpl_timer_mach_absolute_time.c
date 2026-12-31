@@ -4,6 +4,7 @@
  */
 
 #include "mpl.h"
+#include <limits.h>
 
 MPL_SUPPRESS_OSX_HAS_NO_SYMBOLS_WARNING;
 
@@ -86,6 +87,13 @@ int MPL_ticks_per_second(long long int *ticks_per_second)
 
     /* use timebase to convert 1 billion nanoseconds to ticks */
     *ticks_per_second = (1000000000 * info.denom) / info.numer;
+
+    return MPL_SUCCESS;
+}
+
+int MPL_max_ticks(long long int *max_ticks)
+{
+    *max_ticks = LLONG_MAX;
 
     return MPL_SUCCESS;
 }

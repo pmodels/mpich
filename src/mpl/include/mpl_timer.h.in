@@ -227,6 +227,17 @@ int MPL_wtick(double *);
 int MPL_ticks_per_second(long long int *ticks_per_second);
 
 /*@
+  MPL_max_ticks - Provide the largest tick value before the timer rolls over
+
+  Output Parameter:
+. max_ticks - The largest value that 'MPL_wtime_to_ticks' returns.
+
+  Module:
+  Timer
+  @*/
+int MPL_max_ticks(long long int *max_ticks);
+
+/*@
   MPL_wtime_init - Initialize the timer
 
   Note:
