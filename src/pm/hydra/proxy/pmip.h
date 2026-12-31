@@ -49,6 +49,11 @@ struct pmip_downstream {
     int err;
     int in;
 
+    /* stdin data not yet accepted by the process */
+    char *stdin_buf;
+    int stdin_buflen;
+    int stdin_offset;
+
     int pid;
     int exit_status;
 

@@ -14,6 +14,9 @@ static void pg_destructor(void *_elt)
     MPL_free(pg->spawner_kvsname);
     MPL_free(pg->kvsname);
     MPL_free(pg->pmi_process_mapping);
+    for (int i = 0; i < pg->num_procs; i++) {
+        MPL_free(pg->downstreams[i].stdin_buf);
+    }
     MPL_free(pg->downstreams);
     MPL_free(pg->iface_ip_env_name);
     MPL_free(pg->hostname);
