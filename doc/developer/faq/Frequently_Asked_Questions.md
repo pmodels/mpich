@@ -589,16 +589,38 @@ so all processes think they are rank 0.
 
 #### Q: How do I control which ports MPICH uses?
 
-A: The MPIR_CVAR_PORT_RANGE environment variable allows you to
-specify the range of TCP ports to be used by the process manager and the
-MPICH library. Set this variable before starting your application with
-mpiexec. The format of this variable is <low>:<high>. For example, to
-allow the job launcher and MPICH to use ports only between 10000 and
-10100, if you're using the bash shell, you would use:
+A: MPICH opens ports for two separate purposes, and each has its own setting:
+
+| Connections | Setting |
+|---|---|
+| Hydra: between `mpiexec` and its proxies | `MPIEXEC_PORT_RANGE=<low>:<high>` |
+| MPI processes, ch3 (tcp and sock) | `MPICH_PORT_RANGE=<low>:<high>` |
+| MPI processes, ch4:ofi with the tcp provider | `FI_TCP_PORT_LOW_RANGE=<low>` and `FI_TCP_PORT_HIGH_RANGE=<high>` |
+| MPI processes, ch4:ucx over tcp | `UCX_TCP_PORT_RANGE=<low>-<high>` |
+
+Set these variables before starting your application with `mpiexec`. The
+output of `mpichversion` shows which device your MPICH uses.
+
+Hydra also reads `MPICH_PORT_RANGE`, and uses it instead of
+`MPIEXEC_PORT_RANGE` if both are set. With ch3, one variable is therefore
+enough to restrict both kinds of connections to ports between 10000 and 10100:
 
 ```
-export MPIR_CVAR_PORT_RANGE=10000:10100
+export MPICH_PORT_RANGE=10000:10100
 ```
+
+With ch4, set the variables of the network library as well. For example, with
+ch4:ofi and the tcp provider:
+
+```
+export MPIEXEC_PORT_RANGE=10000:10100
+export FI_TCP_PORT_LOW_RANGE=10101
+export FI_TCP_PORT_HIGH_RANGE=10200
+```
+
+Each process needs its own port, so make the range large enough for all the
+processes on a node. Other libfabric providers and UCX transports have their
+own settings, or do not use TCP ports.
 
 #### Q: Why does my MPI program run much slower when I use more processes?
 

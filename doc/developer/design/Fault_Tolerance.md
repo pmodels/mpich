@@ -27,10 +27,14 @@ processes when any process exits abnormally.
 
 Within the application, the most basic code required to take advantage
 of any fault tolerance features is to change the error handler of the
-user's communicators to at least `MPI_ERRORS_RETURN`. At the moment,
-fault tolerance is only implemented for the `ch3:tcp` device. The
-other devices will require some changes in order to correctly return
-errors up through the stack.
+user's communicators to at least `MPI_ERRORS_RETURN`.
+
+This page describes the implementation in ch3 with the tcp netmod, which is
+the only one that covers all the functions below. It is experimental and has
+to be enabled with `MPIR_CVAR_ENABLE_FT=1`. ch4, the default device, only
+supports `MPIX_Comm_get_failed`. See
+[Fault Tolerance in MPICH](../how_to/Fault_Tolerance.md) for the current
+status.
 
 ## Implementation
 

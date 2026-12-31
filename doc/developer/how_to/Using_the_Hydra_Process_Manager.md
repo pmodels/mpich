@@ -153,11 +153,13 @@ Hydra.
 
 - `MPIEXEC_PORT_RANGE` - If this environment variable is defined then
   Hydra will restrict its usage of ports for connecting its various
-  processes to ports in this range. If this variable is not assigned, but
-  `MPICH_PORT_RANGE` **is** assigned, then it will use the range
-  specified by `MPICH_PORT_RANGE` for its ports. Otherwise, it will
-  use whatever ports are assigned to it by the system. Port ranges are
-  given as a pair of integers separated by a colon.
+  processes to ports in this range. Port ranges are given as a pair of
+  integers separated by a colon. If `MPICH_PORT_RANGE` is also defined,
+  Hydra uses that range instead. If neither is defined, it uses whatever
+  ports are assigned to it by the system. `MPIEXEC_PORT_RANGE` does not
+  affect the connections between MPI processes. See
+  [How do I control which ports MPICH uses?](../faq/Frequently_Asked_Questions.md#q-how-do-i-control-which-ports-mpich-uses)
+  for those.
 
 - `HYDRA_PROXY_RETRY_COUNT` - The value of this environment variable
   determines the number of retries a proxy does to establish a connection
