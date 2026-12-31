@@ -1,17 +1,24 @@
 # Fault Tolerance in MPICH
 
-MPICH provides experimental support for fault tolerance through process failure tolerance and checkpointing capabilities. These features are designed for advanced users who need resilient MPI applications.
+MPICH provides experimental support for applications that continue running after a process fails. It is based on the User Level Failure Mitigation (ULFM) proposal and is incomplete. It has not been fully tested, and the behavior may change in future releases.
 
-## Overview
+## Current Status
 
-MPICH supports two main fault tolerance mechanisms:
+The support depends on the device:
 
-1. **Tolerance to Process Failures** - Allows applications to continue running despite failed processes
-2. **Checkpoint and Restart** - Enables saving and restoring application state using BLCR
+| | ch3 (nemesis, tcp) | ch4 |
+|---|---|---|
+| Communication with a failed process returns an error | yes | no |
+| `MPIX_Comm_get_failed` | yes | yes |
+| `MPIX_Comm_failure_ack`, `MPIX_Comm_failure_get_acked` | yes | no, aborts |
+| `MPIX_Comm_revoke` | yes | no, aborts |
+| `MPIX_Comm_shrink`, `MPIX_Comm_agree` | yes | no, aborts |
 
-**Important Note**: The fault tolerance features described here should be considered experimental. They have not been fully tested, and the behavior may change in future releases.
+ch4 is the default device. To use the ch3 support, configure MPICH with `--with-device=ch3`, and set `MPIR_CVAR_ENABLE_FT=1` at runtime. Several of the fault tolerance tests in `test/mpi/ft` are known to fail even with ch3. They are not run by default; configure with `--enable-ft-tests` to enable them.
 
 ## Tolerance to Process Failures
+
+The rest of this section describes the behavior with ch3.
 
 ### Error Handling
 
@@ -23,7 +30,7 @@ MPICH supports two main fault tolerance mechanisms:
 
 ### Process Manager Integration
 
-**PROCESS MANAGER**: If used with the Hydra process manager, Hydra will detect failed processes and notify the MPICH library. Users can query the list of failed processes using `MPIX_Comm_group_failed()`. This function returns a group consisting of the failed processes in the communicator. The function `MPIX_Comm_remote_group_failed()` is provided for querying failed processes in the remote processes of an intercommunicator.
+**PROCESS MANAGER**: If used with the Hydra process manager, Hydra will detect failed processes and notify the MPICH library. Users can query the list of failed processes using `MPIX_Comm_get_failed()`. This function returns a group consisting of the failed processes in the communicator.
 
 Note that Hydra by default will abort the entire application when any process terminates before calling `MPI_Finalize`. In order to allow an application to continue running despite failed processes, you will need to pass the `-disable-auto-cleanup` option to mpiexec.
 
@@ -35,83 +42,12 @@ In the current release, Hydra notifies the MPICH library of failed processes by 
 
 ## Checkpoint and Restart
 
-MPICH supports checkpointing and restart fault-tolerance using BLCR (Berkeley Lab Checkpoint/Restart).
-
-### Configuration
-
-First, you need to have BLCR version 0.8.2 or later installed on your machine. If it's installed in the default system location, you don't need to do anything.
-
-If BLCR is not installed in the default system location, you'll need to tell MPICH's configure where to find it. You might also need to set the LD_LIBRARY_PATH environment variable so that BLCR's shared libraries can be found. In this case add the following options to your configure command:
-
-```bash
---with-blcr=<BLCR_INSTALL_DIR>
-LD_LIBRARY_PATH=<BLCR_INSTALL_DIR>/lib
-```
-
-where `<BLCR_INSTALL_DIR>` is the directory where BLCR has been installed (whatever was specified in --prefix when BLCR was configured).
-
-After it's configured compile as usual (e.g., make; make install).
-
-**Note**: Checkpointing is only supported with the Hydra process manager.
-
-### Verifying Checkpointing Support
-
-Make sure MPICH is correctly configured with BLCR. You can do this using:
-
-```bash
-mpiexec -info
-```
-
-This should display 'BLCR' under 'Checkpointing libraries available'.
-
-### Checkpointing the Application
-
-There are two ways to cause the application to checkpoint:
-
-#### Automatic Periodic Checkpointing
-
-You can ask mpiexec to periodically checkpoint the application using the mpiexec option `-ckpoint-interval` (seconds):
-
-```bash
-mpiexec -ckpointlib blcr -ckpoint-prefix /tmp/app.ckpoint \
-    -ckpoint-interval 3600 -f hosts -n 4 ./app
-```
-
-#### Manual Checkpointing
-
-Alternatively, you can also manually force checkpointing by sending a SIGUSR1 signal to mpiexec.
-
-#### Environment Variables
-
-The checkpoint/restart parameters can also be controlled with the environment variables:
-
-- `HYDRA_CKPOINTLIB`
-- `HYDRA_CKPOINT_PREFIX`
-- `HYDRA_CKPOINT_INTERVAL`
-
-### Restarting from Checkpoint
-
-To restart a process:
-
-```bash
-mpiexec -ckpointlib blcr -ckpoint-prefix /tmp/app.ckpoint -f hosts -n 4 -ckpoint-num <N>
-```
-
-where `<N>` is the checkpoint number you want to restart from.
+MPICH no longer supports checkpointing. The Hydra options for it (`-ckpointlib`, `-ckpoint-prefix`, `-ckpoint-interval` and `-ckpoint-num`) were removed in 2020.
 
 ## Additional Resources
 
-- [MPICH Checkpointing](https://github.com/pmodels/mpich/blob/main/doc/developer/design/Checkpointing.md)
-- BLCR documentation for detailed checkpoint/restart information
-- Hydra process manager documentation for process failure handling
-
-## Limitations and Considerations
-
-- Fault tolerance features are experimental and may change in future releases
-- Checkpointing requires BLCR library and Hydra process manager
-- Process failure tolerance requires specific error handling in application code
-- Performance impact should be considered when enabling fault tolerance features
-- Not all MPI operations may be supported in fault-tolerant mode
+- [Fault tolerance design notes](../design/Fault_Tolerance.md)
+- [Using the Hydra Process Manager](Using_the_Hydra_Process_Manager.md)
 
 ## Examples
 
@@ -142,8 +78,5 @@ int main(int argc, char** argv) {
 
 ```bash
 # Run with auto-cleanup disabled to allow continuation after failures
-mpiexec -disable-auto-cleanup -n 4 ./fault_tolerant_app
-
-# Run with checkpointing enabled
-mpiexec -ckpointlib blcr -ckpoint-prefix /tmp/app -ckpoint-interval 1800 -n 4 ./app
+MPIR_CVAR_ENABLE_FT=1 mpiexec -disable-auto-cleanup -n 4 ./fault_tolerant_app
 ```
