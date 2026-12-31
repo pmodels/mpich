@@ -205,7 +205,8 @@ struct MPIR_Comm {
      * because context_id is non-sequential and can't be used to identify user-level
      * communicators (due to sub-comms). */
     int seq;
-    /* Whether multiple-vci is enabled. This is ONLY inherited in Comm_dup and Comm_split */
+    /* Whether multiple-vci is enabled. This is ONLY inherited in Comm_dup and Comm_split.
+     * Always false in a stream comm, so that MPIX_STREAM_NULL always uses vci 0. */
     bool vcis_enabled;
 
 

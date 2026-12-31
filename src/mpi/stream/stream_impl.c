@@ -274,6 +274,7 @@ int MPIR_Stream_comm_create_impl(MPIR_Comm * comm_ptr, MPIR_Stream * stream_ptr,
     MPIR_ERR_CHECK(mpi_errno);
 
     (*newcomm_ptr)->stream_comm_type = MPIR_STREAM_COMM_SINGLE;
+    (*newcomm_ptr)->vcis_enabled = false;       /* MPIX_STREAM_NULL always uses vci 0 */
     (*newcomm_ptr)->stream_comm.single.stream = stream_ptr;
     (*newcomm_ptr)->stream_comm.single.vci_table = vci_table;
 
@@ -353,6 +354,7 @@ int MPIR_Stream_comm_create_multiplex_impl(MPIR_Comm * comm_ptr,
     MPIR_ERR_CHECK(mpi_errno);
 
     (*newcomm_ptr)->stream_comm_type = MPIR_STREAM_COMM_MULTIPLEX;
+    (*newcomm_ptr)->vcis_enabled = false;       /* MPIX_STREAM_NULL always uses vci 0 */
     (*newcomm_ptr)->stream_comm.multiplex.local_streams = local_streams;
     (*newcomm_ptr)->stream_comm.multiplex.vci_displs = displs;
     (*newcomm_ptr)->stream_comm.multiplex.vci_table = vci_table;

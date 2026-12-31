@@ -25,6 +25,21 @@ communication. It does not cover GPU streams and the enqueue functions.
 
 Streams need the ch4 device with per-VCI locking, which is the default.
 
+## MPIX_STREAM_NULL in a stream communicator
+
+A process can attach `MPIX_STREAM_NULL` instead of a stream. Its operations then
+use VCI 0 with the usual locks, so the rules below for a single thread do not
+apply to them.
+
+It is always VCI 0, even when `MPIR_CVAR_CH4_NUM_VCIS` is larger than 1. Regular
+communicators spread their traffic over these implicit VCIs by hashing, but
+stream communicators turn this off (`vcis_enabled` is false in the
+communicator). A receive with `MPI_ANY_SOURCE` does not know whether the sender
+uses a stream, so both sides can only agree on a fixed VCI. Communicators
+created from a stream communicator, for example with `MPI_Comm_split`, inherit
+the setting. Use a regular communicator for traffic that should use the implicit
+VCIs.
+
 ## Only one thread at a time may use a stream
 
 MPICH does not lock a stream, so the application must make sure that two threads
