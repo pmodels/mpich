@@ -426,6 +426,9 @@ static inline int MPIR_Request_is_active(MPIR_Request * req_ptr)
                                          | MPIR_REQUESTS_PROPERTY__NO_GREQUESTS   \
                                          | MPIR_REQUESTS_PROPERTY__SEND_RECV_ONLY)
 
+/* Abort with the reason that no request could be allocated */
+void MPIR_Request_alloc_failed(int pool, int max_blocks);
+
 /* NOTE: Pool-specific request creation is unsafe unless under global thread granularity.
  */
 static inline MPIR_Request *MPIR_Request_create_from_pool(MPIR_Request_kind_t kind, int pool,
@@ -439,8 +442,11 @@ static inline MPIR_Request *MPIR_Request_create_from_pool(MPIR_Request_kind_t ki
 #endif
     int max_blocks = (pool == 0) ? REQUEST_NUM_BLOCKS0 : REQUEST_NUM_BLOCKS;
     req = MPIR_Handle_obj_alloc_unsafe(&MPIR_Request_mem[pool], max_blocks, REQUEST_NUM_INDICES);
-    if (req == NULL)
-        goto fn_fail;
+    if (unlikely(req == NULL)) {
+        /* TODO - return the error instead of aborting */
+        MPIR_Request_alloc_failed(pool, max_blocks);
+        return NULL;
+    }
 
     /* Patch the handle for pool index. */
     if (pool > 0) {
@@ -495,13 +501,7 @@ static inline MPIR_Request *MPIR_Request_create_from_pool(MPIR_Request_kind_t ki
 
     MPID_Request_create_hook(req);
 
-  fn_exit:
     return req;
-  fn_fail:
-    MPIR_Assert(req != NULL);
-    /* TODO - Obviously this is a bad solution, but no one had the stomach to make the larger change
-     * in the entire codebase to do a better job. */
-    goto fn_exit;
 }
 
 /* Useful for lockless MT model */
