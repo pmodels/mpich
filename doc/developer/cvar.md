@@ -895,15 +895,6 @@ Lets the user assert that within each collective call, either every rank passes 
 
 Used in functions: `MPIR_Coll_sig_prepare_gpu`
 
-### MPIR_CVAR_ENABLE_HCOLL
-
-Controls whether hcoll-based collective operations are enabled.
-
-* false - default, disable hcoll collective support.
-* true - enable hcoll collective support.
-
-Used in functions: `hcoll_initialize`
-
 ### MPIR_CVAR_ENABLE_INTRANODE_TOPOLOGY_AWARE_TREES
 
 Enables topology-aware tree creation for POSIX shared-memory release-gather broadcast and reduce trees. It is used when blocking or nonblocking release-gather tree state is initialized for a communicator, and topology-aware tree creation is attempted only when user-provided process binding is present and hardware topology support is initialized. The attempted topology-aware trees use the intranode broadcast and normal-size reduce tree type and k-value CVARs; if topology-aware creation is not attempted or does not succeed, the corresponding non-topology-aware trees are created instead. When active, this CVAR enables construction of package-aware intranode release-gather trees that separate package-local ranks from package leaders for broadcast and reduce.
@@ -3156,17 +3147,6 @@ Sets the eager-send message-size threshold for CH3 virtual connections. It is us
 * integer - use the specified byte threshold for switching CH3 messages from eager to rendezvous mode.
 
 Used in functions: `MPIDI_VC_Init`
-
-### MPIR_CVAR_CH3_ENABLE_HCOLL
-
-Controls whether CH3 enables HCOLL collectives. It is used during CH3 communicator initialization when MPICH is built with HCOLL support; in that path MPICH sets HCOLL environment defaults if the user has not already provided them, then registers HCOLL communicator create and destroy hooks. It does not rely on another CVAR being enabled, but it is effective only in builds where HCOLL support is compiled in. When active, this CVAR enables HCOLL collective support for CH3 communicators.
-
-* false - default, do not enable HCOLL collectives.
-* true - enable HCOLL collectives.
-
-Alternate name: MPIR_CVAR_ENABLE_HCOLL
-
-Used in functions: `MPIDI_CH3I_Comm_init`
 
 ### MPIR_CVAR_CH3_PG_VERBOSE
 

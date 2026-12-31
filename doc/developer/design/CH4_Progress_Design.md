@@ -243,7 +243,6 @@ Hooks registered in CH4 builds:
 | `MPIR_Async_things_progress` | each VCI and global | `src/util/mpir_async_things.c` | the slot's list of async things is not empty |
 | `MPIDU_Sched_progress` | global | `src/mpi/coll/src/coll_impl.c` | MPIDU schedules are pending |
 | `MPII_Genutil_progress_hook` | global | `src/mpi/coll/transports/gentran/gentran_impl.c` | gentran schedules are queued |
-| `hcoll_do_progress` | global | `src/mpid/common/hcoll/hcoll_init.c` | hcoll is enabled |
 | `mpidi_ucc_progress` | global | `src/mpid/common/ucc/mpid_ucc.c` | UCC is enabled |
 
 ## Async things
