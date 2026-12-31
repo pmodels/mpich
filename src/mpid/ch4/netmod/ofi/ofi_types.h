@@ -605,7 +605,8 @@ extern MPIDI_OFI_global_t MPIDI_OFI_global;
 
 extern MPIDI_OFI_capabilities_t MPIDI_OFI_caps_list[MPIDI_OFI_NUM_SETS];
 
-#define MPIDI_OFI_CAN_SEND_CQ_DATASIZE(data_sz) (MPIDI_OFI_global.cq_data_size == 8 && (data_sz) <= INT32_MAX)
+#define MPIDI_OFI_CAN_SEND_CQ_DATASIZE(data_sz) \
+    (MPIDI_OFI_ENABLE_DATA && MPIDI_OFI_global.cq_data_size == 8 && (data_sz) <= INT32_MAX)
 
 static inline void MPIDI_OFI_idata_set_size(uint64_t * data_field, MPI_Aint data_sz)
 {
@@ -617,7 +618,7 @@ static inline void MPIDI_OFI_idata_set_size(uint64_t * data_field, MPI_Aint data
 
 static inline uint32_t MPIDI_OFI_idata_get_size(uint64_t idata)
 {
-    if (MPIDI_OFI_global.cq_data_size == 8) {
+    if (MPIDI_OFI_ENABLE_DATA && MPIDI_OFI_global.cq_data_size == 8) {
         return (uint32_t) (idata >> 32);
     } else {
         return 0;
