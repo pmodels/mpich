@@ -283,8 +283,7 @@ typedef struct MPIDI_CH4_Global_t {
 
 #ifdef HAVE_SIGNAL
     void (*prev_sighandler) (int);
-    volatile int sigusr1_count;
-    int my_sigusr1_count;
+    MPL_atomic_int_t sigusr1_flag;      /* set by the signal handler, cleared in progress */
 #endif
 
     int n_vcis;                 /* num of vcis used for implicit hashing */

@@ -363,8 +363,7 @@ int MPID_Init(int requested, int *provided)
 
 #ifdef HAVE_SIGNAL
     /* install signal handler for process failure notifications from hydra */
-    MPIDI_global.sigusr1_count = 0;
-    MPIDI_global.my_sigusr1_count = 0;
+    MPL_atomic_store_int(&MPIDI_global.sigusr1_flag, 0);
     MPIDI_global.prev_sighandler = signal(SIGUSR1, MPIDI_sigusr1_handler);
     MPIR_ERR_CHKANDJUMP1(MPIDI_global.prev_sighandler == SIG_ERR, mpi_errno, MPI_ERR_OTHER,
                          "**signal", "**signal %s",
