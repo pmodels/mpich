@@ -1063,8 +1063,17 @@ static int cswap_target_cmpl_cb(MPIR_Request * rreq)
     }
 #endif
 
-    if (MPIR_Compare_equal((void *) MPIDIG_REQUEST(rreq, buffer), compare_addr,
-                           MPIDIG_REQUEST(rreq, datatype))) {
+    /* MPIR_Compare_equal reads on the host. The target window may be device
+     * memory, so compare a host copy. compare_addr is already a host buffer. */
+    void *target_buf = (void *) MPIDIG_REQUEST(rreq, buffer);
+    void *host_target = MPIR_gpu_host_swap(target_buf, 1, MPIDIG_REQUEST(rreq, datatype));
+    bool is_equal = MPIR_Compare_equal(host_target ? host_target : target_buf, compare_addr,
+                                       MPIDIG_REQUEST(rreq, datatype));
+    if (host_target) {
+        MPIR_gpu_host_free(host_target, 1, MPIDIG_REQUEST(rreq, datatype));
+    }
+
+    if (is_equal) {
         MPIR_Typerep_copy(compare_addr, (void *) MPIDIG_REQUEST(rreq, buffer), data_sz,
                           MPIR_TYPEREP_FLAG_NONE);
         MPIR_Typerep_copy((void *) MPIDIG_REQUEST(rreq, buffer), origin_addr, data_sz,

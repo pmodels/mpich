@@ -578,8 +578,20 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_mpi_compare_and_swap(const void *origin
     }
 
     MPIR_Typerep_copy(result_addr, target_addr, dtype_sz, MPIR_TYPEREP_FLAG_NONE);
-    if (MPIR_Compare_equal(compare_addr, target_addr, datatype)) {
+
+    /* MPIR_Compare_equal reads both values on the host. Swap device buffers
+     * to host copies first. There is no device kernel for compare. */
+    void *host_target = MPIR_gpu_host_swap(target_addr, 1, datatype);
+    void *host_compare = MPIR_gpu_host_swap(compare_addr, 1, datatype);
+    if (MPIR_Compare_equal(host_compare ? host_compare : compare_addr,
+                           host_target ? host_target : target_addr, datatype)) {
         MPIR_Typerep_copy(target_addr, origin_addr, dtype_sz, MPIR_TYPEREP_FLAG_NONE);
+    }
+    if (host_target) {
+        MPIR_gpu_host_free(host_target, 1, datatype);
+    }
+    if (host_compare) {
+        MPIR_gpu_host_free(host_compare, 1, datatype);
     }
 
     if (winattr & MPIDI_WINATTR_SHM_ALLOCATED) {
@@ -689,6 +701,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_mpi_fetch_and_op(const void *origin_add
     int disp_unit = 0;
     void *base = NULL, *target_addr = NULL;
     MPI_Aint dtype_sz = 0;
+    int mapped_device = -1;
     MPIR_FUNC_ENTER;
 
     /* CH4 schedules operation only based on process locality.
@@ -714,6 +727,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_mpi_fetch_and_op(const void *origin_add
         int local_target_rank = MPIDIU_win_rank_to_intra_rank(win, target_rank, winattr);
         disp_unit = shared_table[local_target_rank].disp_unit;
         base = shared_table[local_target_rank].shm_base_addr;
+        mapped_device = shared_table[local_target_rank].ipc_mapped_device;
     }
 
     target_addr = (char *) base + disp_unit * target_disp;
@@ -735,10 +749,17 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_mpi_fetch_and_op(const void *origin_add
          * 0xf is the mask for op index in MPIR_Op_table,
          * and op should start from 1. */
         MPIR_Assert(((op) & 0xf) > 0);
-        MPIR_op_function *uop = MPIR_OP_HDL_TO_FN(op);
-        MPI_Aint one = 1;
 
-        (*uop) ((void *) origin_addr, target_addr, &one, &datatype);
+        /* The target may be device memory. MPIR_Typerep_op runs the op with
+         * yaksa on the device, or falls back to a host copy of the target.
+         * The fallback reads the origin on the host, so swap a device origin
+         * to a host copy first, the same way the AM path packs it. */
+        void *host_origin = MPIR_gpu_host_swap(origin_addr, 1, datatype);
+        mpi_errno = MPIR_Typerep_op(host_origin ? host_origin : (void *) origin_addr, 1,
+                                    datatype, target_addr, 1, datatype, op, false, mapped_device);
+        if (host_origin) {
+            MPIR_gpu_host_free(host_origin, 1, datatype);
+        }
     }
 
     if (winattr & MPIDI_WINATTR_SHM_ALLOCATED) {
