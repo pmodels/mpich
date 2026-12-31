@@ -703,7 +703,8 @@ subcode: set_fc_final_vars
 
 subcode: patch_final_fcflags
     extra_f77_flags="@WRAPPER_EXTRA_F77_FLAGS@"
-    if test "mpif77" = ${0##*/} -a -n "$extra_f77_flags" ; then
+    \x23 The flags are specific to the compiler that MPICH was configured with
+    if test "mpif77" = ${0##*/} -a -n "$extra_f77_flags" -a "$FC" = "@FC@" ; then
         final_fcflags="${final_fcflags} $extra_f77_flags"
     fi
 
