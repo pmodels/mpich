@@ -347,8 +347,8 @@ int MPIR_Stream_comm_create_multiplex_impl(MPIR_Comm * comm_ptr,
         local_vcis[i] = stream_ptr ? stream_ptr->vci : 0;
     }
 
-    mpi_errno = MPIR_Allgatherv_fallback(local_vcis, num_streams, MPI_INT,
-                                         vci_table, num_table, displs, MPI_INT, comm_ptr,
+    mpi_errno = MPIR_Allgatherv_fallback(local_vcis, num_streams, MPIR_INT_INTERNAL,
+                                         vci_table, num_table, displs, MPIR_INT_INTERNAL, comm_ptr,
                                          MPIR_COLL_ATTR_SYNC);
     MPIR_ERR_CHECK(mpi_errno);
 
