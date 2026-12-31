@@ -1,2 +1,3 @@
 gpu_query 1
 type_float16 4
+spawn_non_mpi 2

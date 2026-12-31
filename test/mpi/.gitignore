@@ -1147,6 +1147,7 @@
 /impls/mpich/info/testlist
 /impls/mpich/mpi_t/recvq_events
 /impls/mpich/misc/gpu_query
+/impls/mpich/misc/spawn_non_mpi
 /impls/mpich/testlist
 /impls/testlist
 /include/mtest_mpix.h
