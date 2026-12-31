@@ -1475,6 +1475,19 @@ MPI_Win_unlock_all:
     == Notes
     This call is not collective.
 
+MPI_Comm_spawn:
+    == Notes
+    MPICH supports the info key `mpich_non_mpi`. Set it to `true` to launch
+    programs that do not call `MPI_Init`. There is no connection to such
+    programs, and `intercomm` is `MPI_COMM_NULL`.
+
+MPI_Comm_spawn_multiple:
+    == Notes
+    MPICH supports the info key `mpich_non_mpi`. Set it to `true` to launch
+    programs that do not call `MPI_Init`. There is no connection to such
+    programs, and `intercomm` is `MPI_COMM_NULL`. One info argument with the key
+    applies to all commands.
+
 MPI_Comm_get_parent:
     == Notes
     If a process was started with `MPI_Comm_spawn` or `MPI_Comm_spawn_multiple`,
