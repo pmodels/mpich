@@ -443,6 +443,11 @@ int MPIDI_CH3U_Request_unpack_srbuf(MPIR_Request * rreq)
 							  "**dtypemismatch", 0);
 	}
 	/* --END ERROR HANDLING-- */
+	else
+	{
+	    /* if this is a truncated message, extra data will be read off the pipe */
+	    rreq->dev.msg_offset = last;
+	}
     }
     else
     {
