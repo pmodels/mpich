@@ -88,9 +88,9 @@ The following environment variables are understood by some versions of
 
 MPIEXEC_TIMEOUT:: Maximum running time in seconds.  'mpiexec' will terminate MPI programs that take longer than the value specified by 'MPIEXEC_TIMEOUT'.  
 MPIEXEC_UNIVERSE_SIZE:: Set the universe size
-MPIEXEC_PORT_RANGE:: Set the range of ports that 'mpiexec' will use in communicating with the processes that it starts.  The format of this is '<low>:<high>'.  For example, to specify any port between 10000 and 10100, use '10000:10100'.  
-MPICH_PORT_RANGE:: Has the same meaning as 'MPIEXEC_PORT_RANGE' and 
-  is used if 'MPIEXEC_PORT_RANGE' is not set.
+MPIEXEC_PORT_RANGE:: Set the range of ports that 'mpiexec' will use in communicating with the processes that it starts.  The format of this is '<low>:<high>'.  For example, to specify any port between 10000 and 10100, use '10000:10100'.  This does not affect the connections between the MPI processes.
+MPICH_PORT_RANGE:: Set the range of ports for the connections between MPI processes with the ch3 device.
+  'mpiexec' uses this range too, instead of 'MPIEXEC_PORT_RANGE' if both are set.
 
 == Return Status
 'mpiexec' returns the maximum of the exit status values of all of the
