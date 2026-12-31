@@ -28,14 +28,14 @@
 
 #define MPIDI_UCX_THREAD_CS_ENTER_VCI(vci) \
     do { \
-        if (!MPIDI_VCI_IS_EXPLICIT(vci)) { \
+        if (!MPIDI_VCI_SKIP_LOCK(vci)) { \
             MPID_THREAD_VCI_ENTER(vci);                     \
         } \
     } while (0)
 
 #define MPIDI_UCX_THREAD_CS_EXIT_VCI(vci) \
     do { \
-        if (!MPIDI_VCI_IS_EXPLICIT(vci)) { \
+        if (!MPIDI_VCI_SKIP_LOCK(vci)) { \
             MPID_THREAD_VCI_EXIT(vci);                     \
         } \
     } while (0)

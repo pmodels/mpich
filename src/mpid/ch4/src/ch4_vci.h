@@ -45,6 +45,13 @@
  */
 #define MPIDI_VCI_IS_EXPLICIT(vci) (!MPIDI_global.share_reserved_vcis && (vci) >= MPIDI_global.n_vcis)
 
+/* The mutex debugging asserts that the vci lock is held, so take it for explicit vcis as well */
+#ifdef MPICH_DEBUG_MUTEX
+#define MPIDI_VCI_SKIP_LOCK(vci) (false)
+#else
+#define MPIDI_VCI_SKIP_LOCK(vci) MPIDI_VCI_IS_EXPLICIT(vci)
+#endif
+
 /* VCI hashing function (fast path) */
 
 /* For consistent hashing, we may need differentiate between src and dst vci and whether
