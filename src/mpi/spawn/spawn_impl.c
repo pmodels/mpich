@@ -199,9 +199,16 @@ int MPIR_Comm_spawn_impl(const char *command, char *argv[], int maxprocs, MPIR_I
                          int root, MPIR_Comm * comm_ptr, MPIR_Comm ** p_intercomm_ptr,
                          int array_of_errcodes[])
 {
-    return MPID_Comm_spawn_multiple(1, (char **) &command, &argv, &maxprocs, &info_ptr, root,
-                                    comm_ptr, p_intercomm_ptr, array_of_errcodes);
+    return MPIR_Comm_spawn_multiple_impl(1, (char **) &command, &argv, &maxprocs, &info_ptr, root,
+                                         comm_ptr, p_intercomm_ptr, array_of_errcodes);
 }
+
+/* All commands of a spawn belong to one job, so one info with the hint makes it non-MPI */
+static bool is_non_mpi_spawn(int count, MPIR_Info * info_ptrs[]);
+/* Launch programs that never call MPI_Init: there is no one to connect to, thus no intercomm.
+ * The arguments, except errcodes, are only significant at root. */
+static int spawn_non_mpi(int count, char *commands[], char **argvs[], const int maxprocs[],
+                         MPIR_Info * info_ptrs[], int root, MPIR_Comm * comm_ptr, int errcodes[]);
 
 int MPIR_Comm_spawn_multiple_impl(int count, char *array_of_commands[], char **array_of_argv[],
                                   const int array_of_maxprocs[], MPIR_Info * array_of_info_ptrs[],
@@ -210,12 +217,91 @@ int MPIR_Comm_spawn_multiple_impl(int count, char *array_of_commands[], char **a
 {
     int mpi_errno = MPI_SUCCESS;
 
+    /* the infos are only significant at root */
+    int non_mpi = 0;
+    if (comm_ptr->rank == root) {
+        non_mpi = is_non_mpi_spawn(count, array_of_info_ptrs);
+    }
+    mpi_errno = MPIR_Bcast_fallback(&non_mpi, 1, MPIR_INT_INTERNAL, root, comm_ptr,
+                                    MPIR_COLL_ATTR_SYNC);
+    MPIR_ERR_CHECK(mpi_errno);
+
+    if (non_mpi) {
+        *p_intercomm_ptr = NULL;
+        mpi_errno = spawn_non_mpi(count, array_of_commands, array_of_argv, array_of_maxprocs,
+                                  array_of_info_ptrs, root, comm_ptr, array_of_errcodes);
+        goto fn_exit;
+    }
+
     mpi_errno = MPID_Comm_spawn_multiple(count, array_of_commands,
                                          array_of_argv,
                                          array_of_maxprocs,
                                          array_of_info_ptrs, root,
                                          comm_ptr, p_intercomm_ptr, array_of_errcodes);
+
+  fn_exit:
     return mpi_errno;
+  fn_fail:
+    goto fn_exit;
+}
+
+static bool is_non_mpi_spawn(int count, MPIR_Info * info_ptrs[])
+{
+    for (int i = 0; i < count; i++) {
+        const char *val = info_ptrs[i] ? MPIR_Info_lookup(info_ptrs[i], "mpich_non_mpi") : NULL;
+        if (val && (strcmp(val, "true") == 0 || strcmp(val, "1") == 0)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+static int spawn_non_mpi(int count, char *commands[], char **argvs[], const int maxprocs[],
+                         MPIR_Info * info_ptrs[], int root, MPIR_Comm * comm_ptr, int errcodes[])
+{
+    int mpi_errno = MPI_SUCCESS;
+    int *pmi_errcodes = NULL;
+    int bcast_ints[2] = { 0, MPI_SUCCESS };     /* number of processes, error at root */
+
+    if (comm_ptr->rank == root) {
+        for (int i = 0; i < count; i++) {
+            bcast_ints[0] += maxprocs[i];
+        }
+        pmi_errcodes = MPL_calloc(bcast_ints[0], sizeof(int), MPL_MEM_OTHER);
+        MPIR_Assertp(pmi_errcodes || bcast_ints[0] == 0);
+
+        MPID_THREAD_CS_ENTER(VCI, MPIR_THREAD_VCI_PMI_MUTEX);
+        bcast_ints[1] = MPIR_pmi_spawn_multiple(count, commands, argvs, maxprocs, info_ptrs,
+                                                NULL, pmi_errcodes);
+        MPID_THREAD_CS_EXIT(VCI, MPIR_THREAD_VCI_PMI_MUTEX);
+    }
+
+    mpi_errno = MPIR_Bcast_fallback(bcast_ints, 2, MPIR_INT_INTERNAL, root, comm_ptr,
+                                    MPIR_COLL_ATTR_SYNC);
+    MPIR_ERR_CHECK(mpi_errno);
+    if (bcast_ints[1]) {
+        if (comm_ptr->rank == root) {
+            mpi_errno = bcast_ints[1];
+        } else {
+            MPIR_ERR_SET(mpi_errno, MPI_ERR_OTHER, "**spawn");
+        }
+        goto fn_fail;
+    }
+
+    if (errcodes != MPI_ERRCODES_IGNORE) {
+        if (comm_ptr->rank == root) {
+            memcpy(errcodes, pmi_errcodes, bcast_ints[0] * sizeof(int));
+        }
+        mpi_errno = MPIR_Bcast_fallback(errcodes, bcast_ints[0], MPIR_INT_INTERNAL, root, comm_ptr,
+                                        MPIR_COLL_ATTR_SYNC);
+        MPIR_ERR_CHECK(mpi_errno);
+    }
+
+  fn_exit:
+    MPL_free(pmi_errcodes);
+    return mpi_errno;
+  fn_fail:
+    goto fn_exit;
 }
 
 static int get_port_name_size(MPIR_Info * info_ptr)
