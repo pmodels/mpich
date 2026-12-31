@@ -381,7 +381,7 @@ int MPID_Init(int requested, int *provided)
     choose_netmod();
 
     /* Create all ch4-layer granular locks.
-     * Note: some locks (e.g. MPIDIU_THREAD_HCOLL_MUTEX) may be unused due to configuration.
+     * Note: some locks may be unused due to configuration.
      * It is harmless to create them anyway rather than adding #ifdefs.
      */
     for (int i = 0; i < MAX_CH4_MUTEXES; i++) {

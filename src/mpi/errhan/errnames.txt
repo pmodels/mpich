@@ -825,7 +825,6 @@ is too big (> MPIU_SHMW_GHND_SZ)
 **winInvalidOp: Invalid RMA operation
 **open %s:open failed - %s
 **setenv:setenv failed
-**putenv:putenv failed
 **pthread_create:pthread_create failed
 **pthread_create %d:pthread_create failed with status (%d)
 **pthread_cancel:pthread_cancel failed

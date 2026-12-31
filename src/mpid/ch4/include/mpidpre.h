@@ -10,10 +10,6 @@
 #include <sys/types.h>
 #endif
 
-#ifdef HAVE_HCOLL
-#include "hcoll/api/hcoll_dte.h"
-#endif
-
 #ifdef HAVE_UCC
 #include "../../common/ucc/mpid_ucc_pre.h"
 #else
@@ -51,9 +47,6 @@ enum {
 #endif
 
 typedef struct {
-#ifdef HAVE_HCOLL
-    hcoll_datatype_t hcoll_datatype;
-#endif
     union {
     MPIDI_NM_DT_DECL} netmod;
 } MPIDI_Devdt_t;

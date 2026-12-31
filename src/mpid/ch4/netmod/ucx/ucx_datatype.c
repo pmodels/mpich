@@ -6,9 +6,6 @@
 #include "mpidimpl.h"
 #include "ucx_impl.h"
 #include <ucp/api/ucp.h>
-#ifdef HAVE_HCOLL
-#include "../../../common/hcoll/hcoll.h"
-#endif
 
 #define UCX_DATATYPE_INVALID ((ucp_datatype_t) -1)
 
@@ -110,9 +107,6 @@ int MPIDI_UCX_mpi_type_free_hook(MPIR_Datatype * datatype_p)
         ucp_dt_destroy(datatype_p->dev.netmod.ucx.ucp_datatype);
         datatype_p->dev.netmod.ucx.ucp_datatype = UCX_DATATYPE_INVALID;
     }
-#ifdef HAVE_HCOLL
-    hcoll_type_free_hook(datatype_p);
-#endif
 
     return 0;
 }
@@ -141,9 +135,6 @@ int MPIDI_UCX_mpi_type_commit_hook(MPIR_Datatype * datatype_p)
         datatype_p->dev.netmod.ucx.ucp_datatype = ucp_datatype;
 
     }
-#ifdef HAVE_HCOLL
-    hcoll_type_commit_hook(datatype_p);
-#endif
 
     return 0;
 }

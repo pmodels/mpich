@@ -5,26 +5,6 @@
 
 #include "mpidimpl.h"
 #include "utlist.h"
-#if defined HAVE_HCOLL
-#include "../../common/hcoll/hcoll.h"
-#endif
-
-/*
-=== BEGIN_MPI_T_CVAR_INFO_BLOCK ===
-
-cvars:
-    - name        : MPIR_CVAR_CH3_ENABLE_HCOLL
-      category    : CH3
-      type        : boolean
-      default     : false
-      class       : none
-      verbosity   : MPI_T_VERBOSITY_USER_BASIC
-      scope       : MPI_T_SCOPE_ALL_EQ
-      description : >-
-        If true, enable HCOLL collectives.
-
-=== END_MPI_T_CVAR_INFO_BLOCK ===
-*/
 
 static int register_hook_finalize(void *param);
 static int comm_created(MPIR_Comm *comm, void *param);
@@ -52,9 +32,6 @@ static hook_elt *destroy_hooks_tail = NULL;
 int MPIDI_CH3I_Comm_init(void)
 {
     int mpi_errno = MPI_SUCCESS;
-#if defined HAVE_HCOLL && MPID_CH3I_CH_HCOLL_BCOL
-    MPIR_CHKLMEM_DECL();
-#endif
 
     MPIR_FUNC_ENTER;
 
@@ -64,48 +41,11 @@ int MPIDI_CH3I_Comm_init(void)
     mpi_errno = MPIDI_CH3U_Comm_register_create_hook(comm_created, NULL);
     MPIR_ERR_CHECK(mpi_errno);
 
-#if defined HAVE_HCOLL
-    {
-        int r;
-
-        /* check if the user is not trying to override the multicast
-         * setting before resetting it */
-        if (getenv("HCOLL_ENABLE_MCAST_ALL") == NULL) {
-            /* FIXME: We should not unconditionally disable multicast.
-             * Test to make sure it's available before choosing to
-             * enable or disable it. */
-            r = MPL_putenv("HCOLL_ENABLE_MCAST_ALL=0");
-            MPIR_ERR_CHKANDJUMP(r, mpi_errno, MPI_ERR_OTHER, "**putenv");
-        }
-
-#if defined MPID_CH3I_CH_HCOLL_BCOL
-        if (getenv("HCOLL_BCOL") == NULL) {
-            char *envstr;
-            int size = strlen("HCOLL_BCOL=") + strlen(MPID_CH3I_CH_HCOLL_BCOL) + 1;
-
-            MPIR_CHKLMEM_MALLOC(envstr, size);
-            snprintf(envstr, size, "HCOLL_BCOL=%s", MPID_CH3I_CH_HCOLL_BCOL);
-
-            r = MPL_putenv(envstr);
-            MPIR_ERR_CHKANDJUMP(r, mpi_errno, MPI_ERR_OTHER, "**putenv");
-        }
-#endif
-
-        mpi_errno = MPIDI_CH3U_Comm_register_create_hook(hcoll_comm_create, NULL);
-        MPIR_ERR_CHECK(mpi_errno);
-        mpi_errno = MPIDI_CH3U_Comm_register_destroy_hook(hcoll_comm_destroy, NULL);
-        MPIR_ERR_CHECK(mpi_errno);
-    }
-#endif
-
     mpi_errno = MPIDI_CH3U_Comm_register_destroy_hook(comm_destroyed, NULL);
     MPIR_ERR_CHECK(mpi_errno);
     
  fn_exit:
     MPIR_FUNC_EXIT;
-#if defined HAVE_HCOLL && MPID_CH3I_CH_HCOLL_BCOL
-    MPIR_CHKLMEM_FREEALL();
-#endif
     return mpi_errno;
  fn_fail:
     goto fn_exit;
