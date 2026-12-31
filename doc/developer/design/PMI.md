@@ -26,40 +26,65 @@ PMIx is covered by the official [PMIx Standard](https://pmix.github.io/standard)
 
 MPICH can be configured to use any of the PMI interfaces. By default it will
 use PMI1, which is our most feature complete and stable implementation.
-If more than one PMI interfaces are enabled, user can use environment variable
-MPIR_CVAR_PMI_VERSION (with value "1", or "2", or "x") to select an interface
-to be used at runtime.
+See [below](#configure-pmi-in-mpich) for how to select one.
 
 ## Configure PMI in MPICH
 
-MPICH needs to be linked with an appropriate pmi library. The default is to
-use embedded builtin libpmi. To use an external pmi library, configure with
-`--with-pmi1=[path]` or `--with-pmi2=[path]`, or `--with-pmix=[path]`, to
-load externally installed `libpmi.so`, or `libpmi2.so`, or `libpmix.so`,
-respectively. We expect to find headers (e.g. `pmi.h`) in `path/include` and
-the library in `path/lib`.
+Most users do not need any of these options. By default, MPICH builds its own
+libpmi, which supports both PMI1 and PMI2, and the `hydra` process manager.
 
-When external pmi library is linked, builtin libpmi will be disabled. In
-special cases when both an external pmi library and builtin libpmi need be
-linked, one can use `--with-pmilib=[mpich|install]` to force build the builtin
-libpmi. The "install" option will build the built-in libpmi as an external
-`libpmi.so`.
+| Option | Selects |
+|---|---|
+| `--with-pmi1=[path]`, `--with-pmi2=[path]`, `--with-pmix=[path]` | an external `libpmi.so`, `libpmi2.so` or `libpmix.so` |
+| `--with-pmi=pmi1\|pmi2\|pmix` | the PMI interface |
+| `--with-pmilib=mpich\|install` | how to build MPICH's own libpmi |
+| `--with-pm=hydra\|gforker\|remshell\|no` | the process managers to build |
 
-Process manager, e.g. `hydra`, will also be disabled if external pmi library
-is used. Typically hydra will not be compatible with an external pmi library
-even with the same PMI interface. However, we can force build `hydra` with
-`--with-pm=hydra`.
+### External PMI library
 
-When multiple PMI interfaces are supported by the linked pmi library, if we
-want to force a specific interface, we can use the `--with-pmi` option. For
-example, `--with-pmi=pmi2` will force PMI-2 interface.
+With `--with-pmi1`, `--with-pmi2` or `--with-pmix`, configure expects the
+header (`pmi.h`, `pmi2.h` or `pmix.h`) in `path/include` and the library in
+`path/lib`. If they are in different places, use for example
+`--with-pmi2-include=[path]` and `--with-pmi2-lib=[path]`.
+`--with-pmi=[path]` is accepted as another way to write `--with-pmi1=[path]`.
 
-As a special case, to build with a Slrum environment, use
-`--with-pmilib=slurm --with-slurm=[path]`. This is because Slurm installs its
-header file under `path/include/slurm/`, thus requires special handling.
-Slurm supports both PMI-v1 and PMI2 interfaces. We default to use PMI-v1.
-use `--with-pmilib=slurm --with-slurm=[path] --with-pmi=pmi2` to choose
-PMI2 instead.
+An external library turns off both MPICH's own libpmi and `hydra`, because
+hydra is typically not compatible with an external pmi library, even with the
+same PMI interface. Use `--with-pmilib` or `--with-pm=hydra` to build them
+anyway.
+
+### PMI interface
+
+`--with-pmi` names an interface, not an implementation. Without it, MPICH
+enables every interface that the PMI library provides, and selects one at
+runtime. Set `MPIR_CVAR_PMI_VERSION` to `1`, `2` or `x` to override the
+automatic selection. With an explicit `--with-pmi=pmi2`, for example, MPICH's
+own libpmi is used with PMI2 only.
+
+### MPICH's own libpmi
+
+`--with-pmilib=mpich` embeds libpmi in libmpi, which is the default.
+`--with-pmilib=install` builds and installs it as a separate `libpmi.so`.
+
+### Slurm
+
+`mpiexec` from hydra works inside a Slurm allocation without any special
+option. To launch with `srun` instead, build with Slurm's PMI library. Slurm
+installs its headers in `path/include/slurm/`, so it has its own option:
+
+```
+./configure --with-pmi=slurm --with-slurm=[path]
+```
+
+This uses Slurm's PMI1 library and does not build a process manager. To use
+Slurm's PMI2 library, configure with
+
+```
+./configure --with-pmilib=slurm --with-pmi=pmi2 --with-pm=no --with-slurm=[path]
+```
+
+The value `slurm` for `--with-pmilib` exists only for this case and is not
+listed by `configure --help`.
 
 In development, we are adding basic PMIx support in MPICH's libpmi. Future
 versions MPICH may support PMIx without depending on libpmix.
