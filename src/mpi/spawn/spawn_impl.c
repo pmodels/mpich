@@ -218,17 +218,20 @@ int MPIR_Comm_spawn_multiple_impl(int count, char *array_of_commands[], char **a
     return mpi_errno;
 }
 
-int MPIR_Open_port_impl(MPIR_Info * info_ptr, char *port_name)
+static int get_port_name_size(MPIR_Info * info_ptr)
 {
-    int port_name_size = MPI_MAX_PORT_NAME;
     if (info_ptr) {
-        const char *val;
-        val = MPIR_Info_lookup(info_ptr, "port_name_size");
+        const char *val = MPIR_Info_lookup(info_ptr, "port_name_size");
         if (val) {
-            port_name_size = atoi(val);
+            return atoi(val);
         }
     }
-    return MPID_Open_port(info_ptr, port_name, port_name_size);
+    return MPI_MAX_PORT_NAME;
+}
+
+int MPIR_Open_port_impl(MPIR_Info * info_ptr, char *port_name)
+{
+    return MPID_Open_port(info_ptr, port_name, get_port_name_size(info_ptr));
 }
 
 int MPIR_Close_port_impl(const char *port_name)
@@ -292,6 +295,10 @@ int MPIR_Lookup_name_impl(const char *service_name, MPIR_Info * info_ptr, char *
 {
     int mpi_errno = MPI_SUCCESS;
 #ifdef HAVE_NAMEPUB_SERVICE
+    /* no room for even an empty string */
+    MPIR_ERR_CHKANDJUMP1(get_port_name_size(info_ptr) <= 0, mpi_errno, MPI_ERR_NAME,
+                         "**namepubtrunc", "**namepubtrunc %s", service_name);
+
     if (!MPIR_Namepub) {
         mpi_errno = MPID_NS_Create(info_ptr, &MPIR_Namepub);
         /* FIXME: change **fail to something more meaningful */
