@@ -24,10 +24,14 @@ int main(int argc, char *argv[])
     int errcodes[2];
     MPI_Comm parentcomm, intercomm;
     MPI_Status status;
-    char *inargv[] =
-        { (char *) "a", (char *) "b=c", (char *) "d e", (char *) "-pf", (char *) " Ss", 0 };
-    char *outargv[] =
-        { (char *) "a", (char *) "b=c", (char *) "d e", (char *) "-pf", (char *) " Ss", 0 };
+    char *inargv[] = {
+        (char *) "a", (char *) "", (char *) "b=c", (char *) "d e", (char *) "-pf", (char *) " Ss",
+        (char *) "", 0
+    };
+    char *outargv[] = {
+        (char *) "a", (char *) "", (char *) "b=c", (char *) "d e", (char *) "-pf", (char *) " Ss",
+        (char *) "", 0
+    };
     int can_spawn;
 
     MTest_Init(&argc, &argv);
