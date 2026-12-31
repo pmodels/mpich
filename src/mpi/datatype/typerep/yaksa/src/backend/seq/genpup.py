@@ -179,6 +179,10 @@ def generate_kernels(b, darray, blklen):
             elif (b == "c_long_double_complex"):
                 b = "long double _Complex"
 
+            # assigning a long double may skip its padding bytes
+            if (op == "REPLACE" and b.startswith("long double")):
+                op = "REPLACE_BYTES"
+
             if (func == "pack"):
                 if ((b == "float" or b == "double" or b == "long double") and
                     (op == "MAX" or op == "MIN")):
@@ -325,6 +329,8 @@ if __name__ == '__main__':
     yutils.display(OUTFILE, "    do { (out) ^= (in); } while (0)\n")
     yutils.display(OUTFILE, "#define YAKSURI_SEQI_OP_REPLACE(in,out) \\\n")
     yutils.display(OUTFILE, "    do { (out) = (in); } while (0)\n")
+    yutils.display(OUTFILE, "#define YAKSURI_SEQI_OP_REPLACE_BYTES(in,out) \\\n")
+    yutils.display(OUTFILE, "    do { memcpy(&(out), &(in), sizeof(out)); } while (0)\n")
     yutils.display(OUTFILE, "\n")
 
     darraylist = [ ]

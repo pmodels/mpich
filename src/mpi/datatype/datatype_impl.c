@@ -189,11 +189,21 @@ static MPI_Count MPIR_Type_get_element_bytes(MPI_Count * elements_p,
         case MPI_COMBINER_CONTIGUOUS:
         case MPI_COMBINER_VECTOR:
         case MPI_COMBINER_HVECTOR:
-        case MPI_COMBINER_SUBARRAY:
             if (cp->nr_counts == 0) {
                 return MPIR_Type_get_element_bytes(elements_p, count * ints[0], *types);
             } else {
                 return MPIR_Type_get_element_bytes(elements_p, count * counts[0], *types);
+            }
+        case MPI_COMBINER_SUBARRAY:
+        case MPI_COMBINER_DARRAY:
+            {
+                /* the contents do not store the number of oldtype */
+                MPI_Datatype oldtype = *types;
+                MPI_Aint oldsize;
+                MPIR_DATATYPE_REPLACE_BUILTIN(oldtype);
+                MPIR_Datatype_get_size_macro(oldtype, oldsize);
+                MPI_Aint n = (oldsize > 0) ? datatype_ptr->size / oldsize : 0;
+                return MPIR_Type_get_element_bytes(elements_p, count * n, *types);
             }
         case MPI_COMBINER_INDEXED_BLOCK:
         case MPI_COMBINER_HINDEXED_BLOCK:
@@ -250,7 +260,6 @@ static MPI_Count MPIR_Type_get_element_bytes(MPI_Count * elements_p,
                 }
                 return nbytes;
             }
-        case MPI_COMBINER_DARRAY:
         case MPI_COMBINER_F90_REAL:
         case MPI_COMBINER_F90_COMPLEX:
         case MPI_COMBINER_F90_INTEGER:

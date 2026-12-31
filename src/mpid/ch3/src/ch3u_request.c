@@ -174,6 +174,28 @@ int MPIDI_CH3U_Request_load_send_iov(MPIR_Request * const sreq,
 }
 
 
+/* Drop the bytes at the end of a message that do not fill a basic element from
+ * rreq->dev.msgsize, and set the error. They are received and tossed, the same as
+ * the extra data of a truncated message. */
+static void trim_partial_element(MPIR_Request * rreq)
+{
+    MPI_Aint type_size;
+    MPIR_Datatype_get_size_macro(rreq->dev.datatype, type_size);
+
+    /* whole datatypes have no partial element */
+    MPI_Count remain = rreq->dev.msgsize % type_size;
+    if (remain > 0) {
+        MPI_Count elements;
+        MPIR_Get_elements_x_impl(&remain, rreq->dev.datatype, &elements);
+    }
+
+    if (remain > 0) {
+        rreq->dev.msgsize -= remain;
+        MPIR_STATUS_SET_COUNT(rreq->status, rreq->dev.msgsize);
+        MPIR_ERR_SET(rreq->status.MPI_ERROR, MPI_ERR_TYPE, "**dtypemismatch");
+    }
+}
+
 /*
  * MPIDI_CH3U_Request_load_recv_iov()
  *
@@ -191,6 +213,11 @@ int MPIDI_CH3U_Request_load_recv_iov(MPIR_Request * const rreq)
 
     if (rreq->dev.orig_msg_offset == MPIDI_LOAD_RECV_IOV_ORIG_MSG_OFFSET_UNSET) {
         rreq->dev.orig_msg_offset = rreq->dev.msg_offset;
+    }
+
+    if (MPIDI_Request_get_type(rreq) == MPIDI_REQUEST_TYPE_RECV &&
+        rreq->dev.msg_offset < rreq->dev.msgsize) {
+        trim_partial_element(rreq);
     }
 
     if (rreq->dev.msg_offset < rreq->dev.msgsize)
@@ -443,6 +470,11 @@ int MPIDI_CH3U_Request_unpack_srbuf(MPIR_Request * rreq)
 							  "**dtypemismatch", 0);
 	}
 	/* --END ERROR HANDLING-- */
+	else
+	{
+	    /* if this is a truncated message, extra data will be read off the pipe */
+	    rreq->dev.msg_offset = last;
+	}
     }
     else
     {
