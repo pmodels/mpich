@@ -73,7 +73,7 @@ pthread_mutex_t MPIDI_Mutex_lock[MPIDI_NUM_LOCKS];
 #ifdef HAVE_SIGNAL
 void MPIDI_sigusr1_handler(int sig)
 {
-    MPIDI_global.sigusr1_count++;
+    MPL_atomic_store_int(&MPIDI_global.sigusr1_flag, 1);
     if (MPIDI_global.prev_sighandler)
         MPIDI_global.prev_sighandler(sig);
 }
@@ -150,7 +150,9 @@ int MPIDI_check_for_failed_procs(void)
      * with the rank, then we need to create the failed group from
      * something bigger than comm_world. */
 
+    MPID_THREAD_CS_ENTER(VCI, MPIR_THREAD_VCI_PMI_MUTEX);
     char *failed_procs_string = MPIR_pmi_get_jobattr("PMI_dead_processes");
+    MPID_THREAD_CS_EXIT(VCI, MPIR_THREAD_VCI_PMI_MUTEX);
 
     if (failed_procs_string) {
         MPL_free(failed_procs_string);

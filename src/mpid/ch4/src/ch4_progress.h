@@ -267,8 +267,9 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_progress_test(MPID_Progress_state * state)
     MPIR_FUNC_ENTER;
 
 #ifdef HAVE_SIGNAL
-    if (MPIDI_global.sigusr1_count > MPIDI_global.my_sigusr1_count) {
-        MPIDI_global.my_sigusr1_count = MPIDI_global.sigusr1_count;
+    /* the swap lets only one thread handle the signal */
+    if (unlikely(MPL_atomic_relaxed_load_int(&MPIDI_global.sigusr1_flag)) &&
+        MPL_atomic_swap_int(&MPIDI_global.sigusr1_flag, 0)) {
         mpi_errno = MPIDI_check_for_failed_procs();
         MPIR_ERR_CHECK(mpi_errno);
     }
