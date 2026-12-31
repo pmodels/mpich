@@ -1160,10 +1160,14 @@ have_gpu="no"
 
 # Check CUDA availability
 AC_ARG_VAR([NVCC], [nvcc compiler to use])
+cuda_error=
 PAC_CHECK_HEADER_LIB_OPTIONAL([cuda],[cuda_runtime_api.h],[cudart],[cudaStreamSynchronize])
 if test "$pac_have_cuda" = "yes" ; then
     # also require -lcuda (in addition to -lcudart)
     PAC_CHECK_HEADER_LIB([cuda.h],[cuda],[cuMemGetAddressRange], pac_have_cuda=yes, pac_have_cuda=no)
+    if test "$pac_have_cuda" = "no" ; then
+        cuda_error="cuda.h or libcuda is not found. libcuda comes with the NVIDIA driver; on a node without the driver, link with the stub library in the CUDA toolkit, e.g. LDFLAGS=\"-L<cuda path>/lib64 -L<cuda path>/lib64/stubs\""
+    fi
     AC_CHECK_LIB(dl, dlopen, [], AC_MSG_ERROR([dlopen not found.  MPL CUDA support requires libdl.]))
 fi
 if test "$pac_have_cuda" = "yes" ; then
@@ -1193,6 +1197,7 @@ if test "$pac_have_cuda" = "yes" ; then
           AC_MSG_RESULT([yes])
         ],[
           pac_have_cuda=no
+          cuda_error="nvcc ($NVCC) does not work"
           AC_MSG_RESULT([no])
         ])
     # done with CUDA, back to C
@@ -1215,8 +1220,13 @@ if test "$pac_have_cuda" = "yes" ; then
         AC_MSG_RESULT([yes])
     else
         pac_have_cuda=no
+        cuda_error="$CC cannot link libstdc++"
         AC_MSG_RESULT([no])
     fi
+fi
+if test "$pac_have_cuda" = "no" -a -n "$with_cuda" -a "$with_cuda" != "no" ; then
+    # user asks for it, so missing is an error
+    AC_MSG_ERROR([--with-cuda is given but CUDA is not usable: $cuda_error])
 fi
 if test "X${pac_have_cuda}" = "Xyes" ; then
     PAC_LIBS_ADD(-lcuda)
