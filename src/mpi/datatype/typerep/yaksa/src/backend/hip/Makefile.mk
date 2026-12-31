@@ -15,9 +15,9 @@ endif !BUILD_HIP_BACKEND
 .hip.lo:
 	@if $(AM_V_P) ; then \
 		$(top_srcdir)/src/backend/hip/hiplt.sh --verbose $@ \
-			$(HIPCC) $(AM_CPPFLAGS) -g $(HIP_GENCODE) -c $< ; \
+			$(HIPCC) $(AM_CPPFLAGS) $(YAKSA_VISIBILITY_CFLAGS) -g $(HIP_GENCODE) -c $< ; \
 	else \
 		echo "  HIPCC     $@" ; \
-		$(top_srcdir)/src/backend/hip/hiplt.sh $@ $(HIPCC) $(AM_CPPFLAGS) -g $(HIP_GENCODE) -c $< ; \
+		$(top_srcdir)/src/backend/hip/hiplt.sh $@ $(HIPCC) $(AM_CPPFLAGS) $(YAKSA_VISIBILITY_CFLAGS) -g $(HIP_GENCODE) -c $< ; \
 	fi
 
