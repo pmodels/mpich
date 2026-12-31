@@ -1180,6 +1180,9 @@ if test "$pac_have_cuda" = "yes" ; then
             NVCC="$NVCC -ccbin $NVCC_CCBIN"
         fi
     fi
+    if test -n "$NVCC_FLAGS" ; then
+        NVCC="$NVCC $NVCC_FLAGS"
+    fi
 
     # save language settings, customize ac_ext and ac_compile to support CUDA
     AC_MSG_CHECKING([whether nvcc works])
