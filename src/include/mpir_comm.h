@@ -6,10 +6,6 @@
 #ifndef MPIR_COMM_H_INCLUDED
 #define MPIR_COMM_H_INCLUDED
 
-#if defined HAVE_HCOLL
-#include "../mpid/common/hcoll/hcollpre.h"
-#endif
-
 /*E
   MPIR_Comm_kind_t - Name the two types of communicators
   E*/
@@ -238,10 +234,6 @@ struct MPIR_Comm {
         void *cnc_priv;
 #endif
     } coll;
-
-#if defined HAVE_HCOLL
-    hcoll_comm_priv_t hcoll_priv;
-#endif                          /* HAVE_HCOLL */
 
     MPIR_Request *persistent_requests;
 

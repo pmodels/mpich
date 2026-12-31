@@ -16,17 +16,10 @@ struct MPIR_Request;
 #include <sys/types.h>
 #endif
 
-#ifdef HAVE_HCOLL
-#include "hcoll/api/hcoll_dte.h"
-#endif
-
 #define MPID_TAG_DEV_BITS 0
 #define MPID_SESSION_USE_WORLD 1
 
 typedef struct {
-#ifdef HAVE_HCOLL
-    hcoll_datatype_t hcoll_datatype;
-#endif
     int foo; /* Shut up the compiler */
 } MPIDI_Devdt_t;
 #define MPID_DEV_DATATYPE_DECL   MPIDI_Devdt_t   dev;
