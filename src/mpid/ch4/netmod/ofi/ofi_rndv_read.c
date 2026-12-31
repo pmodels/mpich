@@ -343,6 +343,9 @@ static int check_recv_complete(MPIR_Request * rreq)
                                             p->match_bits);
         /* complete request */
         MPL_free(p->u.recv.rkeys);
+#ifndef MPIDI_CH4_DIRECT_NETMOD
+        MPIDI_anysrc_free_partner(rreq);
+#endif
         MPIR_Datatype_release_if_not_builtin(p->datatype);
         MPIDI_Request_complete_fast(rreq);
     }

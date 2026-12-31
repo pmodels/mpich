@@ -480,6 +480,9 @@ static void recv_copy_complete(MPIR_Request * rreq, void *chunk_buf, MPI_Aint ch
 
     p->remain_sz -= chunk_sz;
     if (p->remain_sz == 0) {
+#ifndef MPIDI_CH4_DIRECT_NETMOD
+        MPIDI_anysrc_free_partner(rreq);
+#endif
         MPIR_Datatype_release_if_not_builtin(p->datatype);
         MPIDI_Request_complete_fast(rreq);
     }

@@ -350,6 +350,9 @@ int MPIDI_OFI_rndvwrite_ack_event(struct fi_cq_tagged_entry *wc, MPIR_Request * 
     MPL_free(r);
 
     /* complete rreq */
+#ifndef MPIDI_CH4_DIRECT_NETMOD
+    MPIDI_anysrc_free_partner(rreq);
+#endif
     MPIR_Datatype_release_if_not_builtin(p->datatype);
     MPIDI_Request_complete_fast(rreq);
 
