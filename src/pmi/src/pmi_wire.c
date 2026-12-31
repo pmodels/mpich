@@ -227,8 +227,9 @@ static int parse_v1_mcmd(char *buf, struct PMIU_cmd *pmicmd)
         /* expect =value or space or EOL */
         if (*p == '=') {
             TERMINATE_STR(p);   /* terminate key */
-            /* only spawn arguments can be empty */
-            if (IS_NONVAL_MCMD(*p) && !is_indexed_key(key, "arg")) {
+            /* only spawn arguments and info values can be empty */
+            if (IS_NONVAL_MCMD(*p) && !is_indexed_key(key, "arg") &&
+                !is_indexed_key(key, "info_val_")) {
                 PMIU_ERR_SETANDJUMP1(pmi_errno, PMIU_FAIL, "Expecting value after %s=", key);
             }
             val = p;
@@ -291,8 +292,8 @@ static int parse_v2(char *buf, struct PMIU_cmd *pmicmd)
         /* expect =value or space or EOL */
         if (*p == '=') {
             TERMINATE_STR(p);   /* terminate key */
-            /* only spawn arguments can be empty */
-            if (IS_NONVAL_2(*p) && !is_indexed_key(key, "argv")) {
+            /* only spawn arguments and info values can be empty */
+            if (IS_NONVAL_2(*p) && !is_indexed_key(key, "argv") && !is_indexed_key(key, "infoval")) {
                 PMIU_ERR_SETANDJUMP(pmi_errno, PMIU_FAIL, "Expecting value after =");
             }
             val = p;
