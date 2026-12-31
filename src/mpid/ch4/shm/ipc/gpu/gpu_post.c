@@ -28,7 +28,10 @@ cvars:
       description : |-
         Variable to select implementation for ZE shareable IPC handle
         pidfd - use pidfd_getfd syscall to implement shareable IPC handle
-        drmfd - force to use device fd-based shareable IPC handle
+        drmfd - use device fd-based shareable IPC handle. If MPICH is built without the
+                libdrm headers, pidfd is used instead.
+        If pidfd is used but does not work between the local processes, GPU IPC is disabled
+        with a warning.
 
     - name        : MPIR_CVAR_CH4_IPC_GPU_ENGINE_TYPE
       category    : CH4
