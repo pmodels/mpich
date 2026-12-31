@@ -92,6 +92,9 @@ if test "$with_cuda" != "no" ; then
             # append the flags to be passed to nvcc
             NVCC="$nvcc_bin $NVCC_FLAGS"
         else
+            if test -n "$NVCC_FLAGS" ; then
+                NVCC="$NVCC $NVCC_FLAGS"
+            fi
             AC_MSG_WARN([Using user-provided nvcc: '${NVCC}'])
         fi
 
