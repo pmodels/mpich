@@ -284,7 +284,7 @@ MPL_STATIC_INLINE_PREFIX MPIR_Stream *MPIR_stream_comm_get_local_stream(MPIR_Com
     if (comm_ptr->stream_comm_type == MPIR_STREAM_COMM_SINGLE) {
         return comm_ptr->stream_comm.single.stream;
     } else if (comm_ptr->stream_comm_type == MPIR_STREAM_COMM_MULTIPLEX) {
-        return comm_ptr->stream_comm.multiplex.local_streams[comm_ptr->rank];
+        return comm_ptr->stream_comm.multiplex.local_streams[0];
     } else {
         return NULL;
     }

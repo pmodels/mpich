@@ -380,7 +380,7 @@ int MPIR_Comm_get_stream_impl(MPIR_Comm * comm_ptr, int idx, MPIR_Stream ** stre
         MPI_Aint *displs = comm_ptr->stream_comm.multiplex.vci_displs;
         int num_streams = displs[rank + 1] - displs[rank];
         if (idx >= 0 && idx < num_streams) {
-            *stream_out = comm_ptr->stream_comm.multiplex.local_streams[displs[rank] + idx];
+            *stream_out = comm_ptr->stream_comm.multiplex.local_streams[idx];
         }
     }
 
