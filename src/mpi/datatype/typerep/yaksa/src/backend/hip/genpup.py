@@ -116,7 +116,7 @@ def generate_kernels(b, darray, op):
         funcprefix = funcprefix + b.replace(" ", "_")
 
         ##### generate the HIP kernel
-        yutils.display(OUTFILE, "__global__ void yaksuri_hipi_kernel_%s(const void *inbuf, void *outbuf, uintptr_t count, const yaksuri_hipi_md_s *__restrict__ md)\n" % funcprefix)
+        yutils.display(OUTFILE, "__attribute__((visibility(\"hidden\"))) __global__ void yaksuri_hipi_kernel_%s(const void *inbuf, void *outbuf, uintptr_t count, const yaksuri_hipi_md_s *__restrict__ md)\n" % funcprefix)
         yutils.display(OUTFILE, "{\n")
         yutils.display(OUTFILE, "const char *__restrict__ sbuf = (const char *) inbuf;\n");
         yutils.display(OUTFILE, "char *__restrict__ dbuf = (char *) outbuf;\n");
