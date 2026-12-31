@@ -205,7 +205,8 @@ struct MPIR_Comm {
      * because context_id is non-sequential and can't be used to identify user-level
      * communicators (due to sub-comms). */
     int seq;
-    /* Whether multiple-vci is enabled. This is ONLY inherited in Comm_dup and Comm_split */
+    /* Whether multiple-vci is enabled. This is ONLY inherited in Comm_dup and Comm_split.
+     * Always false in a stream comm, so that MPIX_STREAM_NULL always uses vci 0. */
     bool vcis_enabled;
 
 
@@ -284,7 +285,7 @@ MPL_STATIC_INLINE_PREFIX MPIR_Stream *MPIR_stream_comm_get_local_stream(MPIR_Com
     if (comm_ptr->stream_comm_type == MPIR_STREAM_COMM_SINGLE) {
         return comm_ptr->stream_comm.single.stream;
     } else if (comm_ptr->stream_comm_type == MPIR_STREAM_COMM_MULTIPLEX) {
-        return comm_ptr->stream_comm.multiplex.local_streams[comm_ptr->rank];
+        return comm_ptr->stream_comm.multiplex.local_streams[0];
     } else {
         return NULL;
     }
@@ -333,13 +334,16 @@ MPL_STATIC_INLINE_PREFIX int MPIR_Stream_comm_set_attr(MPIR_Comm * comm, int src
 
     MPI_Aint *displs = comm->stream_comm.multiplex.vci_displs;
 
-    MPIR_ERR_CHKANDJUMP(displs[src_rank] + src_index >= displs[src_rank + 1],
-                        mpi_errno, MPI_ERR_OTHER, "**streamcomm_srcidx");
+    int src_vci = 0;            /* with MPI_ANY_SOURCE, not known until matched */
+    if (src_rank != MPI_ANY_SOURCE) {
+        MPIR_ERR_CHKANDJUMP(displs[src_rank] + src_index >= displs[src_rank + 1],
+                            mpi_errno, MPI_ERR_OTHER, "**streamcomm_srcidx");
+        src_vci = comm->stream_comm.multiplex.vci_table[displs[src_rank] + src_index];
+    }
     MPIR_ERR_CHKANDJUMP(displs[dst_rank] + dst_index >= displs[dst_rank + 1],
                         mpi_errno, MPI_ERR_OTHER, "**streamcomm_dstidx");
 
-    int src_vci = comm->stream_comm.multiplex.vci_table[displs[src_rank] + src_index];
-    int dst_vci = comm->stream_comm.multiplex.vci_table[displs[src_rank] + dst_index];
+    int dst_vci = comm->stream_comm.multiplex.vci_table[displs[dst_rank] + dst_index];
 
     MPIR_PT2PT_ATTR_SET_VCIS(*attr_out, src_vci, dst_vci);
 

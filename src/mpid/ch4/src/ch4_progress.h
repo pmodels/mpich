@@ -156,12 +156,12 @@ MPL_STATIC_INLINE_PREFIX void MPIDI_set_progress_flag(MPID_Progress_state * stat
 }
 
 #define MPIDI_THREAD_CS_ENTER_VCI_OPTIONAL(vci, flag)         \
-    if (!MPIDI_VCI_IS_EXPLICIT(vci) && !((flag) & MPIDI_PROGRESS_NM_LOCKLESS)) {	\
+    if (!MPIDI_VCI_SKIP_LOCK(vci) && !((flag) & MPIDI_PROGRESS_NM_LOCKLESS)) {	\
         MPID_THREAD_VCI_ENTER(vci);                     \
     }
 
 #define MPIDI_THREAD_CS_EXIT_VCI_OPTIONAL(vci, flag)          \
-    if (!MPIDI_VCI_IS_EXPLICIT(vci) && !((flag) & MPIDI_PROGRESS_NM_LOCKLESS)) {  \
+    if (!MPIDI_VCI_SKIP_LOCK(vci) && !((flag) & MPIDI_PROGRESS_NM_LOCKLESS)) {  \
         MPID_THREAD_VCI_EXIT(vci);                      \
     } while (0)
 

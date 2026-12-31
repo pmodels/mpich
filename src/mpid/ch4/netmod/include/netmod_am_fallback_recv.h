@@ -34,12 +34,9 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_mpi_irecv(void *buf,
     int mpi_errno = MPI_SUCCESS;
     int context_offset = MPIR_PT2PT_ATTR_CONTEXT_OFFSET(attr);
 
-    int vci = 0;
-    if (rank != MPI_ANY_SOURCE) {
-        int vci_src;
-        MPIDI_EXPLICIT_VCIS(comm, attr, rank, comm->rank, vci_src, vci);
-        (void) vci_src;
-    }
+    int vci_src, vci;
+    MPIDI_EXPLICIT_VCIS(comm, attr, rank, comm->rank, vci_src, vci);
+    (void) vci_src;
 
     /* For anysource recv, we may be called while holding the vci lock of shm request (to
      * prevent shm progress). */

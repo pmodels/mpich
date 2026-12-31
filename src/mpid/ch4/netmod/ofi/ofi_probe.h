@@ -55,8 +55,11 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_do_iprobe(int source,
     rreq->comm = comm;
     MPIR_Comm_add_ref(comm);
 
+    int wire_source;
+    mpi_errno = MPIDI_OFI_get_wire_source(comm, source, vci_src, &wire_source);
+    MPIR_ERR_CHECK(mpi_errno);
     match_bits =
-        MPIDI_OFI_init_recvtag(&mask_bits, MPIDI_OFI_REQUEST(rreq, context_id), source, tag);
+        MPIDI_OFI_init_recvtag(&mask_bits, MPIDI_OFI_REQUEST(rreq, context_id), wire_source, tag);
 
     MPIDI_OFI_REQUEST(rreq, event_id) = MPIDI_OFI_EVENT_PEEK;
     MPL_atomic_release_store_int(&(MPIDI_OFI_REQUEST(rreq, peek_status)), MPIDI_OFI_PEEK_START);

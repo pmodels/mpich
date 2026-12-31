@@ -20,14 +20,15 @@
             vci_src = 0; \
             vci_dst = 0; \
         } else if ((comm)->stream_comm_type == MPIR_STREAM_COMM_SINGLE) { \
-            vci_src = (comm)->stream_comm.single.vci_table[src_rank]; \
+            /* with MPI_ANY_SOURCE, vci_src is not known until matched */ \
+            vci_src = (src_rank) < 0 ? 0 : (comm)->stream_comm.single.vci_table[src_rank]; \
             vci_dst = (comm)->stream_comm.single.vci_table[dst_rank]; \
         } else if ((comm)->stream_comm_type == MPIR_STREAM_COMM_MULTIPLEX) { \
             if (MPIR_PT2PT_ATTR_HAS_VCI(attr)) { \
                 vci_src = MPIR_PT2PT_ATTR_SRC_VCI(attr); \
                 vci_dst = MPIR_PT2PT_ATTR_DST_VCI(attr); \
             } else { \
-                int src_displ = (comm)->stream_comm.multiplex.vci_displs[src_rank]; \
+                int src_displ = (src_rank) < 0 ? 0 : (comm)->stream_comm.multiplex.vci_displs[src_rank]; \
                 int dst_displ = (comm)->stream_comm.multiplex.vci_displs[dst_rank]; \
                 vci_src = (comm)->stream_comm.multiplex.vci_table[src_displ]; \
                 vci_dst = (comm)->stream_comm.multiplex.vci_table[dst_displ]; \
@@ -43,6 +44,13 @@
  * always under serial execution context and we can skip thread synchronizations.
  */
 #define MPIDI_VCI_IS_EXPLICIT(vci) (!MPIDI_global.share_reserved_vcis && (vci) >= MPIDI_global.n_vcis)
+
+/* The mutex debugging asserts that the vci lock is held, so take it for explicit vcis as well */
+#ifdef MPICH_DEBUG_MUTEX
+#define MPIDI_VCI_SKIP_LOCK(vci) (false)
+#else
+#define MPIDI_VCI_SKIP_LOCK(vci) MPIDI_VCI_IS_EXPLICIT(vci)
+#endif
 
 /* VCI hashing function (fast path) */
 

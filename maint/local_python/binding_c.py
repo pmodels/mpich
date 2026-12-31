@@ -2275,7 +2275,7 @@ def dump_early_return_pt2pt_proc_null(func):
     G.out.append("INDENT")
     if has_request:
         request_kind = ''
-        if RE.search(r'mpi_.*(send|recv|probe)$', func['name'], re.IGNORECASE):
+        if RE.search(r'mpix?_.*(send|recv|probe)$', func['name'], re.IGNORECASE):
             a = RE.m.group(1)
             request_kind = "MPIR_REQUEST_KIND__" + a.upper()
         elif RE.search(r'mpi_r(put|get|accumulate|get_accumulate)$', func['name'], re.IGNORECASE):
@@ -2500,7 +2500,7 @@ def dump_validation(func, t):
         else:
             raise Exception("dump_validation RANK: missing comm_ptr in %s" % func_name)
 
-        if RE.match(r'mpi_(i?m?probe|i?recv|recv_init)$', func_name, re.IGNORECASE) or name == "recvtag":
+        if RE.match(r'mpi(x_stream)?_(i?m?probe|i?recv|recv_init)$', func_name, re.IGNORECASE) or name == "recvtag":
             # allow MPI_ANY_SOURCE, MPI_PROC_NULL
             G.out.append("MPIR_ERRTEST_RECV_RANK(%s, %s, mpi_errno);" % (comm_ptr, name))
         elif RE.match(r'mpi_(i?sendrecv)', func_name, re.IGNORECASE) and name == "source":
@@ -2512,7 +2512,7 @@ def dump_validation(func, t):
             G.out.append("MPIR_ERRTEST_RANK(%s, %s, mpi_errno);" % (comm_ptr, name))
     elif kind == "TAG":
         G.err_codes['MPI_ERR_TAG'] = 1
-        if RE.match(r'mpi_(i?m?probe|i?recv|recv_init)$', func_name, re.IGNORECASE) or name == "recvtag":
+        if RE.match(r'mpi(x_stream)?_(i?m?probe|i?recv|recv_init)$', func_name, re.IGNORECASE) or name == "recvtag":
             G.out.append("MPIR_ERRTEST_RECV_TAG(%s, mpi_errno);" % name)
         else:
             G.out.append("MPIR_ERRTEST_SEND_TAG(%s, mpi_errno);" % name)

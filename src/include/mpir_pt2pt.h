@@ -11,6 +11,8 @@
  *     1: MPIR_ERR_PROC_FAILED
  *     2: MPIR_ERR_OTHER
  *     3: sync flag
+ *     4: init flag
+ *     5: vcis are set (either can be 0, for MPIX_STREAM_NULL)
  *  8-15: source (sender) vci
  * 16-23: destination (receiver) vci
  * 24-31: reserved (must be 0)
@@ -20,12 +22,12 @@
 #define MPIR_PT2PT_ATTR_SRC_VCI_SHIFT 8
 #define MPIR_PT2PT_ATTR_DST_VCI_SHIFT 16
 
-#define MPIR_PT2PT_ATTR_HAS_VCI(attr) ((attr) & 0xffff00)
+#define MPIR_PT2PT_ATTR_HAS_VCI(attr) ((attr) & 0x20)
 #define MPIR_PT2PT_ATTR_SRC_VCI(attr) (((attr) >> MPIR_PT2PT_ATTR_SRC_VCI_SHIFT) & 0xff)
 #define MPIR_PT2PT_ATTR_DST_VCI(attr) (((attr) >> MPIR_PT2PT_ATTR_DST_VCI_SHIFT) & 0xff)
 #define MPIR_PT2PT_ATTR_SET_VCIS(attr, src_vci, dst_vci) \
     do { \
-        (attr) |= ((src_vci) << MPIR_PT2PT_ATTR_SRC_VCI_SHIFT) | ((dst_vci) << MPIR_PT2PT_ATTR_DST_VCI_SHIFT); \
+        (attr) |= 0x20 | ((src_vci) << MPIR_PT2PT_ATTR_SRC_VCI_SHIFT) | ((dst_vci) << MPIR_PT2PT_ATTR_DST_VCI_SHIFT); \
     } while (0)
 
 /* bit 0: context_offset */

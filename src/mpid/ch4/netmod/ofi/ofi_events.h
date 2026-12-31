@@ -169,8 +169,9 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_recv_event(int vci, struct fi_cq_tagged_e
 
     /* update status from matched information */
     rreq->status.MPI_SOURCE = MPIDI_OFI_cqe_get_source(wc, false);
+    MPIDI_OFI_stream_update_source(rreq);
     rreq->status.MPI_TAG = MPIDI_OFI_init_get_tag(wc->tag);
-    if (!rreq->status.MPI_ERROR) {
+    if (MPIDI_OFI_ENABLE_DATA && !rreq->status.MPI_ERROR) {
         rreq->status.MPI_ERROR = MPIDI_OFI_idata_get_error_bits(wc->data);
     }
     MPIR_STATUS_SET_COUNT(rreq->status, wc->len);

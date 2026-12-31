@@ -188,14 +188,14 @@ int MPIDI_OFI_mr_cache_finalize(void);
 
 #define MPIDI_OFI_THREAD_CS_ENTER_VCI_OPTIONAL(vci_)            \
     do {                                                        \
-        if (!MPIDI_VCI_IS_EXPLICIT(vci_) && MPIDI_CH4_MT_MODEL != MPIDI_CH4_MT_LOCKLESS) {      \
+        if (!MPIDI_VCI_SKIP_LOCK(vci_) && MPIDI_CH4_MT_MODEL != MPIDI_CH4_MT_LOCKLESS) {      \
             MPID_THREAD_VCI_ENTER(vci_);                        \
         }                                                       \
     } while (0)
 
 #define MPIDI_OFI_THREAD_CS_EXIT_VCI_OPTIONAL(vci_)         \
     do {                                                    \
-        if (!MPIDI_VCI_IS_EXPLICIT(vci_) && MPIDI_CH4_MT_MODEL != MPIDI_CH4_MT_LOCKLESS) {  \
+        if (!MPIDI_VCI_SKIP_LOCK(vci_) && MPIDI_CH4_MT_MODEL != MPIDI_CH4_MT_LOCKLESS) {  \
             MPID_THREAD_VCI_EXIT(vci_);                     \
         }                                                   \
     } while (0)
@@ -634,6 +634,72 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_init_get_tag(uint64_t match_bits)
 MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_init_get_source(uint64_t match_bits)
 {
     return ((int) ((match_bits & MPIDI_OFI_SOURCE_MASK) >> MPIDI_OFI_TAG_BITS));
+}
+
+/* ---- multiplex stream comm ---- */
+
+/* A process can send from any of its streams, so the source rank alone does not tell the source
+ * vci. Send both in place of the source rank, in the cq data and in the match bits. */
+#define MPIDI_OFI_MULTIPLEX_VCI_BITS 6
+#define MPIDI_OFI_MULTIPLEX_RANK_BITS \
+    ((MPIDI_OFI_ENABLE_DATA ? MPIDI_OFI_IDATA_SRC_BITS : MPIDI_OFI_SOURCE_BITS) - \
+     MPIDI_OFI_MULTIPLEX_VCI_BITS)
+
+MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_multiplex_encode_source(int rank, int vci, int *source)
+{
+    int mpi_errno = MPI_SUCCESS;
+
+    MPIR_Assert(vci >= 0 && vci < (1 << MPIDI_OFI_MULTIPLEX_VCI_BITS));
+    MPIR_ERR_CHKANDJUMP(rank >= (1 << MPIDI_OFI_MULTIPLEX_RANK_BITS), mpi_errno, MPI_ERR_OTHER,
+                        "**ch4|too_many_ranks");
+    *source = rank | (vci << MPIDI_OFI_MULTIPLEX_RANK_BITS);
+
+  fn_exit:
+    return mpi_errno;
+  fn_fail:
+    goto fn_exit;
+}
+
+MPL_STATIC_INLINE_PREFIX void MPIDI_OFI_multiplex_decode_source(int source, int *rank, int *vci)
+{
+    *rank = source & ((1 << MPIDI_OFI_MULTIPLEX_RANK_BITS) - 1);
+    *vci = (source >> MPIDI_OFI_MULTIPLEX_RANK_BITS) & ((1 << MPIDI_OFI_MULTIPLEX_VCI_BITS) - 1);
+}
+
+/* Get the source to use in the cq data and match bits. It is the rank except for multiplex. */
+MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_get_wire_source(MPIR_Comm * comm, int rank, int vci,
+                                                       int *source)
+{
+    if (unlikely(comm->stream_comm_type == MPIR_STREAM_COMM_MULTIPLEX) && rank != MPI_ANY_SOURCE) {
+        return MPIDI_OFI_multiplex_encode_source(rank, vci, source);
+    }
+    *source = rank;
+    return MPI_SUCCESS;
+}
+
+/* The vci of a stream is chosen by the user, so an MPI_ANY_SOURCE receive learns the source vci
+ * only when it is matched. Update vci_remote, where the ack or cts is sent. For multiplex, also
+ * turn the wire source in status.MPI_SOURCE into the rank. */
+MPL_STATIC_INLINE_PREFIX void MPIDI_OFI_stream_update_source(MPIR_Request * rreq)
+{
+    MPIR_Comm *comm = rreq->comm;
+    if (likely(comm->stream_comm_type == MPIR_STREAM_COMM_NONE)) {
+        return;
+    }
+
+    if (comm->stream_comm_type == MPIR_STREAM_COMM_SINGLE) {
+        int vci_src = comm->stream_comm.single.vci_table[rreq->status.MPI_SOURCE];
+        int vci_dst = comm->stream_comm.single.vci_table[comm->rank];
+        /* if both are MPIX_STREAM_NULL, the vcis are implicit */
+        if (vci_src != 0 || vci_dst != 0) {
+            MPIDI_OFI_REQUEST(rreq, vci_remote) = vci_src;
+        }
+    } else {
+        int src_rank, vci_src;
+        MPIDI_OFI_multiplex_decode_source(rreq->status.MPI_SOURCE, &src_rank, &vci_src);
+        rreq->status.MPI_SOURCE = src_rank;
+        MPIDI_OFI_REQUEST(rreq, vci_remote) = vci_src;
+    }
 }
 
 MPL_STATIC_INLINE_PREFIX MPIR_Request *MPIDI_OFI_context_to_request(void *context)

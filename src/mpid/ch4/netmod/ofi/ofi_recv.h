@@ -129,7 +129,10 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_do_irecv(void *buf,
     MPIR_FUNC_ENTER;
 
     uint64_t match_bits, mask_bits;
-    match_bits = MPIDI_OFI_init_recvtag(&mask_bits, context_id, rank, tag);
+    int wire_source;
+    mpi_errno = MPIDI_OFI_get_wire_source(comm, rank, vci_src, &wire_source);
+    MPIR_ERR_CHECK(mpi_errno);
+    match_bits = MPIDI_OFI_init_recvtag(&mask_bits, context_id, wire_source, tag);
 
     if (mode == MPIDI_OFI_ON_HEAP) {    /* Branch should compile out */
         MPIDI_OFI_REQUEST_CREATE(*request, MPIR_REQUEST_KIND__RECV, vci_dst);

@@ -25,6 +25,21 @@ communication. It does not cover GPU streams and the enqueue functions.
 
 Streams need the ch4 device with per-VCI locking, which is the default.
 
+## MPIX_STREAM_NULL in a stream communicator
+
+A process can attach `MPIX_STREAM_NULL` instead of a stream. Its operations then
+use VCI 0 with the usual locks, so the rules below for a single thread do not
+apply to them.
+
+It is always VCI 0, even when `MPIR_CVAR_CH4_NUM_VCIS` is larger than 1. Regular
+communicators spread their traffic over these implicit VCIs by hashing, but
+stream communicators turn this off (`vcis_enabled` is false in the
+communicator). A receive with `MPI_ANY_SOURCE` does not know whether the sender
+uses a stream, so both sides can only agree on a fixed VCI. Communicators
+created from a stream communicator, for example with `MPI_Comm_split`, inherit
+the setting. Use a regular communicator for traffic that should use the implicit
+VCIs.
+
 ## Only one thread at a time may use a stream
 
 MPICH does not lock a stream, so the application must make sure that two threads
@@ -45,29 +60,38 @@ a program that hangs with streams but works without them.
 
 - `MPI_Wait` and `MPI_Test` make progress on the stream of the request. The
   functions that take several requests, such as `MPI_Waitall` and `MPI_Waitany`,
-  make progress on all the streams that the requests belong to.
+  make progress on the streams of the requests that are not complete yet.
 - `MPIX_Stream_progress(stream)` makes progress on that stream.
 - No other MPI call makes progress on the stream. In particular, waiting for a
   request on one stream does not advance the operations on another one.
 
-Both sides need progress. A message may not be delivered until the sender also
-makes progress on its stream, in particular for large messages. Waiting only on
-the receiving side is not enough.
+Both sides need progress. This includes sends that are already complete: a small
+send can complete before the message leaves the process, for example because the
+connection is not set up yet, and it then needs progress on its stream to be
+delivered.
 
 For example, this can hang if both processes run it:
 
 ```c
 /* sends on stream 0, receives on stream 1 */
-MPIX_Stream_isend(sbuf, n, MPI_DOUBLE, peer, 0, comm, 0, 1, &sreq);
-MPIX_Stream_irecv(rbuf, n, MPI_DOUBLE, peer, 0, comm, 0, 1, &rreq);
-MPI_Wait(&rreq, MPI_STATUS_IGNORE);     /* no progress on stream 0 */
-MPI_Wait(&sreq, MPI_STATUS_IGNORE);
+MPIX_Stream_isend(sbuf, n, MPI_DOUBLE, peer, 0, comm, 0, 1, &reqs[0]);
+MPIX_Stream_irecv(rbuf, n, MPI_DOUBLE, peer, 0, comm, 0, 1, &reqs[1]);
+MPI_Waitall(2, reqs, MPI_STATUSES_IGNORE);
 ```
 
-Each process waits for the other one to advance its send. With regular
-communicators, `MPI_Wait` also makes progress on the send. To fix it, do one of
-the following:
+If the send completes immediately, `MPI_Waitall` only makes progress on stream 1.
+Each process then waits for a message that the other one has not delivered. With
+regular communicators, `MPI_Waitall` makes progress on the send as well.
 
-- complete the requests together with `MPI_Waitall`;
-- include the pending send requests in the `MPI_Waitany` or `MPI_Testany` calls;
-- call `MPIX_Stream_progress` for the other streams while waiting.
+To avoid this, make progress on all the streams with recent sends while waiting:
+
+```c
+int done = 0;
+while (!done) {
+    MPIX_Stream_progress(streams[0]);
+    MPI_Testall(2, reqs, &done, MPI_STATUSES_IGNORE);
+}
+```
+
+`MPIX_Stream_progress(MPIX_STREAM_NULL)` makes progress on the operations that do
+not use a stream.

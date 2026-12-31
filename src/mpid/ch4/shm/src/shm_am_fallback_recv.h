@@ -39,7 +39,9 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_SHM_mpi_irecv(void *buf,
         vci = MPIDI_Request_get_vci(*request);
     } else {
         need_lock = true;
-        vci = 0;
+        int vci_src;
+        MPIDI_EXPLICIT_VCIS(comm, attr, rank, comm->rank, vci_src, vci);
+        (void) vci_src;
         MPID_THREAD_VCI_ENTER(vci);
     }
 

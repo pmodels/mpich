@@ -309,7 +309,10 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_send(const void *buf, MPI_Aint count, MPI
     int mpi_errno = MPI_SUCCESS;
     MPIR_FUNC_ENTER;
 
-    uint64_t cq_data = comm->rank;
+    int wire_source;
+    mpi_errno = MPIDI_OFI_get_wire_source(comm, comm->rank, vci_src, &wire_source);
+    MPIR_ERR_CHECK(mpi_errno);
+    uint64_t cq_data = wire_source;
 
     int dt_contig;
     size_t data_sz;
@@ -387,7 +390,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_send(const void *buf, MPI_Aint count, MPI
         MPIDI_OFI_multx_receiver_nic_index(comm, comm->context_id, comm->rank, dst_rank, tag);
 
     uint64_t match_bits;
-    match_bits = MPIDI_OFI_init_sendtag(comm->context_id + context_offset, comm->rank, tag);
+    match_bits = MPIDI_OFI_init_sendtag(comm->context_id + context_offset, wire_source, tag);
 
     if (MPIR_CVAR_CH4_OFI_ENABLE_INJECT && !syncflag && !is_am &&
         (data_sz <= MPIDI_OFI_global.max_buffered_send) && !need_mr) {

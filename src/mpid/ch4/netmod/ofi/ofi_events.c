@@ -31,6 +31,7 @@ static int peek_event(int vci, struct fi_cq_tagged_entry *wc, MPIR_Request * rre
     MPIR_FUNC_ENTER;
 
     rreq->status.MPI_SOURCE = MPIDI_OFI_cqe_get_source(wc, false);
+    MPIDI_OFI_stream_update_source(rreq);
     rreq->status.MPI_TAG = MPIDI_OFI_init_get_tag(wc->tag);
     rreq->status.MPI_ERROR = MPI_SUCCESS;
 
