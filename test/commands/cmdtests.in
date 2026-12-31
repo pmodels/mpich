@@ -28,6 +28,8 @@ $testoutput = "";
 # fixed, for the moment, we provide a way to turn off those tests
 $testStdin = 0;
 if (defined($ENV{"MPIEXEC_HAS_STDIN"})) { $testStdin = 1; }
+# Make the input larger than the capacity of a pipe (64KB on Linux)
+my $stdinLines = 20000;
 
 # Set a default for the timeout 
 # (The stdintest has hung sometimes; a correctly functioning mpiexec
@@ -390,7 +392,7 @@ if ($testStdin) {
 	unlink "out.txt";
 	# Create the input file
 	open TFD, ">in.txt" || die "Cannot create test input file";
-	for (my $i = 0; $i < 1024; $i++) {
+	for (my $i = 0; $i < $stdinLines; $i++) {
 	    print TFD "This is line $i\n";
 	}
 	close TFD;
@@ -469,7 +471,7 @@ if ($testStdin) {
 	unlink "out.txt";
 	# Create the input file
 	open TFD, ">in.txt" || die "Cannot create test input file";
-	for (my $i = 0; $i < 1024; $i++) {
+	for (my $i = 0; $i < $stdinLines; $i++) {
 	    print TFD "This is line $i\n";
 	}
 	close TFD;
@@ -701,7 +703,7 @@ sub CheckEchoedOutput {
 	}
     }
     close TFD;
-    if ($linesSeen != 1024) {
+    if ($linesSeen != $stdinLines) {
 	&ReportError( "Did not see entire input file (only $linesSeen lines)\n" );
 	$errors++;
     }

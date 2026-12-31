@@ -487,13 +487,75 @@ static HYD_status pmi_listen_cb(int fd, HYD_event_t events, void *userp)
     goto fn_exit;
 }
 
+/* ---- stdin ---- */
+
+/* The process may read its stdin slower than we receive it, or only after MPI_Init,
+ * which needs us to keep serving PMI. Thus, never block on the stdin pipe: write what
+ * it accepts and the rest on HYD_POLLOUT. The server sends the next CMD_STDIN only
+ * after CMD_STDIN_ACK, so there is at most one pending buffer.
+ */
+
+static HYD_status forward_stdin_cb(int fd, HYD_event_t events, void *userp);
+
+static HYD_status forward_stdin(struct pmip_downstream *p)
+{
+    HYD_status status = HYD_SUCCESS;
+
+    /* a process is free to ignore its stdin; discard the data if it has closed it */
+    if (p->in != HYD_FD_CLOSED) {
+        int sent, closed;
+        status = HYDU_sock_write_nosigpipe(p->in, p->stdin_buf + p->stdin_offset,
+                                           p->stdin_buflen - p->stdin_offset,
+                                           &sent, &closed, HYDU_SOCK_COMM_NONE);
+        HYDU_ERR_POP(status, "unable to write to downstream stdin\n");
+        p->stdin_offset += sent;
+
+        bool pending = !closed && p->stdin_offset < p->stdin_buflen;
+        bool registered = HYDT_dmx_query_fd_registration(p->in);
+        if (pending && !registered) {
+            status = HYDT_dmx_register_fd(1, &p->in, HYD_POLLOUT, p, forward_stdin_cb);
+            HYDU_ERR_POP(status, "unable to register fd\n");
+        } else if (!pending && registered) {
+            status = HYDT_dmx_deregister_fd(p->in);
+            HYDU_ERR_POP(status, "unable to deregister fd\n");
+        }
+
+        if (pending) {
+            goto fn_exit;
+        }
+
+        if (closed) {
+            close(p->in);
+            p->in = HYD_FD_CLOSED;
+        }
+    }
+
+    MPL_free(p->stdin_buf);
+    p->stdin_buf = NULL;
+
+    struct HYD_pmcd_hdr hdr;
+    HYD_pmcd_init_header(&hdr);
+    hdr.cmd = CMD_STDIN_ACK;
+    status = PMIP_send_hdr_upstream(PMIP_pg_from_downstream(p), &hdr, NULL, 0);
+    HYDU_ERR_POP(status, "unable to send STDIN_ACK command upstream\n");
+
+  fn_exit:
+    return status;
+  fn_fail:
+    goto fn_exit;
+}
+
+static HYD_status forward_stdin_cb(int fd, HYD_event_t events, void *userp)
+{
+    return forward_stdin(userp);
+}
+
 static HYD_status handle_launch_procs(struct pmip_pg *pg);
 
 HYD_status HYD_pmcd_pmip_control_cmd_cb(int fd, HYD_event_t events, void *userp)
 {
     int cmd_len, closed;
     struct HYD_pmcd_hdr hdr;
-    char *buf;
     HYD_status status = HYD_SUCCESS;
 
     HYDU_FUNC_ENTER();
@@ -529,36 +591,20 @@ HYD_status HYD_pmcd_pmip_control_cmd_cb(int fd, HYD_event_t events, void *userp)
         HYDU_ASSERT(p, status);
 
         if (hdr.buflen) {
-            HYDU_MALLOC_OR_JUMP(buf, char *, hdr.buflen, status);
-            HYDU_ERR_POP(status, "unable to allocate memory\n");
+            HYDU_ASSERT(p->stdin_buf == NULL, status);
+            HYDU_MALLOC_OR_JUMP(p->stdin_buf, char *, hdr.buflen, status);
+            p->stdin_buflen = hdr.buflen;
+            p->stdin_offset = 0;
 
             int count;
-            status = HYDU_sock_read(fd, buf, hdr.buflen, &count, &closed, HYDU_SOCK_COMM_MSGWAIT);
+            status = HYDU_sock_read(fd, p->stdin_buf, hdr.buflen,
+                                    &count, &closed, HYDU_SOCK_COMM_MSGWAIT);
             HYDU_ERR_POP(status, "unable to read from control socket\n");
             HYDU_ASSERT(!closed, status);
 
-            if (p->in == HYD_FD_CLOSED) {
-                MPL_free(buf);
-                goto fn_exit;
-            }
-
-            status = HYDU_sock_write(p->in, buf, hdr.buflen, &count, &closed, HYDU_SOCK_COMM_NONE);
-            HYDU_ERR_POP(status, "unable to write to downstream stdin\n");
-
-            HYDU_ERR_CHKANDJUMP(status, count != hdr.buflen, HYD_INTERNAL_ERROR,
-                                "process reading stdin too slowly; can't keep up\n");
-
-            HYDU_ASSERT(count == hdr.buflen, status);
-
-            if (HYD_pmcd_pmip.user_global.auto_cleanup) {
-                HYDU_ASSERT(!closed, status);
-            } else if (closed) {
-                close(p->in);
-                p->in = HYD_FD_CLOSED;
-            }
-
-            MPL_free(buf);
-        } else {
+            status = forward_stdin(p);
+            HYDU_ERR_POP(status, "unable to forward stdin\n");
+        } else if (p->in != HYD_FD_CLOSED) {
             close(p->in);
             p->in = HYD_FD_CLOSED;
         }

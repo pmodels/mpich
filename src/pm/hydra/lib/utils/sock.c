@@ -264,6 +264,42 @@ HYD_status HYDU_sock_write(int fd, const void *buf, int maxlen, int *sent, int *
     goto fn_exit;
 }
 
+/* For a peer that may go away at any time: set *closed instead of raising SIGPIPE */
+HYD_status HYDU_sock_write_nosigpipe(int fd, const void *buf, int maxlen, int *sent, int *closed,
+                                     enum HYDU_sock_comm_flag flag)
+{
+    HYD_status status = HYD_SUCCESS;
+
+    HYDU_FUNC_ENTER();
+
+    struct sigaction ignore, saved;
+    memset(&ignore, 0, sizeof(ignore));
+    ignore.sa_handler = SIG_IGN;
+    sigemptyset(&ignore.sa_mask);
+    sigaction(SIGPIPE, &ignore, &saved);
+
+    *sent = 0;
+    *closed = 0;
+    do {
+        int rc = write(fd, (const char *) buf + *sent, maxlen - *sent);
+        if (rc >= 0) {
+            *sent += rc;
+        } else if (errno == EPIPE || errno == ECONNRESET) {
+            *closed = 1;
+        } else if (errno != EAGAIN && errno != EINTR) {
+            HYDU_ERR_SETANDJUMP(status, HYD_SOCK_ERROR, "write error (%s)\n", MPL_strerror(errno));
+        }
+    } while (flag == HYDU_SOCK_COMM_MSGWAIT && !*closed && *sent < maxlen);
+
+  fn_exit:
+    sigaction(SIGPIPE, &saved, NULL);
+    HYDU_FUNC_EXIT();
+    return status;
+
+  fn_fail:
+    goto fn_exit;
+}
+
 HYD_status HYDU_sock_set_nonblock(int fd)
 {
     int flags;
