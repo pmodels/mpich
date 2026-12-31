@@ -2755,12 +2755,12 @@ Used in functions: `MPIDI_OFI_init_settings`, `dump_global_settings`
 
 ### MPIR_CVAR_CH4_OFI_PIPELINE_CHUNK_SZ
 
-Sets the chunk size used by CH4 OFI pipeline data transfer and the per-VCI pipeline buffer pool. It is used when per-VCI OFI resources are initialized, when noncontiguous pack buffers can fit in the pipeline pool, and when OFI active-message pipeline sends and receives divide data into chunks. The pipeline transfer path is used for long active-message transfers when selected instead of RDMA-read, including when `MPIR_CVAR_CH4_OFI_AM_LONG_FORCE_PIPELINE` forces that path or when OFI RMA support is not used for the long-message path. The pipeline buffer pool size also depends on `MPIR_CVAR_CH4_OFI_PIPELINE_NUM_CHUNKS` and `MPIR_CVAR_CH4_OFI_PIPELINE_MAX_CHUNKS`. When active, this CVAR sets the byte size of each pipeline chunk and of each cell in the pipeline buffer pool.
+Sets the chunk size used by the CH4 OFI rendezvous pipeline, RDMA-read and RDMA-write protocols, and the cell size of the per-VCI pipeline buffer pool. For each rendezvous message the receiver chooses the chunk size and sends it to the sender in the CTS, so both sides split the data the same way. The pool also holds temporary pack buffers that fit in a cell. The pool size also depends on `MPIR_CVAR_CH4_OFI_PIPELINE_NUM_CHUNKS` and `MPIR_CVAR_CH4_OFI_PIPELINE_MAX_CHUNKS`.
 
-* 1048576 - default, use 1048576-byte pipeline chunks and pipeline buffer-pool cells.
-* positive integer - use the specified byte size for pipeline chunks and pipeline buffer-pool cells.
+* -1 - default (auto); 0 or any negative value also means auto. Use 1048576-byte pool cells and choose a chunk size for each message: a message of up to 1048576 bytes goes as one chunk; a larger one uses the smallest power of two from 262144 to 1048576 bytes that splits it into at most 8 chunks.
+* positive integer - use the specified byte size for every chunk and for the pool cells.
 
-Used in functions: `MPIDI_OFI_alloc_pack_buf`, `MPIDI_OFI_init_per_vci`, `pipeline_send_poll`, `send_copy_complete`, `pipeline_recv_poll`
+Used in functions: `choose_chunk_sz`, `MPIDI_OFI_alloc_pack_buf`, `MPIDI_OFI_init_per_vci`, `get_rndv_protocol_efa`
 
 ### MPIR_CVAR_CH4_OFI_PIPELINE_MAX_CHUNKS
 
