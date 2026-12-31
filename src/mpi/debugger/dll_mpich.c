@@ -918,12 +918,13 @@ static int rebuild_communicator_list(mqs_process * proc)
      */
     commp = &p_info->communicator_list;
 
-    for (; *commp; commp = &(*commp)->next) {
+    while (*commp) {
         communicator_t *comm = *commp;
 
         if (comm->present) {
             comm->present = 0;
             commcount++;
+            commp = &comm->next;
         } else {
             /* It needs to be deleted */
             *commp = comm->next;        /* Remove from the list */
@@ -1040,7 +1041,8 @@ static group_t *find_or_create_group(mqs_process * proc, mqs_tword_t np, mqs_tad
 
 static void group_decref(group_t * group)
 {
-    if (--(group->ref_count) == 0) {
+    /* find_or_create_group does not create groups yet */
+    if (group && --(group->ref_count) == 0) {
         dbgr_free(group->local_to_global);
         dbgr_free(group);
     }
