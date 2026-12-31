@@ -339,7 +339,7 @@ MPL_STATIC_INLINE_PREFIX int MPIR_Stream_comm_set_attr(MPIR_Comm * comm, int src
                         mpi_errno, MPI_ERR_OTHER, "**streamcomm_dstidx");
 
     int src_vci = comm->stream_comm.multiplex.vci_table[displs[src_rank] + src_index];
-    int dst_vci = comm->stream_comm.multiplex.vci_table[displs[src_rank] + dst_index];
+    int dst_vci = comm->stream_comm.multiplex.vci_table[displs[dst_rank] + dst_index];
 
     MPIR_PT2PT_ATTR_SET_VCIS(*attr_out, src_vci, dst_vci);
 
