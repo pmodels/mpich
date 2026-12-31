@@ -552,9 +552,9 @@ int MPIR_Comm_create_from_group_impl(MPIR_Group * group_ptr, const char *stringt
         if (!MPIR_Process.comm_world) {
             /* !! require collective over all processes */
             mpi_errno = MPIR_init_comm_world();
-            MPIR_ERR_CHECK(mpi_errno);
         }
         MPL_initlock_unlock(&MPIR_init_lock);
+        MPIR_ERR_CHECK(mpi_errno);
 
         mpi_errno =
             MPIR_Comm_create_group_impl(MPIR_Process.comm_world, group_ptr, tag, p_newcom_ptr);
