@@ -83,6 +83,14 @@ static MPI_Count MPIR_Type_get_basic_type_elements(MPI_Count * bytes_p,
 }
 
 
+static bool is_zero_size(MPI_Datatype datatype)
+{
+    MPI_Aint size;
+    MPIR_DATATYPE_REPLACE_BUILTIN(datatype);
+    MPIR_Datatype_get_size_macro(datatype, size);
+    return size == 0;
+}
+
 /* MPIR_Type_get_elements
  *
  * Arguments:
@@ -145,12 +153,22 @@ static MPI_Count MPIR_Type_get_elements(MPI_Count * bytes_p, MPI_Count count, MP
             case MPI_COMBINER_CONTIGUOUS:
             case MPI_COMBINER_VECTOR:
             case MPI_COMBINER_HVECTOR:
-            case MPI_COMBINER_SUBARRAY:
                 if (cp->nr_counts == 0) {
                     /* count is first in ints array */
                     return MPIR_Type_get_elements(bytes_p, count * ints[0], *types);
                 } else {
                     return MPIR_Type_get_elements(bytes_p, count * counts[0], *types);
+                }
+            case MPI_COMBINER_SUBARRAY:
+            case MPI_COMBINER_DARRAY:
+                {
+                    /* the contents do not store the number of oldtype */
+                    MPI_Datatype oldtype = *types;
+                    MPI_Aint oldsize;
+                    MPIR_DATATYPE_REPLACE_BUILTIN(oldtype);
+                    MPIR_Datatype_get_size_macro(oldtype, oldsize);
+                    MPI_Aint n = (oldsize > 0) ? datatype_ptr->size / oldsize : 0;
+                    return MPIR_Type_get_elements(bytes_p, count * n, *types);
                 }
             case MPI_COMBINER_INDEXED_BLOCK:
             case MPI_COMBINER_HINDEXED_BLOCK:
@@ -191,8 +209,8 @@ static MPI_Count MPIR_Type_get_elements(MPI_Count * bytes_p, MPI_Count count, MP
                          (count < 0 || j < count) && *bytes_p > 0 && last_nr_elements > 0; j++) {
                         /* recurse on each type; bytes are reduced in calls */
                         for (int i = 0; i < ints[0]; i++) {
-                            /* skip zero-count elements of the struct */
-                            if (ints[i + 1] == 0)
+                            /* skip empty elements of the struct */
+                            if (ints[i + 1] == 0 || is_zero_size(types[i]))
                                 continue;
 
                             last_nr_elements =
@@ -213,8 +231,8 @@ static MPI_Count MPIR_Type_get_elements(MPI_Count * bytes_p, MPI_Count count, MP
                          (count < 0 || j < count) && *bytes_p > 0 && last_nr_elements > 0; j++) {
                         /* recurse on each type; bytes are reduced in calls */
                         for (int i = 0; i < counts[0]; i++) {
-                            /* skip zero-count elements of the struct */
-                            if (counts[i + 1] == 0)
+                            /* skip empty elements of the struct */
+                            if (counts[i + 1] == 0 || is_zero_size(types[i]))
                                 continue;
 
                             last_nr_elements =
@@ -229,7 +247,6 @@ static MPI_Count MPIR_Type_get_elements(MPI_Count * bytes_p, MPI_Count count, MP
                     }
                     return nr_elements;
                 }
-            case MPI_COMBINER_DARRAY:
             case MPI_COMBINER_F90_REAL:
             case MPI_COMBINER_F90_COMPLEX:
             case MPI_COMBINER_F90_INTEGER:
