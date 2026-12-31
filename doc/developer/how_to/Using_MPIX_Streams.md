@@ -45,29 +45,38 @@ a program that hangs with streams but works without them.
 
 - `MPI_Wait` and `MPI_Test` make progress on the stream of the request. The
   functions that take several requests, such as `MPI_Waitall` and `MPI_Waitany`,
-  make progress on all the streams that the requests belong to.
+  make progress on the streams of the requests that are not complete yet.
 - `MPIX_Stream_progress(stream)` makes progress on that stream.
 - No other MPI call makes progress on the stream. In particular, waiting for a
   request on one stream does not advance the operations on another one.
 
-Both sides need progress. A message may not be delivered until the sender also
-makes progress on its stream, in particular for large messages. Waiting only on
-the receiving side is not enough.
+Both sides need progress. This includes sends that are already complete: a small
+send can complete before the message leaves the process, for example because the
+connection is not set up yet, and it then needs progress on its stream to be
+delivered.
 
 For example, this can hang if both processes run it:
 
 ```c
 /* sends on stream 0, receives on stream 1 */
-MPIX_Stream_isend(sbuf, n, MPI_DOUBLE, peer, 0, comm, 0, 1, &sreq);
-MPIX_Stream_irecv(rbuf, n, MPI_DOUBLE, peer, 0, comm, 0, 1, &rreq);
-MPI_Wait(&rreq, MPI_STATUS_IGNORE);     /* no progress on stream 0 */
-MPI_Wait(&sreq, MPI_STATUS_IGNORE);
+MPIX_Stream_isend(sbuf, n, MPI_DOUBLE, peer, 0, comm, 0, 1, &reqs[0]);
+MPIX_Stream_irecv(rbuf, n, MPI_DOUBLE, peer, 0, comm, 0, 1, &reqs[1]);
+MPI_Waitall(2, reqs, MPI_STATUSES_IGNORE);
 ```
 
-Each process waits for the other one to advance its send. With regular
-communicators, `MPI_Wait` also makes progress on the send. To fix it, do one of
-the following:
+If the send completes immediately, `MPI_Waitall` only makes progress on stream 1.
+Each process then waits for a message that the other one has not delivered. With
+regular communicators, `MPI_Waitall` makes progress on the send as well.
 
-- complete the requests together with `MPI_Waitall`;
-- include the pending send requests in the `MPI_Waitany` or `MPI_Testany` calls;
-- call `MPIX_Stream_progress` for the other streams while waiting.
+To avoid this, make progress on all the streams with recent sends while waiting:
+
+```c
+int done = 0;
+while (!done) {
+    MPIX_Stream_progress(streams[0]);
+    MPI_Testall(2, reqs, &done, MPI_STATUSES_IGNORE);
+}
+```
+
+`MPIX_Stream_progress(MPIX_STREAM_NULL)` makes progress on the operations that do
+not use a stream.
