@@ -18,6 +18,7 @@
     - [MPI ABI Build Interface](how_to/MPI_ABI_Build_Interface.md)
     - [Configuring Downstream Projects With MPICH](how_to/Configuring_Downstream_Projects.md)
     - [Fault Tolerance](how_to/Fault_Tolerance.md)
+    - [Using MPIX Streams](how_to/Using_MPIX_Streams.md)
     - [Adding New Error Messages](how_to/Adding_New_Error_Messages.md)
     - [Using csh and tcsh Shells](how_to/Using_csh_tcsh_shells.md)
     - [Using MPICH In Amazon EC2](how_to/Using_MPICH_In_Amazon_EC2.md)
