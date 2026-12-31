@@ -333,12 +333,15 @@ MPL_STATIC_INLINE_PREFIX int MPIR_Stream_comm_set_attr(MPIR_Comm * comm, int src
 
     MPI_Aint *displs = comm->stream_comm.multiplex.vci_displs;
 
-    MPIR_ERR_CHKANDJUMP(displs[src_rank] + src_index >= displs[src_rank + 1],
-                        mpi_errno, MPI_ERR_OTHER, "**streamcomm_srcidx");
+    int src_vci = 0;            /* with MPI_ANY_SOURCE, not known until matched */
+    if (src_rank != MPI_ANY_SOURCE) {
+        MPIR_ERR_CHKANDJUMP(displs[src_rank] + src_index >= displs[src_rank + 1],
+                            mpi_errno, MPI_ERR_OTHER, "**streamcomm_srcidx");
+        src_vci = comm->stream_comm.multiplex.vci_table[displs[src_rank] + src_index];
+    }
     MPIR_ERR_CHKANDJUMP(displs[dst_rank] + dst_index >= displs[dst_rank + 1],
                         mpi_errno, MPI_ERR_OTHER, "**streamcomm_dstidx");
 
-    int src_vci = comm->stream_comm.multiplex.vci_table[displs[src_rank] + src_index];
     int dst_vci = comm->stream_comm.multiplex.vci_table[displs[dst_rank] + dst_index];
 
     MPIR_PT2PT_ATTR_SET_VCIS(*attr_out, src_vci, dst_vci);
