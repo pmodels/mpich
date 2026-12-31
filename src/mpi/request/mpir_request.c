@@ -54,6 +54,16 @@ void MPII_init_request(void)
     MPIR_Status_set_procnull(&req->status);
 }
 
+void MPIR_Request_alloc_failed(int pool, int max_blocks)
+{
+    char msg[256];
+    snprintf(msg, sizeof(msg), "Failed to allocate a request: request pool %d (VCI %d) is out of "
+             "space or out of memory. The pool holds up to %d requests at a time. Complete some of "
+             "the outstanding operations first, or spread them over more VCIs.",
+             pool, pool, max_blocks * REQUEST_NUM_INDICES);
+    MPID_Abort(MPIR_Process.comm_world, MPI_SUCCESS, 1, msg);
+}
+
 /* Complete a request, saving the status data if necessary. */
 int MPIR_Request_completion_processing(MPIR_Request * request_ptr, MPI_Status * status)
 {
