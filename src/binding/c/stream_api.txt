@@ -43,6 +43,7 @@ MPIX_Stop_progress_thread:
 
 MPIX_Stream_send:
     .desc: Send message from a specific local stream to a specific destination stream
+    .earlyreturn: pt2pt_proc_null
     buf: BUFFER, constant=True, [initial address of send buffer]
     count: POLYXFER_NUM_ELEM_NNI, [number of elements in send buffer]
     datatype: DATATYPE, [datatype of each send buffer element]
@@ -73,6 +74,7 @@ MPIX_Stream_send:
 
 MPIX_Stream_isend:
     .desc: Start a nonblocking send from a specific local stream to a specific remote stream
+    .earlyreturn: pt2pt_proc_null
     buf: BUFFER, asynchronous=True, constant=True, [initial address of send buffer]
     count: POLYXFER_NUM_ELEM_NNI, [number of elements in send buffer]
     datatype: DATATYPE, [datatype of each send buffer element]
@@ -105,6 +107,7 @@ MPIX_Stream_isend:
 
 MPIX_Stream_recv:
     .desc: Receive a message from a specific source stream to a specific local stream
+    .earlyreturn: pt2pt_proc_null
     buf: BUFFER, direction=out, [initial address of receive buffer]
     count: POLYXFER_NUM_ELEM_NNI, [number of elements in receive buffer]
     datatype: DATATYPE, [datatype of each receive buffer element]
@@ -137,6 +140,7 @@ MPIX_Stream_recv:
 
 MPIX_Stream_irecv:
     .desc: Start a nonblocking receive from a specific source stream to a specific local stream
+    .earlyreturn: pt2pt_proc_null
     buf: BUFFER, direction=out, asynchronous=True, suppress=f08_intent, [initial address of receive buffer]
     count: POLYXFER_NUM_ELEM_NNI, [number of elements in receive buffer]
     datatype: DATATYPE, [datatype of each receive buffer element]
