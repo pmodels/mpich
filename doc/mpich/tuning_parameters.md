@@ -1099,7 +1099,10 @@ based on message attributes. Other include protocols include "read" - RDMA
 read, and "direct", which relies on underlying network library implementations.
 
 * `MPIR_CVAR_CH4_OFI_PIPELINE_CHUNK_SZ`: Specifies the chunk size
-(in bytes) for pipeline data transfer.
+(in bytes) for the rendezvous pipeline, RDMA read and RDMA write protocols.
+The default, -1, chooses the chunk size for each message (up to 1 MB),
+aiming at several chunks per message; 0 or any negative value also
+means auto.
 
 * `MPIR_CVAR_CH4_OFI_PIPELINE_NUM_CHUNKS`: Specifies the
 number of buffers for GPU pipeline data transfer in each block/chunk of

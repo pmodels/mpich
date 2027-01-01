@@ -190,7 +190,7 @@ static int pipeline_send_poll(MPIDI_OFI_async_t * thing)
         }
 
         void *chunk_buf;
-        MPI_Aint chunk_sz = MPIR_CVAR_CH4_OFI_PIPELINE_CHUNK_SZ;
+        MPI_Aint chunk_sz = p->chunk_sz;
         if (chunk_sz > p->remote_data_sz - p->u.send.copy_offset) {
             chunk_sz = p->remote_data_sz - p->u.send.copy_offset;
         }
@@ -309,7 +309,7 @@ static bool send_copy_complete(MPIR_Request * sreq, int chunk_index,
     msg.data = 0;
 
     uint64_t flags = FI_COMPLETION;
-    if (chunk_sz == MPIR_CVAR_CH4_OFI_PIPELINE_CHUNK_SZ) {
+    if (chunk_sz == p->chunk_sz) {
         /* request remote match completion to avoid too many unexpected chunks going out.
          * NOTE: we skip the last chunk because
          *       1. it's unnecessary
@@ -370,7 +370,7 @@ static int pipeline_recv_poll(MPIDI_OFI_async_t * thing)
         }
 
         void *chunk_buf;
-        MPI_Aint chunk_sz = MPIR_CVAR_CH4_OFI_PIPELINE_CHUNK_SZ;
+        MPI_Aint chunk_sz = p->chunk_sz;
         if (chunk_sz > p->remote_data_sz - p->u.recv.recv_offset) {
             chunk_sz = p->remote_data_sz - p->u.recv.recv_offset;
         }

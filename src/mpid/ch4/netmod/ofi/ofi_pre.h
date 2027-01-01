@@ -212,6 +212,7 @@ typedef struct {
     MPL_pointer_attr_t attr; \
     MPI_Aint data_sz; \
     MPI_Aint remote_data_sz; \
+    MPI_Aint chunk_sz;          /* chosen by the receiver, sent in the CTS */ \
     /* send/recv fields */ \
     int vci_local; \
     int vci_remote; \

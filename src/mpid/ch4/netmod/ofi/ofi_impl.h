@@ -308,12 +308,20 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_mr_bind(struct fi_info *prov, struct fid_
     goto fn_exit;
 }
 
+/* The largest rendezvous chunk, which is the size of the chunk buffer pool cells. With
+ * MPIR_CVAR_CH4_OFI_PIPELINE_CHUNK_SZ at -1 (auto), the chunk size is chosen per message
+ * (see choose_chunk_sz in ofi_rndv.c). */
+#define MPIDI_OFI_RNDV_AUTO_CHUNK_MAX  1048576
+#define MPIDI_OFI_PIPELINE_CHUNK_MAX \
+    (MPIR_CVAR_CH4_OFI_PIPELINE_CHUNK_SZ > 0 ? MPIR_CVAR_CH4_OFI_PIPELINE_CHUNK_SZ : \
+     MPIDI_OFI_RNDV_AUTO_CHUNK_MAX)
+
 MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_alloc_pack_buf(MPIR_Request * req, MPI_Aint data_sz, int vci)
 {
     int mpi_errno = MPI_SUCCESS;
     void *pack_buf = NULL;
     bool use_pipeline_pool = false;
-    if (data_sz <= MPIR_CVAR_CH4_OFI_PIPELINE_CHUNK_SZ) {
+    if (data_sz <= MPIDI_OFI_PIPELINE_CHUNK_MAX) {
         MPIDU_genq_private_pool_alloc_cell(MPIDI_OFI_global.per_vci[vci].pipeline_pool, &pack_buf);
     }
 
