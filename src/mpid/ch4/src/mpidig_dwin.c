@@ -21,10 +21,12 @@ cvars:
         Native put and get on dynamic windows. After this many active-message
         puts and gets to an attached region, the target registers the region
         and sends its memory key to each origin that accesses it, and that
-        origin then uses native RMA on it. 0 disables it, so that every put
-        and get uses active messages. An origin that has not yet processed a
-        detach may access memory attached later at the same address with the
-        old key.
+        origin then uses native RMA on it. An origin on the same node is sent
+        an XPMEM or GPU IPC handle instead, if available, and then copies
+        directly to or from the region. 0 is the same as 1. -1 disables it,
+        so that every put and get uses active messages. An origin that has not
+        yet processed a detach may access memory attached later at the same
+        address with the old key.
 
 === END_MPI_T_CVAR_INFO_BLOCK ===
 */
