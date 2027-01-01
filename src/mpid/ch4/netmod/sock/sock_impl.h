@@ -25,6 +25,7 @@ int MPIDI_SOCK_conn_hello(MPIDI_SOCK_conn_t * conn, const MPIDI_SOCK_name_t * na
 void MPIDI_SOCK_conn_update_events(MPIDI_SOCK_conn_t * conn);
 void MPIDI_SOCK_conn_close(MPIDI_SOCK_conn_t * conn);
 int MPIDI_SOCK_set_nonblock(int fd);
+int MPIDI_SOCK_set_bufsize(int fd);
 
 /* sock_io.c */
 int MPIDI_SOCK_send(MPIDI_av_entry_t * av, int handler_id, const void *am_hdr, MPI_Aint am_hdr_sz,

@@ -172,7 +172,12 @@ right hello, or that closes before sending it. This keeps port scanners and
 other strays from being read as messages.
 
 All sockets have `TCP_NODELAY` set, since each message is written in one
-piece. A process that sends to itself keeps two sockets, the one it
+piece. If `MPIR_CVAR_SOCKET_BUFFER_SIZE` (shared with the ch3 tcp and sock
+channels) is greater than 0, the send and receive buffers of every socket
+are fixed at that size instead of the operating system's automatic sizing.
+On macOS, where many connections growing their buffers can exhaust the
+kernel's network buffer pool and make writes fail with `ENOBUFS`, a fixed
+size avoids that. A process that sends to itself keeps two sockets, the one it
 connected for sending and the one it accepted for receiving.
 
 ### Connect races

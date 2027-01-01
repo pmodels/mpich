@@ -31,6 +31,31 @@ int MPIDI_SOCK_set_nonblock(int fd)
     goto fn_exit;
 }
 
+/* Fix the buffer sizes of a new socket if MPIR_CVAR_SOCKET_BUFFER_SIZE asks
+ * for it. Call it before connect or listen, so that TCP can use them for the
+ * window; accepted sockets inherit them from the listening socket. */
+int MPIDI_SOCK_set_bufsize(int fd)
+{
+    int mpi_errno = MPI_SUCCESS;
+    char strerrbuf[MPIR_STRERROR_BUF_SIZE] ATTRIBUTE((unused));
+
+    int size = MPIR_CVAR_SOCKET_BUFFER_SIZE;
+    if (size > 0) {
+        int ret = setsockopt(fd, SOL_SOCKET, SO_SNDBUF, &size, sizeof(size));
+        if (ret == 0) {
+            ret = setsockopt(fd, SOL_SOCKET, SO_RCVBUF, &size, sizeof(size));
+        }
+        MPIR_ERR_CHKANDJUMP2(ret != 0, mpi_errno, MPI_ERR_OTHER, "**setsockopt",
+                             "**setsockopt %s %d",
+                             MPIR_Strerror(errno, strerrbuf, MPIR_STRERROR_BUF_SIZE), errno);
+    }
+
+  fn_exit:
+    return mpi_errno;
+  fn_fail:
+    goto fn_exit;
+}
+
 /* Set up the poll array with the listening socket in slot 0 */
 int MPIDI_SOCK_conn_init(void)
 {
@@ -248,6 +273,8 @@ int MPIDI_SOCK_conn_connect(MPIDI_SOCK_peer_t * peer)
     fd = MPL_socket();
     MPIR_ERR_CHKANDJUMP2(fd < 0, mpi_errno, MPI_ERR_OTHER, "**sock_create", "**sock_create %s %d",
                          MPIR_Strerror(errno, strerrbuf, MPIR_STRERROR_BUF_SIZE), errno);
+    mpi_errno = MPIDI_SOCK_set_bufsize(fd);
+    MPIR_ERR_CHECK(mpi_errno);
 
     char addr_str[MPIDI_SOCK_PEER_STR_LEN - 16];
     MPL_sockaddr_to_str(&name->saddr, addr_str, sizeof(addr_str));

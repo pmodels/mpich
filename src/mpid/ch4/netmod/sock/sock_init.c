@@ -217,6 +217,8 @@ static int init_listener(void)
     MPIR_ERR_CHKANDJUMP2(fd < 0, mpi_errno, MPI_ERR_OTHER, "**sock_create", "**sock_create %s %d",
                          MPIR_Strerror(errno, strerrbuf, MPIR_STRERROR_BUF_SIZE), errno);
     MPIDI_SOCK_global.listen_fd = fd;
+    mpi_errno = MPIDI_SOCK_set_bufsize(fd);
+    MPIR_ERR_CHECK(mpi_errno);
 
     int low = MPIR_CVAR_PORT_RANGE.low;
     int high = MPIR_CVAR_PORT_RANGE.high;

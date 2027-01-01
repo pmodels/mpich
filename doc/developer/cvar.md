@@ -3359,12 +3359,12 @@ Used in functions: `MPID_nem_mpich_blocking_recv`
 
 ### MPIR_CVAR_SOCKET_BUFFER_SIZE
 
-Sets the send and receive buffer sizes (`SO_SNDBUF` and `SO_RCVBUF`) of the TCP sockets used by the CH3 nemesis TCP netmod and the CH3 sock channel. It is applied when each socket is set up: the nemesis TCP listener, outgoing, and accepted sockets, and every socket the sock channel creates or accepts. The kernel may cap the requested size (on macOS at `kern.ipc.maxsockbuf`); the sock channel warns when the size it gets is well below the request. When active, this CVAR replaces the operating system's buffer sizing, including automatic tuning, with a fixed size. That can help on systems with a small network buffer pool, such as VMs, where many concurrent large transfers can exhaust the pool and make socket writes fail with `ENOBUFS`.
+Sets the send and receive buffer sizes (`SO_SNDBUF` and `SO_RCVBUF`) of the TCP sockets used by the CH3 nemesis TCP netmod, the CH3 sock channel and the CH4 sock netmod. It is applied when each socket is set up: the nemesis TCP listener, outgoing, and accepted sockets, every socket the sock channel creates or accepts, and the CH4 sock listener (whose accepted sockets inherit it) and outgoing sockets. The kernel may cap the requested size (on macOS at `kern.ipc.maxsockbuf`); the sock channel warns when the size it gets is well below the request. When active, this CVAR replaces the operating system's buffer sizing, including automatic tuning, with a fixed size. That can help on systems with a small network buffer pool, such as VMs, where many concurrent large transfers can exhaust the pool and make socket writes fail with `ENOBUFS`.
 
 * 0 - default, keep the operating system's buffer sizes.
 * positive integer - set both buffers of each socket to this many bytes, e.g. 262144.
 
-Used in functions: `MPID_nem_tcp_set_sockopts`, `MPIDI_CH3I_Sock_SetSockBufferSize`
+Used in functions: `MPID_nem_tcp_set_sockopts`, `MPIDI_CH3I_Sock_SetSockBufferSize`, `MPIDI_SOCK_set_bufsize`
 
 ## Process Management
 
