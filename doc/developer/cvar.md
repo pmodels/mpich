@@ -3159,14 +3159,14 @@ Used in functions: `MPIDI_PG_Create`, `MPIDI_PG_Finalize`
 
 ### MPIR_CVAR_PORT_RANGE
 
-Sets the TCP port range used by the CH3 nemesis TCP listener and the CH3 sock channel, and recognized by the Hydra process manager. It is used when Hydra checks environment settings for a requested port range and when an MPI process binds its listener socket while initializing TCP connectivity. The listener validates that the lower bound is nonnegative and not greater than the upper bound before binding. When active, this CVAR sets the port-selection range for process-manager and MPICH TCP sockets.
+Sets the TCP port range used by the CH3 nemesis TCP listener, the CH3 sock channel, and the CH4 sock netmod, and recognized by the Hydra process manager. It is used when Hydra checks environment settings for a requested port range and when an MPI process binds its listener socket while initializing TCP connectivity. The listener validates that the lower bound is nonnegative and not greater than the upper bound before binding. When active, this CVAR sets the port-selection range for process-manager and MPICH TCP sockets.
 
 * 0:0 - default, bind the TCP listener to any available port.
 * low:high - bind the TCP listener to an available port in the requested inclusive range.
 
 Alternate name: MPIR_CVAR_PORTRANGE, MPIR_CVAR_CH3_PORT_RANGE, MPIR_CVAR_CH4_PORT_RANGE
 
-Used in functions: `check_environment`, `MPID_nem_tcp_listen`, `MPIDI_CH3I_Sock_listen`
+Used in functions: `check_environment`, `MPID_nem_tcp_listen`, `MPIDI_CH3I_Sock_listen`, `init_listener`
 
 ### MPIR_CVAR_CH3_RMA_ACTIVE_REQ_THRESHOLD
 
@@ -3281,14 +3281,14 @@ Used in functions: `win_init`
 
 ### MPIR_CVAR_INTERFACE_HOSTNAME
 
-Specifies the hostname or IP address advertised for this process when the CH3 nemesis TCP netmod or the CH3 sock channel builds its business card, so other processes use that address when connecting to it. In nemesis TCP it is used only when `MPIR_CVAR_NEMESIS_TCP_NETWORK_IFACE` is not set; setting both is an error. If this CVAR is not set, nemesis TCP falls back to the PMI hostname, then a per-rank interface hostname environment variable, and then local processor/interface lookup; the sock channel skips the PMI hostname step. When active, this CVAR sets the advertised host description and socket address used for TCP connections to this process. In CH4 OFI with the sockets or tcp provider, it is passed to `fi_getinfo` as the source node with `FI_SOURCE`, so the provider binds to that address instead of its first non-loopback interface (for example, `127.0.0.1` keeps a single-node run on the loopback interface); other providers ignore it.
+Specifies the hostname or IP address advertised for this process when the CH3 nemesis TCP netmod or the CH3 sock channel builds its business card, so other processes use that address when connecting to it. In nemesis TCP it is used only when `MPIR_CVAR_NEMESIS_TCP_NETWORK_IFACE` is not set; setting both is an error. If this CVAR is not set, nemesis TCP falls back to the PMI hostname, then a per-rank interface hostname environment variable, and then local processor/interface lookup; the sock channel skips the PMI hostname step. When active, this CVAR sets the advertised host description and socket address used for TCP connections to this process. The CH4 sock netmod also advertises this address, unless `MPIR_CVAR_CH4_SOCK_IFACE` is set. In CH4 OFI with the sockets or tcp provider, it is passed to `fi_getinfo` as the source node with `FI_SOURCE`, so the provider binds to that address instead of its first non-loopback interface (for example, `127.0.0.1` keeps a single-node run on the loopback interface); other providers ignore it.
 
 * NULL - default, do not set an advertised hostname or IP address through this CVAR.
 * string - hostname or IP address to advertise for connections to this process.
 
 Alternate name: MPIR_CVAR_CH3_INTERFACE_HOSTNAME
 
-Used in functions: `GetSockInterfaceAddr`, `MPID_nem_tcp_get_business_card`, `MPIDU_CH3U_GetSockInterfaceAddr`, `MPIDI_CH3I_Sock_get_host_description`, `get_src_node`
+Used in functions: `GetSockInterfaceAddr`, `MPID_nem_tcp_get_business_card`, `MPIDU_CH3U_GetSockInterfaceAddr`, `MPIDI_CH3I_Sock_get_host_description`, `get_src_node`, `get_listen_addr`
 
 ### MPIR_CVAR_NEMESIS_ENABLE_CKPOINT
 
@@ -3359,12 +3359,12 @@ Used in functions: `MPID_nem_mpich_blocking_recv`
 
 ### MPIR_CVAR_SOCKET_BUFFER_SIZE
 
-Sets the send and receive buffer sizes (`SO_SNDBUF` and `SO_RCVBUF`) of the TCP sockets used by the CH3 nemesis TCP netmod and the CH3 sock channel. It is applied when each socket is set up: the nemesis TCP listener, outgoing, and accepted sockets, and every socket the sock channel creates or accepts. The kernel may cap the requested size (on macOS at `kern.ipc.maxsockbuf`); the sock channel warns when the size it gets is well below the request. When active, this CVAR replaces the operating system's buffer sizing, including automatic tuning, with a fixed size. That can help on systems with a small network buffer pool, such as VMs, where many concurrent large transfers can exhaust the pool and make socket writes fail with `ENOBUFS`.
+Sets the send and receive buffer sizes (`SO_SNDBUF` and `SO_RCVBUF`) of the TCP sockets used by the CH3 nemesis TCP netmod, the CH3 sock channel and the CH4 sock netmod. It is applied when each socket is set up: the nemesis TCP listener, outgoing, and accepted sockets, every socket the sock channel creates or accepts, and the CH4 sock listener (whose accepted sockets inherit it) and outgoing sockets. The kernel may cap the requested size (on macOS at `kern.ipc.maxsockbuf`); the sock channel warns when the size it gets is well below the request. When active, this CVAR replaces the operating system's buffer sizing, including automatic tuning, with a fixed size. That can help on systems with a small network buffer pool, such as VMs, where many concurrent large transfers can exhaust the pool and make socket writes fail with `ENOBUFS`.
 
 * 0 - default, keep the operating system's buffer sizes.
 * positive integer - set both buffers of each socket to this many bytes, e.g. 262144.
 
-Used in functions: `MPID_nem_tcp_set_sockopts`, `MPIDI_CH3I_Sock_SetSockBufferSize`
+Used in functions: `MPID_nem_tcp_set_sockopts`, `MPIDI_CH3I_Sock_SetSockBufferSize`, `MPIDI_SOCK_set_bufsize`
 
 ## Process Management
 
