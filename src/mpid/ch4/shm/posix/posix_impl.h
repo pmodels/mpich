@@ -18,6 +18,10 @@ struct MPIDI_POSIX_dwin_mapping {
     struct MPIDIG_dwin_cache_entry entry;
     void *addr;                 /* where entry.base is mapped */
     int global_dev_id;          /* device of the region, -1 if it is in host memory */
+    MPIDI_IPCI_type_t ipc_type;
+#ifdef MPIDI_CH4_SHM_ENABLE_GPU
+    MPL_gpu_map_t gpu_map;      /* for MPIDI_IPCI_TYPE__GPU */
+#endif
 };
 
 /* Active message only need local vci since all messages go to the same per-vci queue */

@@ -35,6 +35,7 @@ struct dwin_detach_msg {
 struct dwin_mem {
     MPIDI_IPCI_type_t ipc_type; /* MPIDI_IPCI_TYPE__NONE if the region can't be shared */
     MPIDI_IPCI_ipc_handle_t handle;
+    void *gpu_handle_ptr;       /* destroyed with the region, NULL if not needed */
 };
 
 /* region->per_origin[] */
@@ -141,6 +142,12 @@ int MPIDI_IPC_dwin_region_free(MPIR_Win * win, struct MPIDIG_dwin_region *region
     struct dwin_mem *mem = region->shm_state;
 
     region->shm_state = NULL;
+#ifdef MPIDI_CH4_SHM_ENABLE_GPU
+    /* No origin still needs the handle: it got the ATTACH, which goes ahead of the reply to its
+     * access, before it could complete the access. */
+    if (mem)
+        mpi_errno = MPIDI_GPU_handle_destroy(mem->gpu_handle_ptr);
+#endif
     MPL_free(mem);
 
     return mpi_errno;
@@ -171,6 +178,7 @@ int MPIDI_IPC_dwin_attach_target_msg_cb(void *am_hdr, void *data, MPI_Aint in_da
     mapping->entry.base = msg->base;
     mapping->entry.size = msg->size;
     mapping->entry.seq = msg->seq;
+    mapping->ipc_type = msg->ipc_type;
     mpi_errno = MPIDIG_dwin_cache_insert(win->dev.shm.posix.dwin_cache, msg->src_rank,
                                          &mapping->entry);
     MPIR_ERR_CHECK(mpi_errno);
@@ -217,8 +225,16 @@ static bool ipc_is_enabled(void)
     if (MPIR_CVAR_CH4_XPMEM_ENABLE)
         return true;
 #endif
+#ifdef MPIDI_CH4_SHM_ENABLE_GPU
+    if (MPIR_CVAR_ENABLE_GPU && MPL_gpu_info.enable_ipc)
+        return true;
+#endif
     return false;
 }
+
+#ifdef MPIDI_CH4_SHM_ENABLE_GPU
+static void export_gpu_region(struct MPIDIG_dwin_region *region, struct dwin_mem *mem);
+#endif
 
 /* Leaves mem->ipc_type MPIDI_IPCI_TYPE__NONE if the region can't be shared */
 static void export_region(struct MPIDIG_dwin_region *region, struct dwin_mem *mem)
@@ -234,7 +250,29 @@ static void export_region(struct MPIDIG_dwin_region *region, struct dwin_mem *me
         mem->ipc_type = MPIDI_IPCI_TYPE__XPMEM;
     }
 #endif
+#ifdef MPIDI_CH4_SHM_ENABLE_GPU
+    if (!MPIR_GPU_query_pointer_is_host(region->base))
+        export_gpu_region(region, mem);
+#endif
 }
+
+#ifdef MPIDI_CH4_SHM_ENABLE_GPU
+static void export_gpu_region(struct MPIDIG_dwin_region *region, struct dwin_mem *mem)
+{
+    MPIDI_IPCI_ipc_attr_t attr;
+    if (MPIDI_GPU_get_ipc_attr_win(region->base, region->size, &attr) != MPI_SUCCESS ||
+        attr.ipc_type != MPIDI_IPCI_TYPE__GPU) {
+        return;
+    }
+    /* the handle covers only the allocation that region->base is in */
+    if ((uintptr_t) region->base + region->size >
+        (uintptr_t) attr.u.gpu.bounds_base + attr.u.gpu.bounds_len) {
+        return;
+    }
+    if (MPIDI_GPU_fill_ipc_handle(&attr, &mem->handle, &mem->gpu_handle_ptr) == MPI_SUCCESS)
+        mem->ipc_type = MPIDI_IPCI_TYPE__GPU;
+}
+#endif
 
 /* The XPMEM segment IDs are exchanged only within MPI_COMM_WORLD */
 static bool origin_can_map(MPIR_Win * win, int origin_rank)
@@ -260,6 +298,11 @@ static int send_attach(MPIR_Win * win, struct MPIDIG_dwin_region *region, int or
                                        MPIDI_WIN_TARGET_VCI(win, origin_rank));
 }
 
+#ifdef MPIDI_CH4_SHM_ENABLE_GPU
+static bool map_gpu_region(MPIDI_GPU_ipc_handle_t * handle,
+                           struct MPIDI_POSIX_dwin_mapping *mapping);
+#endif
+
 /* Sets all of mapping but its entry. Returns false if the region can't be mapped here. */
 static bool map_region(struct dwin_attach_msg *msg, struct MPIDI_POSIX_dwin_mapping *mapping)
 {
@@ -270,12 +313,39 @@ static bool map_region(struct dwin_attach_msg *msg, struct MPIDI_POSIX_dwin_mapp
             mapping->global_dev_id = -1;
             return MPIDI_XPMEM_ipc_handle_map(msg->handle.xpmem, &mapping->addr) == MPI_SUCCESS;
 #endif
+#ifdef MPIDI_CH4_SHM_ENABLE_GPU
+        case MPIDI_IPCI_TYPE__GPU:
+            return map_gpu_region(&msg->handle.gpu, mapping);
+#endif
         default:
             return false;
     }
 }
 
+#ifdef MPIDI_CH4_SHM_ENABLE_GPU
+static bool map_gpu_region(MPIDI_GPU_ipc_handle_t * handle,
+                           struct MPIDI_POSIX_dwin_mapping *mapping)
+{
+    /* the local buffers are not known yet, so prefer the device of the region */
+    int map_dev = MPIDI_GPU_ipc_get_map_dev(handle->global_dev_id, -1, MPIR_BYTE_INTERNAL);
+    if (MPIDI_GPU_ipc_handle_map_base(*handle, map_dev, &mapping->gpu_map, false) != MPI_SUCCESS)
+        return false;
+
+    mapping->addr = MPIR_get_contig_ptr(mapping->gpu_map.mapped_addr, handle->offset);
+    mapping->global_dev_id = handle->global_dev_id;
+    return true;
+}
+#endif
+
 static void mapping_free(void *obj)
 {
+#ifdef MPIDI_CH4_SHM_ENABLE_GPU
+    struct MPIDI_POSIX_dwin_mapping *mapping = obj;
+    if (mapping->ipc_type == MPIDI_IPCI_TYPE__GPU) {
+        int mpi_errno ATTRIBUTE((unused));
+        mpi_errno = MPIDI_GPU_ipc_handle_unmap(&mapping->gpu_map);
+        MPIR_Assert(mpi_errno == MPI_SUCCESS);
+    }
+#endif
     MPL_free(obj);
 }
