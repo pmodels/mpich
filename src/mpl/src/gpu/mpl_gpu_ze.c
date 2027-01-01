@@ -565,6 +565,15 @@ int MPL_gpu_init(int debug_summary)
         goto fn_exit;
     }
 
+    /* The memory of a device with subdevices (implicit scaling) can span the tiles, and mmap
+     * of such an allocation may fail. */
+    MPL_gpu_info.enable_host_mmap = true;
+    for (int d = 0; d < device_count; d++) {
+        if (subdevice_count[d] > 0) {
+            MPL_gpu_info.enable_host_mmap = false;
+        }
+    }
+
     affinity_mask_t mask_contents = { 0 };
     mpl_err = parse_affinity_mask(&mask_contents);
     if (mpl_err != MPL_SUCCESS)

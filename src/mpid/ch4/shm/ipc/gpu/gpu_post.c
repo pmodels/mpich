@@ -740,7 +740,7 @@ static int ipc_map_addr(MPIDI_IPC_hdr * ipc_hdr, MPIR_Request * req, MPI_Aint da
 
     bool do_mmap;
 #ifdef MPL_HAVE_ZE
-    do_mmap = (data_sz <= MPIR_CVAR_GPU_FAST_COPY_MAX_SIZE);
+    do_mmap = MPL_gpu_info.enable_host_mmap && (data_sz <= MPIR_CVAR_GPU_FAST_COPY_MAX_SIZE);
 #else
     do_mmap = false;
 #endif
