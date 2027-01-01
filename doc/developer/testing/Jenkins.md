@@ -265,6 +265,43 @@ See [Writing Tests](Writing_Tests.md) and
 [Testing MPICH](Testing_MPICH.md) for the testlist format and for
 running the test suite yourself.
 
+## The macOS Test Machine
+
+The macOS builds (platform `osx`) run on a single machine. Problems of
+that machine have made tests fail that have nothing to do with the pull
+request under test. If an `osx` build times out in tests that pass on
+Linux, check these first:
+
+- **Lost TCP data over the external address.** The macOS kernel on that
+  machine loses data on TCP connections between two of its processes
+  when they connect through its external address (seen with macOS 26.1
+  and 26.7.2). The sender's write succeeds and TCP acknowledges it, but
+  the receiver never gets the data. The test hangs until its timeout
+  without an error: every process waits in MPI, and `netstat` shows
+  empty send and receive queues (Send-Q and Recv-Q 0) on all of the
+  job's connections. Over 127.0.0.1 it does not happen. The tests run
+  with `MPIR_CVAR_ODD_EVEN_CLIQUES=1`, so part of the traffic between
+  processes goes over TCP even on one machine. The `osx` builds
+  therefore set `MPIR_CVAR_INTERFACE_HOSTNAME=127.0.0.1`, which ch3 tcp,
+  ch3 sock, ch4:sock, and ch4:ofi with the sockets or tcp provider
+  honor. A new device or netmod that uses TCP sockets must honor it too,
+  or its tests hang on macOS.
+- **`ENOBUFS` with many connections.** Under the same load, a socket
+  write can fail with "No buffer space available" (errno 55) when the
+  kernel runs out of network buffers. This is reported as an error, not
+  a hang. `MPIR_CVAR_SOCKET_BUFFER_SIZE` fixes the socket buffer size in
+  ch3 and ch4:sock, which avoids it; the test suite sets it for
+  `coll/uoplong`.
+- **AddressSanitizer after a macOS update.** When macOS was updated and
+  the Xcode Command Line Tools were not, every program built with
+  `-fsanitize=address` spun at 100% CPU at startup, inside the ASan
+  runtime's initialization, and the unit tests hung. A newer version of
+  the Command Line Tools fixed it. If this happens again, check that the
+  Command Line Tools were updated together with macOS.
+
+The [FAQ](../faq/Frequently_Asked_Questions.md) describes the first two
+problems and their workarounds for users.
+
 ## Nightly Tests
 
 Jenkins also tests the `main` branch every night, on more platforms,

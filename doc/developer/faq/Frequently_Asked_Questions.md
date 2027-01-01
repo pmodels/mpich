@@ -836,3 +836,40 @@ different nodes. You can achieve this via environment variable
 `MPIR_CVAR_NOLOCAL=1` (for older version of MPICH, e.g. v3.2 and
 earlier, use `MPIR_CVAR_CH3_NOLOCAL=1`). When "NOLOCAL" option is set,
 all communication will go through the network stack.
+
+#### Q: On macOS, my job hangs, or fails with "No buffer space available", when processes on one machine use TCP.
+
+A: We have seen two problems with TCP connections between processes on
+the same Mac. They matter when such processes talk over TCP instead of
+shared memory: with `ch3:sock`, which uses TCP for all communication,
+with `ch4:sock` built without shared memory (`--with-ch4-shmmods=none`),
+and in runs with `MPIR_CVAR_NOLOCAL=1` or `MPIR_CVAR_ODD_EVEN_CLIQUES=1`.
+
+**Hangs.** On one of our test machines (macOS 26.1 and 26.7.2), the
+kernel loses data on TCP connections between two of its processes when
+they connect through the machine's external address, e.g. that of `en0`.
+The sender's write succeeds and TCP acknowledges it, but the data never
+reaches the receiver. The job then hangs without an error, with every
+process waiting in MPI. We have not seen this over the loopback address.
+If all processes run on one machine, keep them on the loopback:
+
+```
+export MPIR_CVAR_INTERFACE_HOSTNAME=127.0.0.1
+```
+
+This works with ch3 (tcp and sock), with ch4:sock, and with ch4:ofi
+using the sockets or tcp provider. With ch4:sock,
+`MPIR_CVAR_CH4_SOCK_IFACE=lo0` does the same by naming the interface.
+Don't use either for a job that spans several machines: the processes
+on the other machines can't reach 127.0.0.1.
+
+**"No buffer space available".** With many connections, the kernel can
+run out of network buffers as TCP grows the socket buffers. A write then
+fails with `ENOBUFS` (errno 55), and the job aborts with an error that
+says "No buffer space available". With ch3 and ch4:sock, fixing the
+buffer size of each socket avoids it; use it together with the loopback
+setting above:
+
+```
+export MPIR_CVAR_SOCKET_BUFFER_SIZE=262144
+```
