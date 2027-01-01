@@ -35,7 +35,7 @@ cvars:
       description : >-
         If non-NULL, this cvar specifies the IP address that
         other processes should use when connecting to this process.
-        It applies to ch3:nemesis:tcp, ch3:sock, and ch4:ofi with the
+        It applies to ch3:nemesis:tcp, ch3:sock, ch4:sock, and ch4:ofi with the
         sockets or tcp provider, which binds to this address (passed to
         fi_getinfo as the FI_SOURCE node) instead of its first
         non-loopback interface. For example, 127.0.0.1 keeps a

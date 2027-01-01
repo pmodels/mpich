@@ -6,6 +6,7 @@
 #include "mpidimpl.h"
 #include "sock_impl.h"
 #include <sys/resource.h>
+#include <netdb.h>
 #include <unistd.h>
 
 /*
@@ -37,8 +38,9 @@ cvars:
       scope       : MPI_T_SCOPE_LOCAL
       description : >-
         If non-NULL, the name of the network interface (e.g. "eth1") whose
-        address other processes use to connect to this process. By default
-        it is the first interface that is not the loopback.
+        address other processes use to connect to this process. It takes
+        precedence over MPIR_CVAR_INTERFACE_HOSTNAME. If neither is set, it
+        is the first interface that is not the loopback.
 
 === END_MPI_T_CVAR_INFO_BLOCK ===
 */
@@ -177,6 +179,34 @@ static void raise_fd_limit(rlim_t * p_fd_limit)
     *p_fd_limit = rlim.rlim_cur;
 }
 
+/* The address other processes connect to: the interface named by
+ * MPIR_CVAR_CH4_SOCK_IFACE, else the host named by MPIR_CVAR_INTERFACE_HOSTNAME,
+ * else the first interface that is not the loopback */
+static int get_listen_addr(MPL_sockaddr_t * saddr)
+{
+    int mpi_errno = MPI_SUCCESS;
+
+    int ret;
+    if (MPIR_CVAR_CH4_SOCK_IFACE) {
+        ret = MPL_get_sockaddr_iface(MPIR_CVAR_CH4_SOCK_IFACE, saddr);
+        MPIR_ERR_CHKANDJUMP1(ret != 0, mpi_errno, MPI_ERR_OTHER, "**ch4_sock_iface",
+                             "**ch4_sock_iface %s", MPIR_CVAR_CH4_SOCK_IFACE);
+    } else if (MPIR_CVAR_INTERFACE_HOSTNAME && MPIR_CVAR_INTERFACE_HOSTNAME[0]) {
+        ret = MPL_get_sockaddr(MPIR_CVAR_INTERFACE_HOSTNAME, saddr);
+        MPIR_ERR_CHKANDJUMP2(ret != 0, mpi_errno, MPI_ERR_OTHER, "**ch4_sock_hostname",
+                             "**ch4_sock_hostname %s %s", MPIR_CVAR_INTERFACE_HOSTNAME,
+                             gai_strerror(ret));
+    } else {
+        ret = MPL_get_sockaddr_iface(NULL, saddr);
+        MPIR_ERR_CHKANDJUMP(ret != 0, mpi_errno, MPI_ERR_OTHER, "**ch4_sock_iface");
+    }
+
+  fn_exit:
+    return mpi_errno;
+  fn_fail:
+    goto fn_exit;
+}
+
 /* Open the listening socket and set MPIDI_SOCK_global.name */
 static int init_listener(void)
 {
@@ -207,14 +237,10 @@ static int init_listener(void)
     mpi_errno = MPIDI_SOCK_set_nonblock(fd);
     MPIR_ERR_CHECK(mpi_errno);
 
-    /* The name is compared as bytes. MPL_get_sockaddr_iface zeros saddr. */
+    /* The name is compared as bytes. get_listen_addr zeros saddr. */
     memset(&MPIDI_SOCK_global.name, 0, sizeof(MPIDI_SOCK_name_t));
-    ret = MPL_get_sockaddr_iface(MPIR_CVAR_CH4_SOCK_IFACE, &MPIDI_SOCK_global.name.saddr);
-    if (ret != 0 && MPIR_CVAR_CH4_SOCK_IFACE) {
-        MPIR_ERR_SETANDJUMP1(mpi_errno, MPI_ERR_OTHER, "**ch4_sock_iface", "**ch4_sock_iface %s",
-                             MPIR_CVAR_CH4_SOCK_IFACE);
-    }
-    MPIR_ERR_CHKANDJUMP(ret != 0, mpi_errno, MPI_ERR_OTHER, "**ch4_sock_iface");
+    mpi_errno = get_listen_addr(&MPIDI_SOCK_global.name.saddr);
+    MPIR_ERR_CHECK(mpi_errno);
     MPIDI_SOCK_global.name.port = port;
 
   fn_exit:
