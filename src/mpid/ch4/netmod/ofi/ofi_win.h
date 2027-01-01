@@ -33,6 +33,13 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_win_do_progress(MPIR_Win * win, int vci)
 
     MPIR_FUNC_ENTER;
 
+    /* Skip fi_cntr_read if nothing was issued since all operations were last complete. If the
+     * counter is shared, operations on other windows only make us read it again. */
+    if (MPIDI_OFI_win_read_issued_cntr(win) == MPIDI_OFI_WIN(win).done_cntr &&
+        !MPIDI_OFI_WIN(win).deferredQ) {
+        goto fn_exit;
+    }
+
     DEBUG_PROGRESS_START;
     while (1) {
         tcount = MPIDI_OFI_win_read_issued_cntr(win);
@@ -67,6 +74,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_win_do_progress(MPIR_Win * win, int vci)
             break;
         }
     }
+    MPIDI_OFI_WIN(win).done_cntr = donecount;
 
     r = MPIDI_OFI_WIN(win).syncQ;
     while (r) {
