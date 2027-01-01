@@ -5,8 +5,8 @@
 
 /* Put, get and accumulate on a dynamic window while regions are attached, detached and
  * attached again, possibly at the same address with a different size. With
- * MPIR_CVAR_CH4_RMA_DWIN_LAZY_REPEAT on (the default), it checks that MRs sent lazily to the
- * origins are revoked at detach. */
+ * MPIR_CVAR_CH4_RMA_DWIN_LAZY_REPEAT on (the default), it checks that MRs or shared memory handles
+ * sent lazily to the origins are revoked at detach. */
 
 #include "mpitest.h"
 
@@ -14,6 +14,47 @@
 #define run rma_win_dynamic_lazy_mr
 int run(const char *arg);
 #endif
+
+/* Rput every other element of the right neighbor's region, then Rget the whole region. The
+ * elements in between keep the values in src. */
+static int check_vector(MPI_Win win, int *src, int *dst, int count, MPI_Aint target_addr,
+                        int target)
+{
+    int errors = 0;
+    int rank;
+    MPI_Datatype vec;
+    MPI_Request req;
+
+    MPI_Comm_rank(MPI_COMM_WORLD, &rank);
+    MPI_Type_vector(count / 2, 1, 2, MPI_INT, &vec);
+    MPI_Type_commit(&vec);
+
+    int *val = malloc(count / 2 * sizeof(int));
+    for (int i = 0; i < count / 2; i++)
+        val[i] = -(rank * count + i);
+
+    /* the vector starts at element 1 and ends at the last element of the region */
+    MPI_Rput(val, count / 2, MPI_INT, target, MPI_Aint_add(target_addr, sizeof(int)), 1, vec,
+             win, &req);
+    MPI_Wait(&req, MPI_STATUS_IGNORE);
+    MPI_Win_flush(target, win);
+    MPI_Rget(dst, count, MPI_INT, target, target_addr, count, MPI_INT, win, &req);
+    MPI_Wait(&req, MPI_STATUS_IGNORE);
+
+    for (int i = 0; i < count; i++) {
+        int expected = (i % 2) ? val[i / 2] : src[i];
+        if (dst[i] != expected) {
+            if (errors < 10)
+                printf("%d: vector: got %d at %d from %d, expected %d\n",
+                       rank, dst[i], i, target, expected);
+            errors++;
+        }
+    }
+
+    free(val);
+    MPI_Type_free(&vec);
+    return errors;
+}
 
 static int check_round(MPI_Win win, int *buf, int count, MPI_Aint * addrs, int round, int iters)
 {
@@ -46,6 +87,9 @@ static int check_round(MPI_Win win, int *buf, int count, MPI_Aint * addrs, int r
             }
         }
     }
+    errors += check_vector(win, src, dst, count, addrs[right], right);
+    /* restore the values for the check at the target */
+    MPI_Put(src, count, MPI_INT, right, addrs[right], count, MPI_INT, win);
     MPI_Win_unlock_all(win);
     MPI_Barrier(MPI_COMM_WORLD);
 
@@ -59,6 +103,26 @@ static int check_round(MPI_Win win, int *buf, int count, MPI_Aint * addrs, int r
             errors++;
         }
     }
+
+    /* every rank reads every region, so a region has several origins, on-node and off-node */
+    MPI_Win_lock_all(0, win);
+    for (int iter = 0; iter < 2; iter++) {
+        for (int target = 0; target < nproc; target++) {
+            MPI_Get(dst, count, MPI_INT, target, addrs[target], count, MPI_INT, win);
+            MPI_Win_flush(target, win);
+            for (int i = 0; i < count; i++) {
+                int expected = round * 1000000 + (iters - 1) * 1000 +
+                    (target + nproc - 1) % nproc + i;
+                if (dst[i] != expected) {
+                    if (errors < 10)
+                        printf("%d: round %d: got %d at %d from %d, expected %d\n",
+                               rank, round, dst[i], i, target, expected);
+                    errors++;
+                }
+            }
+        }
+    }
+    MPI_Win_unlock_all(win);
 
     /* every rank adds to element 0 at every rank: accumulates stay correct whether or
      * not the origin holds the MR */
