@@ -13,6 +13,11 @@ noinst_PROGRAMS = badport unpub lookup_name \
 				  connect_timeout_no_accept \
 				  connect_timeout_mismatch
 
+## port_name_size is an MPICH-specific info hint
+if NOT_STRICTMPI
+noinst_PROGRAMS += port_name_size
+endif
+
 connect_timeout_no_accept_SOURCES  = connect_timeout.c
 connect_timeout_mismatch_SOURCES   = connect_timeout.c
 

@@ -43,8 +43,6 @@ int MPID_Open_port(MPIR_Info *info_ptr, char *port_name, int len)
 
     MPIR_FUNC_ENTER;
 
-    MPIR_Assert(len >= MPI_MAX_PORT_NAME);
-
     /* Check to see if we need to setup channel-specific functions
        for handling the port operations */
     if (setupPortFunctions) {
@@ -58,8 +56,17 @@ int MPID_Open_port(MPIR_Info *info_ptr, char *port_name, int len)
        In addition, not all channels can implement this operation, so
        those channels will set the function pointer to NULL */
     if (portFns.OpenPort) {
-	mpi_errno = portFns.OpenPort( info_ptr, port_name );
-	MPIR_ERR_CHECK(mpi_errno);
+        /* the channels assume MPI_MAX_PORT_NAME, so open into a full-size buffer first */
+        char tmp_name[MPI_MAX_PORT_NAME];
+        mpi_errno = portFns.OpenPort(info_ptr, tmp_name);
+        MPIR_ERR_CHECK(mpi_errno);
+        if (len <= 0 || strlen(tmp_name) >= (size_t) len) {
+            if (portFns.ClosePort) {
+                portFns.ClosePort(tmp_name);
+            }
+            MPIR_ERR_SETANDJUMP(mpi_errno, MPI_ERR_OTHER, "**argstr_port_name_tag");
+        }
+        strcpy(port_name, tmp_name);
     }
     else {
 	MPIR_ERR_SET(mpi_errno, MPI_ERR_OTHER, "**notimpl" );

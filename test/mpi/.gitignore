@@ -550,6 +550,7 @@
 /errors/spawn/connect_timeout_mismatch
 /errors/spawn/connect_timeout_no_accept
 /errors/spawn/lookup_name
+/errors/spawn/port_name_size
 /errors/spawn/testlist
 /errors/spawn/unpub
 /errors/testlist

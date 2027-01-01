@@ -1,6 +1,7 @@
 badport 2
 @namepub_tests@unpub 1
 @namepub_tests@lookup_name 1
+@namepub_tests@port_name_size 1 strict=FALSE
 connect_timeout_no_accept 2
 connect_timeout_mismatch 2
 connect_timeout_no_accept 5
