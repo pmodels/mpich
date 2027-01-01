@@ -46,11 +46,12 @@ MPL_STATIC_INLINE_PREFIX bool MPIDI_UCX_target_mr(MPIR_Win * win, int target_ran
     if (winattr & MPIDI_WINATTR_NM_LAZY_MR) {
         /* dynamic window: base is MPI_BOTTOM and disp_unit is 1 */
         uint64_t addr = (uintptr_t) MPI_BOTTOM + target_disp + true_lb;
-        /* TODO: look up the rkey. No target sends one for now, so use AM. */
-        if (true)
+        const struct MPIDI_UCX_dwin_rkey *cached;
+        cached = MPIDIG_dwin_cache_search(MPIDI_UCX_WIN(win).dwin_cache, target_rank, addr, size);
+        if (!cached)
             return false;
         *remote_addr = addr;
-        *rkey = NULL;   /* TODO: the cached rkey */
+        *rkey = cached->rkey;
         return true;
     }
 

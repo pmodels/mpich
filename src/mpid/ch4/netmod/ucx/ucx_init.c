@@ -247,6 +247,9 @@ int MPIDI_UCX_init_local(int *tag_bits)
     MPIDI_UCX_CHK_STATUS(ucx_status);
     ucp_config_release(config);
 
+    MPIDIG_am_reg_cb(MPIDI_UCX_DWIN_ATTACH, NULL, &MPIDI_UCX_dwin_attach_target_msg_cb);
+    MPIDIG_am_reg_cb(MPIDI_UCX_DWIN_DETACH, NULL, &MPIDI_UCX_dwin_detach_target_msg_cb);
+
     /* initialize worker for vci 0 */
     mpi_errno = MPIDI_UCX_init_worker(0);
     MPIR_ERR_CHECK(mpi_errno);
