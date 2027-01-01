@@ -420,6 +420,8 @@ int MPIR_Coll_nb(MPIR_Csel_coll_sig_s * coll_sig, MPII_Csel_container_s * me)
 {
     int mpi_errno = MPI_SUCCESS;
 
+    MPIR_COLL_COUNT_ALGO(MPIR_Coll_nb);
+
     /* Trick: blocking coll_type is even. Its nonblocking type is +1 */
     MPIR_Assert(coll_sig->coll_type % 2 == 0);
     coll_sig->coll_type += 1;

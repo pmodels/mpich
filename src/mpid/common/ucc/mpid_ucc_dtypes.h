@@ -554,4 +554,27 @@ static inline void mpidi_ucc_dtype_packing_recv_donev(void *rbuf, const MPI_Aint
     }
 }
 
+/* Pack the block that an in-place call has in rbuf, where UCC looks for it. block_displ is in units of
+ * mpi_dtype. Nothing to do if `mpidi_ucc_dtype_packing_recv_prep[v]()` did not allocate a buffer. */
+static inline void mpidi_ucc_dtype_packing_recv_inplace(const void *rbuf, MPI_Aint block_displ,
+                                                        MPI_Aint rcount, MPI_Datatype mpi_dtype,
+                                                        int rank, MPIDI_common_ucc_req_t * req)
+{
+    if (!req->rbuf_free) {
+        return;
+    }
+
+    MPI_Aint extent;
+    MPI_Aint actual_packed_bytes;
+    MPI_Aint tmp_count = req->rdispls_tmp ? req->rcounts_tmp[rank] : req->rcounts_tmp[0];
+    MPI_Aint tmp_displ = req->rdispls_tmp ? req->rdispls_tmp[rank] : rank * tmp_count;
+    MPIR_Datatype_get_extent_macro(mpi_dtype, extent);
+    int rc = MPIR_Typerep_pack((const char *) rbuf + block_displ * extent, rcount, mpi_dtype, 0,
+                               (char *) req->rbuf_tmp + tmp_displ * req->basic_size,
+                               tmp_count * req->basic_size, &actual_packed_bytes,
+                               MPIR_TYPEREP_FLAG_NONE);
+    MPIR_Assert(rc == MPI_SUCCESS);
+    MPIR_Assert(actual_packed_bytes == tmp_count * req->basic_size);
+}
+
 #endif /*_MPID_UCC_DTYPES_H_*/

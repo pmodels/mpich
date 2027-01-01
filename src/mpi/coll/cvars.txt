@@ -18,6 +18,7 @@ cvars:
         Variable to select barrier algorithm
         auto - Internal algorithm selection (can be overridden with MPIR_CVAR_COLL_SELECTION_JSON_FILE)
         nb            - Force nonblocking algorithm
+        ucc           - Force UCC algorithm
         smp           - Force smp algorithm
         k_dissemination - Force high radix dissemination algorithm
         recexch       - Force recursive exchange algorithm
@@ -126,6 +127,7 @@ cvars:
         auto - Internal algorithm selection (can be overridden with MPIR_CVAR_COLL_SELECTION_JSON_FILE)
         binomial                                - Force Binomial Tree
         nb                                      - Force nonblocking algorithm
+        ucc                                     - Force UCC algorithm
         circ_graph                              - Force queued circulant graph algorithm
         smp                                     - Force smp algorithm
         smp_node_first                          - Force smp algorithm, with the bcast on the root's node first
@@ -366,6 +368,7 @@ cvars:
         auto - Internal algorithm selection (can be overridden with MPIR_CVAR_COLL_SELECTION_JSON_FILE)
         binomial - Force binomial algorithm
         nb       - Force nonblocking algorithm
+        ucc      - Force UCC algorithm
         cnc      - Force CN collectives (libcncoll) algorithm
 
     - name        : MPIR_CVAR_GATHER_INTER_ALGORITHM
@@ -430,6 +433,7 @@ cvars:
         auto - Internal algorithm selection (can be overridden with MPIR_CVAR_COLL_SELECTION_JSON_FILE)
         linear - Force linear algorithm
         nb     - Force nonblocking algorithm
+        ucc    - Force UCC algorithm
         cnc    - Force CN collectives (libcncoll) algorithm
 
     - name        : MPIR_CVAR_GATHERV_INTER_ALGORITHM
@@ -483,6 +487,7 @@ cvars:
         auto - Internal algorithm selection (can be overridden with MPIR_CVAR_COLL_SELECTION_JSON_FILE)
         binomial - Force binomial algorithm
         nb       - Force nonblocking algorithm
+        ucc      - Force UCC algorithm
         cnc      - Force CN collectives (libcncoll) algorithm
 
     - name        : MPIR_CVAR_SCATTER_INTER_ALGORITHM
@@ -547,6 +552,7 @@ cvars:
         auto - Internal algorithm selection (can be overridden with MPIR_CVAR_COLL_SELECTION_JSON_FILE)
         linear - Force linear algorithm
         nb     - Force nonblocking algorithm
+        ucc    - Force UCC algorithm
         cnc    - Force CN collectives (libcncoll) algorithm
 
     - name        : MPIR_CVAR_SCATTERV_INTER_ALGORITHM
@@ -601,6 +607,7 @@ cvars:
         brucks             - Force brucks algorithm
         k_brucks           - Force brucks algorithm
         nb                 - Force nonblocking algorithm
+        ucc                - Force UCC algorithm
         recursive_doubling - Force recursive doubling algorithm
         ring               - Force ring algorithm
         recexch_doubling   - Force recexch distance doubling algorithm
@@ -725,6 +732,7 @@ cvars:
         auto - Internal algorithm selection (can be overridden with MPIR_CVAR_COLL_SELECTION_JSON_FILE)
         brucks             - Force brucks algorithm
         nb                 - Force nonblocking algorithm
+        ucc                - Force UCC algorithm
         recursive_doubling - Force recursive doubling algorithm
         ring               - Force ring algorithm
         cnc                - Force CN collectives (libcncoll) algorithm
@@ -817,6 +825,7 @@ cvars:
         brucks                    - Force brucks algorithm
         k_brucks                  - Force Force radix k brucks algorithm
         nb                        - Force nonblocking algorithm
+        ucc                       - Force UCC algorithm
         pairwise                  - Force pairwise algorithm
         pairwise_sendrecv_replace - Force pairwise sendrecv replace algorithm
         scattered                 - Force scattered algorithm
@@ -886,6 +895,7 @@ cvars:
         Variable to select alltoallv algorithm
         auto - Internal algorithm selection (can be overridden with MPIR_CVAR_COLL_SELECTION_JSON_FILE)
         nb                        - Force nonblocking algorithm
+        ucc                       - Force UCC algorithm
         pairwise_sendrecv_replace - Force pairwise_sendrecv_replace algorithm
         scattered                 - Force scattered algorithm
         cnc                       - Force CN collectives (libcncoll) algorithm
@@ -1019,6 +1029,7 @@ cvars:
         binomial              - Force binomial algorithm
         circ_graph            - Force circulant graph algorithm
         nb                    - Force nonblocking algorithm
+        ucc                   - Force UCC algorithm
         smp                   - Force smp algorithm
         reduce_scatter_gather - Force reduce scatter gather algorithm
         release_gather        - Force CH4 POSIX release_gather algorithm
@@ -1190,6 +1201,7 @@ cvars:
         Variable to select allreduce algorithm
         auto - Internal algorithm selection (can be overridden with MPIR_CVAR_COLL_SELECTION_JSON_FILE)
         nb                       - Force nonblocking algorithm
+        ucc                      - Force UCC algorithm
         smp                      - Force smp algorithm
         recursive_doubling       - Force recursive doubling algorithm
         recursive_multiplying    - Force recursive multiplying algorithm
@@ -1468,6 +1480,7 @@ cvars:
         Variable to select reduce_scatter algorithm
         auto - Internal algorithm selection (can be overridden with MPIR_CVAR_COLL_SELECTION_JSON_FILE)
         nb                 - Force nonblocking algorithm
+        ucc                - Force UCC algorithm
         noncommutative     - Force noncommutative algorithm
         pairwise           - Force pairwise algorithm
         recursive_doubling - Force recursive doubling algorithm
@@ -1539,6 +1552,7 @@ cvars:
         pairwise           - Force pairwise algorithm
         recursive_halving  - Force recursive halving algorithm
         nb                 - Force nonblocking algorithm
+        ucc                - Force UCC algorithm
         cnc                - Force CN collectives (libcncoll) algorithm
 
     - name        : MPIR_CVAR_REDUCE_SCATTER_BLOCK_INTER_ALGORITHM

@@ -108,7 +108,8 @@ bcast-intra:
   trailing `#if ...` makes a *conditional condition*: the
   generated wrapper calls `func` only under that macro guard and returns
   false otherwise.
-- **General algorithms** work on any `coll_type`. `MPIR_Coll_nb` runs the
+- **General algorithms** take the `coll_sig` of any collective; a restriction
+  can limit them to some, as for UCC. `MPIR_Coll_nb` runs the
   nonblocking form of a blocking collective and waits for it.
   `MPIR_Coll_buffer_swap` swaps GPU buffers for host buffers (see "GPU
   buffers" below).
@@ -151,6 +152,12 @@ bcast-intra:
       forced by CVAR. The CVAR's type is also the parameter's type in the
       JSON (see below). `name=value` fixes a constant, with `-` as its
       `cvar_params` placeholder.
+    - `cvar_value` and `colls`: for a `general` algorithm, the value that
+      selects it in the algorithm CVARs, and the blocking intra collectives
+      whose CVARs have that value (`nb` for `MPIR_Coll_nb`, `ucc` for
+      `MPIDI_common_ucc_coll`). Each of these CVARs must list the value in
+      `cvars.txt`. Without the two keys, only a JSON file can select the
+      algorithm, as for `MPIR_Coll_buffer_swap`.
     - `func_name`, `inline`, `macro_guard`: for device algorithms that are
       inline in device headers and exist only in some builds.
     - `disabled: 1`: keeps the algorithm out of the selection. Forcing it by
@@ -607,6 +614,16 @@ barrier) is the example.
   4. be optional: where it is false, the selection without it must be valid;
   5. fail at run time only by turning false (e.g. shared memory exhausted),
      never by returning an error.
+- **UCC.** `src/mpid/common/ucc/mpid_ucc_coll.c` has the general algorithm
+  `MPIDI_common_ucc_coll`, which calls the UCC wrapper of the collective, and
+  the checker of its restriction `ucc_check`. A build with UCC (`HAVE_UCC`)
+  always initializes it, and `ucc_check` holds if the communicator has a UCC
+  team and UCC has the collective, the datatype and the op. An algorithm CVAR
+  set to `ucc` follows `MPIR_CVAR_COLLECTIVE_FALLBACK` where it does not hold.
+  The default JSON does not select UCC; a tuning file can, on branches or in
+  restriction sets where `ucc_check` holds. A call that UCC refuses although
+  `ucc_check` holds is an error, since algorithms do not fall back on their
+  own.
 - **Signature hook.** Every `_impl` calls `MPID_Init_coll_sig(coll_sig)` after
   the generic fields are set. CH3 defines it as an empty inline; CH4 uses it
   for the release_gather setup.
@@ -752,7 +769,8 @@ the user buffers, since the copies would wrap the outer steps too.
    condition under `conditions:`) and define its checker function, which
    also sets `*is_comm_const`.
 3. Add its value to the collective's algorithm CVAR in
-   `src/mpi/coll/cvars.txt`.
+   `src/mpi/coll/cvars.txt`. For a `general` algorithm, that is the
+   `cvar_value` in the CVARs of its `colls`.
 4. Reference it in `coll_selection.json` on branches where its restrictions
    hold.
 
@@ -771,3 +789,4 @@ the user buffers, since the copies would wrap the outer steps too.
 | `src/mpi/coll/src/csel_validation.c` | checks of a loaded tuning file; they improve the error checking, and a correct file selects the same way without them |
 | `src/mpi/coll/src/coll_impl.c` | Init and finalize, `MPIR_Coll_json`, `MPIR_Coll_search_and_run`, `MPIR_Coll_nb`, counters |
 | `src/mpid/ch4/shm/posix/posix_coll.h`, `posix_coll_release_gather.h` | CH4 POSIX release_gather algorithms and condition |
+| `src/mpid/common/ucc/mpid_ucc_coll.c` | UCC algorithm and condition |

@@ -34,6 +34,11 @@ static inline ucc_status_t mpidi_ucc_allgather_init(const void *sbuf, MPI_Aint s
         MPIDI_COMMON_UCC_VERBOSE_DTYPE_PACKING_TRY_R(allgather);
         ucc_rdt = mpidi_ucc_dtype_packing_recv_prep(rbuf, rcount, rdtype, comm_size, req);
         MPIDI_COMMON_UCC_VERBOSE_DTYPE_PACKING_RES(allgather, ucc_rdt);
+        if (is_inplace) {
+            int comm_rank = MPIR_Comm_rank(comm_ptr);
+            mpidi_ucc_dtype_packing_recv_inplace(rbuf, comm_rank * rcount, rcount, rdtype,
+                                                 comm_rank, req);
+        }
     }
 
     if ((ucc_sdt == MPIDI_COMMON_UCC_DTYPE_UNSUPPORTED) ||

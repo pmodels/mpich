@@ -147,6 +147,8 @@ int MPIR_Coll_buffer_swap(MPIR_Csel_coll_sig_s * coll_sig, MPII_Csel_container_s
 {
     int mpi_errno = MPI_SUCCESS;
 
+    MPIR_COLL_COUNT_ALGO(MPIR_Coll_buffer_swap);
+
     /* a tree that selects buffer_swap where gpu does not hold would loop */
     MPIR_ERR_CHKANDJUMP(!(coll_sig->flags & MPIR_COLL_SIG_FLAG__GPU_LOCAL), mpi_errno,
                         MPI_ERR_OTHER, "**nosupport");
