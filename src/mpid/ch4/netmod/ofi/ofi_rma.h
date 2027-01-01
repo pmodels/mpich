@@ -125,21 +125,20 @@ MPL_STATIC_INLINE_PREFIX bool MPIDI_OFI_prepare_target_mr(int target_rank,
          * may change the cache in progress, so read the entry under the lock. */
         uint64_t target_addr = (uintptr_t) MPI_BOTTOM + target_disp;
         MPID_THREAD_VCI_ENTER(MPIDI_WIN(win, am_vci));
-        const struct MPIDIG_dwin_mr *mr = MPIDIG_dwin_mr_search(win, target_rank, target_addr,
-                                                                target_extent);
-        if (mr) {
+        /* TODO: look up the MR. No target sends one for now, so use AM. */
+        if (false) {
             if (MPIDI_OFI_ENABLE_MR_VIRT_ADDRESS)
                 target_mr->addr = target_addr;
             else
-                target_mr->addr = target_addr - mr->base;
-            target_mr->mr_key = mr->nm.key;
+                target_mr->addr = target_addr - 0;      /* TODO: the base of the MR */
+            target_mr->mr_key = 0;      /* TODO: the key of the MR */
         } else {
             /* not used by callers; set to quiet -Wmaybe-uninitialized */
             target_mr->addr = 0;
             target_mr->mr_key = 0;
         }
         MPID_THREAD_VCI_EXIT(MPIDI_WIN(win, am_vci));
-        return mr != NULL;
+        return false;
     } else {
         offset = target_disp * MPIDI_OFI_winfo_disp_unit(win, target_rank);
         target_mr->addr = MPIDI_OFI_winfo_base(win, target_rank) + offset;
