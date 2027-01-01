@@ -171,15 +171,11 @@ int MPIDI_IPC_mpi_win_create_hook(MPIR_Win * win)
                         int dev_id = MPL_gpu_get_dev_id_from_attr(&ipc_attr.u.gpu.gpu_attr);
                         int map_dev_id = MPIDI_GPU_ipc_get_map_dev(handle.global_dev_id, dev_id,
                                                                    MPIR_BYTE_INTERNAL);
-                        bool is_mmap = false;
-                        if (shared_table[i].size <= MPIR_CVAR_GPU_FAST_COPY_MAX_SIZE) {
-                            /* map to host address space for fast copy paths */
-                            is_mmap = true;
-                        }
+                        /* map as device memory; an RMA op small enough for the CPU fast copy
+                         * maps it to host lazily (MPIDI_POSIX_rma_fast_mmap) */
                         mpi_errno =
                             MPIDI_GPU_ipc_handle_map_base(ipc_shared_table[i].ipc_handle.gpu,
-                                                          map_dev_id, &shared_table[i].map,
-                                                          is_mmap);
+                                                          map_dev_id, &shared_table[i].map, false);
                         MPIR_ERR_CHECK(mpi_errno);
 
                         void *mapped_base = shared_table[i].map.mapped_addr;
