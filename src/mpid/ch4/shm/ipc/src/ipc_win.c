@@ -51,7 +51,7 @@ int MPIDI_IPC_mpi_win_create_hook(MPIR_Win * win)
         /* FIXME: the rank should be remote rank for tracking caching, not local rank
          *        Here we can skip the tracking, e.g. just use MPI_PROC_NULL
          */
-        mpi_errno = MPIDI_GPU_get_ipc_attr(win->base, win->size, MPIR_BYTE_INTERNAL, &ipc_attr);
+        mpi_errno = MPIDI_GPU_get_ipc_attr_win(win->base, win->size, &ipc_attr);
         MPIR_ERR_CHECK(mpi_errno);
         if (ipc_attr.ipc_type == MPIDI_IPCI_TYPE__SKIP) {
             ipc_attr.ipc_type = MPIDI_IPCI_TYPE__NONE;
