@@ -5,7 +5,7 @@ updates:
   - package-ecosystem: "github-actions"
     directory: "/"
     schedule:
-      interval: "monthly"
+      interval: "quarterly"
     commit-message:
       prefix: "github/ci"
     groups:
@@ -16,7 +16,7 @@ updates:
   - package-ecosystem: "pip"
     directory: "/.github/mpi4py"
     schedule:
-      interval: "monthly"
+      interval: "quarterly"
     commit-message:
       prefix: "github/ci"
     groups:
@@ -27,6 +27,6 @@ updates:
   - package-ecosystem: "docker"
     directory: "/.clusterfuzzlite"
     schedule:
-      interval: "monthly"
+      interval: "semiannually"
     commit-message:
       prefix: "test/fuzz"
