@@ -1,0 +1,16 @@
+--- ltmain.sh~
++++ ltmain.sh
+@@ -9873,5 +9873,13 @@
+ 	  newdeplibs=`$ECHO " $newdeplibs" | $SED 's% \([^ $]*\).ltframework% -framework \1%g'`
+ 	  new_inherited_linker_flags=`$ECHO " $new_inherited_linker_flags" | $SED 's% \([^ $]*\).ltframework% -framework \1%g'`
+ 	  deplibs=`$ECHO " $deplibs" | $SED 's% \([^ $]*\).ltframework% -framework \1%g'`
++	  # LLVM Flang rejects -framework; pass it to the linker
++	  func_cc_basename "$CC"
++	  case $func_cc_basename_result in
++	  flang*|amdflang*|f18*)
++	    deplibs=`$ECHO " $deplibs" | $SED 's% -framework \([^ $]*\)% -Wl,-framework,\1%g'`
++	    compiler_flags=`$ECHO " $compiler_flags" | $SED 's% -framework \([^ $]*\)% -Wl,-framework,\1%g'`
++	    ;;
++	  esac
+ 	  ;;
+       esac
