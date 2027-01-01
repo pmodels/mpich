@@ -5,7 +5,7 @@
 
 /* Put, get and accumulate on a dynamic window while regions are attached, detached and
  * attached again, possibly at the same address with a different size. With
- * MPIR_CVAR_CH4_RMA_DWIN_LAZY_MR on (the default), it checks that MRs sent lazily to the
+ * MPIR_CVAR_CH4_RMA_DWIN_LAZY_REPEAT on (the default), it checks that MRs sent lazily to the
  * origins are revoked at detach. */
 
 #include "mpitest.h"
