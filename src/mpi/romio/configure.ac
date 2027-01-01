@@ -518,7 +518,12 @@ if test -z "$FILE_SYSTEM" ; then
     FILE_SYSTEM="ufs nfs"
 fi
 
-# no matter what, always build testfs
+# no matter what, always build testfs and ufs. Shared file pointers and the system hints file
+# need ufs even when the user's files are on another file system.
+case "+$FILE_SYSTEM+" in
+    *[[+\ ]]ufs[[+\ ]]*) ;;
+    *) FILE_SYSTEM="ufs $FILE_SYSTEM" ;;
+esac
 FILE_SYSTEM="testfs $FILE_SYSTEM"
 
 # check for valid file system
