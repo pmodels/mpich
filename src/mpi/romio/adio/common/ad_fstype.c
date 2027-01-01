@@ -50,13 +50,12 @@
 
 /* Notes on detection process:
  *
- * There are three more "general" mechanisms that we use for detecting
- * file system type:
- * - struct statfs's f_type field
- * - struct statvfs's f_basetype field
- * - struct stat's st_fstype field
+ * Configure picks where the file system type comes from and defines one of
+ * - ROMIO_FSTYPE_STATFS_NAME:  struct statfs's f_fstypename field, a name
+ * - ROMIO_FSTYPE_STATFS_MAGIC: struct statfs's f_type field, a magic number
+ * - ROMIO_FSTYPE_STAT_NAME:    struct stat's st_fstype field, a name
  *
- * Otherwise we'll fall back on some OS-specific approach.
+ * A name is converted to the magic number in the fstypes table.
  */
 
 #ifdef HAVE_SYS_VFS_H
@@ -114,39 +113,6 @@
 #endif
 
 #define UNKNOWN_SUPER_MAGIC (0xDEADBEEF)
-
-#ifdef HAVE_STRUCT_STATVFS_WITH_F_BASETYPE
-#ifdef HAVE_SYS_STATVFS_H
-#include <sys/statvfs.h>
-#endif
-#ifdef HAVE_SYS_VFS_H
-#include <sys/vfs.h>
-#endif
-#ifdef HAVE_SYS_PARAM_H
-#include <sys/param.h>
-#endif
-#ifdef HAVE_SYS_MOUNT_H
-#include <sys/mount.h>
-#endif
-#endif
-
-#ifdef HAVE_STRUCT_STAT_WITH_ST_FSTYPE
-#ifdef HAVE_SYS_TYPES_H
-#include <sys/types.h>
-#endif
-#ifdef HAVE_SYS_STAT_H
-#include <sys/stat.h>
-#endif
-#endif
-
-#ifdef HAVE_STRUCT_STAT_WITH_ST_FSID
-#ifdef HAVE_SYS_TYPES_H
-#include <sys/types.h>
-#endif
-#ifdef HAVE_SYS_MOUNT_H
-#include <sys/mount.h>
-#endif
-#endif
 
 #ifndef ROMIO_NTFS
 #define ROMIO_NEEDS_ADIOPARENTDIR
@@ -323,68 +289,44 @@ static void ADIO_FileSysType_parentdir(const char *filename, char **dirnamep)
 #endif /* ROMIO_NTFS */
 
 
+#ifndef ROMIO_FSTYPE_STATFS_MAGIC
+/* any file system type not explicitly in the fstypes table (ffs, hfs) will be
+ * "unknown" which ROMIO will service with ADIO_UFS */
+static int64_t fsname_to_magic(const char *fsname)
+{
+    for (int i = 0; fstypes[i].prefix; i++) {
+        /* '-1' to ignore the trailing colon */
+        if (!strncasecmp(fstypes[i].prefix, fsname, strlen(fstypes[i].prefix) - 1)) {
+            return fstypes[i].magic;
+        }
+    }
+    return UNKNOWN_SUPER_MAGIC;
+}
+#endif
+
 static int romio_statfs(const char *filename, int64_t * file_id)
 {
-
     int err = 0;
-
-#ifdef HAVE_STRUCT_STATVFS_WITH_F_BASETYPE
-    /* rare: old solaris machines */
-    struct statvfs vfsbuf;
-#endif
-#if defined(HAVE_STRUCT_STATFS_F_TYPE) || defined(HAVE_STRUCT_STATFS_F_FSTYPENAME)
-    /* common fs-detection logic for any modern POSIX-compliant environment,
-     * with the one wrinkle that some platforms (Darwin, BSD) give us a file
-     * system as a string, not an identifier */
-    struct statfs fsbuf;
-#endif
-#if defined (HAVE_STRUCT_STAT_ST_FSTYPE)
-    struct stat sbuf;
-#endif
 
     *file_id = UNKNOWN_SUPER_MAGIC;
 
-#ifdef HAVE_STRUCT_STATVFS_WITH_F_BASETYPE
-    err = statvfs(filename, &vfsbuf);
+#if defined(ROMIO_FSTYPE_STATFS_NAME)
+    struct statfs fsbuf;
+    err = statfs(filename, &fsbuf);
     if (err == 0)
-        *file_id = vfsbuf.f_basetype;
-#endif
-
-/* remember above how I said 'statfs with f_type' was the common linux-y way to
- * report file system type?  Darwin (and probably the BSDs) *also* uses f_type
- * but it is "reserved" and does not give us anything meaningful.  Fine.  If
- * configure detects f_type we'll use it here and on those "reserved" platforms
- * we'll ignore that result and check the f_fstypename field  */
-#ifdef HAVE_STRUCT_STATFS_F_TYPE
+        *file_id = fsname_to_magic(fsbuf.f_fstypename);
+#elif defined(ROMIO_FSTYPE_STATFS_MAGIC)
+    struct statfs fsbuf;
     err = statfs(filename, &fsbuf);
     if (err == 0)
         *file_id = fsbuf.f_type;
-#endif
-
-
-#if defined(HAVE_STRUCT_STATFS_F_FSTYPENAME) || defined(HAVE_STRUCT_STAT_ST_FSTYPE)
-    /* these stat routines store the file system type in a string */
-    char *fstype;
-#ifdef HAVE_STRUCT_STATFS_F_FSTYPENAME
-    err = statfs(filename, &fsbuf);
-    fstype = fsbuf.f_fstypename;
-#else
+#elif defined(ROMIO_FSTYPE_STAT_NAME)
+    struct stat sbuf;
     err = stat(filename, &sbuf);
-    fstype = sbuf.st_fstype;
+    if (err == 0)
+        *file_id = fsname_to_magic(sbuf.st_fstype);
 #endif
-    if (err == 0) {
-        int i = 0;
-        /* any file system type not explicitly in the fstype table (ffs, hfs)
-         * will be "unknown" which ROMIO will service with ADIO_UFS */
-        while (fstypes[i].fileops) {
-            /* '-1' to ignore the trailing colon */
-            if (!strncasecmp(fstypes[i].prefix, fstype, strlen(fstypes[i].prefix) - 1)) {
-                *file_id = fstypes[i].magic;
-            }
-            i++;
-        }
-    }
-#endif
+
     /* fuse is a special case: normally we don't care if a file is on fuse
      * or not, unless that file is actually a DAOS file */
     if (*file_id == FUSE_SUPER_MAGIC) {

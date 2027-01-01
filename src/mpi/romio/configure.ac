@@ -984,14 +984,12 @@ AC_CHECK_FUNCS([statvfs statfs stat])
 # Who would imagine so many different ways to determine "what kind of file system is this?"
 # on old systems we used to check for statfs.f_fsid, but while it can be a file
 # system type identifier it is more commonly used to generate a unique "fsid,inode" tuple
-# struct statvfs.f_basetype  -- Solaris, Irix, AIX
 # struct statfs.f_fstypename -- BSD, NetBSD-3.0+, Darwin
 # struct statfs.f_type       -- Linux
 # struct stat.st_fstype      -- NEC SX4 (!!)
 
 
-AC_CHECK_MEMBERS([struct statvfs.f_basetype,
-                  struct statfs.f_fstypename,
+AC_CHECK_MEMBERS([struct statfs.f_fstypename,
                   struct statfs.f_type,
                   struct stat.st_fstype],[],[],
              AC_INCLUDES_DEFAULT
@@ -1017,6 +1015,15 @@ AC_CHECK_MEMBERS([struct statvfs.f_basetype,
               #include <unistd.h>
               #endif
               ])
+
+# Pick one source for the file system type. f_type is meaningless where there is an f_fstypename.
+if test "$ac_cv_member_struct_statfs_f_fstypename" = "yes" ; then
+    AC_DEFINE(ROMIO_FSTYPE_STATFS_NAME, 1, [Define to use statfs.f_fstypename, a name])
+elif test "$ac_cv_member_struct_statfs_f_type" = "yes" ; then
+    AC_DEFINE(ROMIO_FSTYPE_STATFS_MAGIC, 1, [Define to use statfs.f_type, a Linux magic number])
+elif test "$ac_cv_member_struct_stat_st_fstype" = "yes" ; then
+    AC_DEFINE(ROMIO_FSTYPE_STAT_NAME, 1, [Define to use stat.st_fstype, a name])
+fi
 
 AC_CHECK_TYPE([blksize_t],[],[AC_DEFINE_UNQUOTED([blksize_t],[__blksize_t],[Provide blksize_t if not available]) ], [[
 	       #ifdef HAVE_SYS_TYPES_H
