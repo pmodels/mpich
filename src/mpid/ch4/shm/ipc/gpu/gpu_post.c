@@ -367,13 +367,6 @@ int MPIDI_GPU_get_ipc_attr(const void *buf, MPI_Aint count, MPI_Datatype datatyp
     int mpl_err = MPL_gpu_get_buffer_bounds(mem_addr, &bounds_base, &bounds_len);
     MPIR_ERR_CHKANDJUMP(mpl_err != MPL_SUCCESS, mpi_errno, MPI_ERR_OTHER, "**gpu_get_buffer_info");
 
-    /* Don't create or search for an ipc handle if the buffer doesn't meet the threshold
-     * requirement or it isn't a repeat address */
-    if (bounds_len < MPIR_CVAR_CH4_IPC_GPU_P2P_THRESHOLD &&
-        (MPIDI_IPCI_is_repeat_addr(bounds_base) < 1)) {
-        goto fn_exit;
-    }
-
     ipc_attr->ipc_type = MPIDI_IPCI_TYPE__GPU;
     /* ipc.attr->u.gpu.gpu_attr is already set */
     ipc_attr->u.gpu.vaddr = mem_addr;
@@ -385,6 +378,41 @@ int MPIDI_GPU_get_ipc_attr(const void *buf, MPI_Aint count, MPI_Datatype datatyp
     return mpi_errno;
   fn_fail:
     goto fn_exit;
+}
+
+int MPIDI_GPU_get_ipc_attr_p2p(const void *buf, MPI_Aint count, MPI_Datatype datatype,
+                               MPIDI_IPCI_ipc_attr_t * ipc_attr)
+{
+    int mpi_errno = MPI_SUCCESS;
+    MPIR_FUNC_ENTER;
+
+    mpi_errno = MPIDI_GPU_get_ipc_attr(buf, count, datatype, ipc_attr);
+    MPIR_ERR_CHECK(mpi_errno);
+
+    /* Don't use GPU IPC if the buffer allocation is below the threshold, unless it is a repeat
+     * address */
+    if (ipc_attr->ipc_type == MPIDI_IPCI_TYPE__GPU &&
+        ipc_attr->u.gpu.bounds_len < MPIR_CVAR_CH4_IPC_GPU_P2P_THRESHOLD &&
+        MPIDI_IPCI_is_repeat_addr(ipc_attr->u.gpu.bounds_base) < 1) {
+        /* XPMEM or CMA is still possible if the buffer is also host memory */
+        if (MPL_gpu_attr_is_host(&ipc_attr->u.gpu.gpu_attr)) {
+            ipc_attr->ipc_type = MPIDI_IPCI_TYPE__NONE;
+        } else {
+            ipc_attr->ipc_type = MPIDI_IPCI_TYPE__SKIP;
+        }
+    }
+
+  fn_exit:
+    MPIR_FUNC_EXIT;
+    return mpi_errno;
+  fn_fail:
+    goto fn_exit;
+}
+
+/* No size threshold: a window is mapped only once, at creation */
+int MPIDI_GPU_get_ipc_attr_win(const void *base, MPI_Aint size, MPIDI_IPCI_ipc_attr_t * ipc_attr)
+{
+    return MPIDI_GPU_get_ipc_attr(base, size, MPIR_BYTE_INTERNAL, ipc_attr);
 }
 
 static int fill_ipc_handle(MPIDI_IPCI_ipc_attr_t * ipc_attr,
