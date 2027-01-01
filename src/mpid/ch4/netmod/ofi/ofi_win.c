@@ -865,6 +865,7 @@ int MPIDI_OFI_mpi_win_free_hook(MPIR_Win * win)
     if (MPIDI_OFI_ENABLE_RMA && MPIDI_OFI_WIN(win).ep) {
         int vci = MPIDI_WIN(win, am_vci);
         int ctx_idx = MPIDI_OFI_get_ctx_index(vci, nic);
+        MPIDI_OFI_dwin_finalize(win);
         MPIDI_OFI_mr_key_free(MPIDI_OFI_COLL_MR_KEY, MPIDI_OFI_WIN(win).win_id);
         MPIDIU_map_erase(MPIDI_OFI_global.win_map, MPIDI_OFI_WIN(win).win_id);
         /* For scalable EP: push transmit context index back into available pool. */
