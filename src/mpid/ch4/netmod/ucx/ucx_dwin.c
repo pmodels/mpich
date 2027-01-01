@@ -29,3 +29,20 @@ int MPIDI_UCX_dwin_init(MPIR_Win * win)
   fn_fail:
     goto fn_exit;
 }
+
+/* Not implemented yet: no origin is granted native access, so put and get use AM */
+
+int MPIDI_UCX_dwin_region_grant(MPIR_Win * win, struct MPIDIG_dwin_region *region, int origin_rank)
+{
+    return MPI_SUCCESS;
+}
+
+int MPIDI_UCX_dwin_region_revoke(MPIR_Win * win, struct MPIDIG_dwin_region *region, int origin_rank)
+{
+    return MPI_SUCCESS;
+}
+
+int MPIDI_UCX_dwin_region_free(MPIR_Win * win, struct MPIDIG_dwin_region *region)
+{
+    return MPI_SUCCESS;
+}

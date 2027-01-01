@@ -532,6 +532,8 @@ typedef struct MPIDIG_win_target {
 } MPIDIG_win_target_t;
 
 struct MPIDIG_dwin;
+struct MPIDIG_dwin_region;
+struct MPIDIG_dwin_cache;
 
 typedef struct MPIDIG_win_t {
     uint64_t win_id;

@@ -183,6 +183,23 @@ int MPIDI_SHM_mpi_win_free_hook(MPIR_Win * win)
     goto fn_exit;
 }
 
+/* Not implemented yet: no origin is granted native access, so put and get use AM */
+
+int MPIDI_SHM_dwin_region_grant(MPIR_Win * win, struct MPIDIG_dwin_region *region, int origin_rank)
+{
+    return MPI_SUCCESS;
+}
+
+int MPIDI_SHM_dwin_region_revoke(MPIR_Win * win, struct MPIDIG_dwin_region *region, int origin_rank)
+{
+    return MPI_SUCCESS;
+}
+
+int MPIDI_SHM_dwin_region_free(MPIR_Win * win, struct MPIDIG_dwin_region *region)
+{
+    return MPI_SUCCESS;
+}
+
 int MPIDI_SHM_comm_set_vcis(MPIR_Comm * comm, int num_vcis)
 {
     return MPIDI_POSIX_comm_set_vcis(comm, num_vcis);

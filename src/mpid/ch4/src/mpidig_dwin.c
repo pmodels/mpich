@@ -29,51 +29,14 @@ cvars:
 === END_MPI_T_CVAR_INFO_BLOCK ===
 */
 
-/* Native put and get on dynamic windows with lazily sent MRs.
- *
- * MPI_Win_attach is local and the origin knows only an address, so it has no MR key for
- * attached memory. The target keeps a table of its attached regions. After it has received
- * AM puts and gets to a region, it registers the region and sends the MR to that origin
- * (MPIDIG_DWIN_MR_ATTACH). The origin caches it per target and uses native put and get on
- * it; without it, put and get use AM. At detach the target sends MPIDIG_DWIN_MR_DETACH to
- * the origins that hold the MR, closes the MR and returns without waiting. Each holder acks
- * the DETACH (MPIDIG_DWIN_MR_DETACH_ACK) once it has dropped the MR, and the target keeps
- * the netmod key in quarantine until every holder has acked: a reused key would let a
- * stale MR reach another region instead of being rejected.
- *
- * - Atomics always use AM, so origins with and without the MR never mix NIC and CPU
- *   atomics on the same memory.
- * - Known hole: detach, attach overlapping memory again, and an access from an origin that
- *   has not yet processed the DETACH uses the old MR.
- * - Same-node origins are never sent the MR; they reach the window through shared memory.
- * - Both messages go from the target's am_vci to the origin's am_vci, so on OFI a DETACH
- *   cannot overtake its ATTACH. The seq numbers cover transports that do not keep order.
- * - Any message may arrive after the receiver freed the window; it is ignored. Window free
- *   is collective, so the target then frees its quarantined keys at once.
- *
- * Locking: the region table and the MR caches are guarded by the window's am_vci lock.
- * The AM handlers and the target callbacks run in progress with that lock held.
- */
-
-/* An attached region at the target */
-struct dwin_region {
-    MPIR_Win *win;
-    void *base;
-    MPI_Aint size;
-    uint32_t seq;
-    int access_count;           /* AM puts and gets, counted up to the CVAR threshold */
-};
-
 struct MPIDIG_dwin {
-    MPL_gavl_tree_t regions;    /* target: attached regions */
+    MPL_gavl_tree_t regions;    /* target: struct MPIDIG_dwin_region */
     uint32_t next_seq;
 };
 
-static void region_free(void *obj)
-{
-    struct dwin_region *region = obj;
-    MPL_free(region);
-}
+static int revoke_all(MPIR_Win * win, struct MPIDIG_dwin_region *region);
+static int free_transport_state(MPIR_Win * win, struct MPIDIG_dwin_region *region);
+static void region_free(void *obj);
 
 int MPIDIG_dwin_init(MPIR_Win * win)
 {
@@ -101,6 +64,8 @@ int MPIDIG_dwin_init(MPIR_Win * win)
     goto fn_exit;
 }
 
+/* Window free is collective, so no messages are needed. The transports free the rest in their
+ * win_free hooks, and ignore an ATTACH or DETACH that arrives after that. */
 void MPIDIG_dwin_free(MPIR_Win * win)
 {
     struct MPIDIG_dwin *dwin = MPIDIG_WIN(win, dwin);
@@ -127,7 +92,7 @@ int MPIDIG_dwin_attach(MPIR_Win * win, void *base, MPI_Aint size)
     if (!dwin || size == 0)
         goto fn_exit;
 
-    struct dwin_region *region = MPL_calloc(1, sizeof(struct dwin_region), MPL_MEM_RMA);
+    struct MPIDIG_dwin_region *region = MPL_calloc(1, sizeof(*region), MPL_MEM_RMA);
     MPIR_ERR_CHKANDJUMP(!region, mpi_errno, MPI_ERR_OTHER, "**nomem");
     region->win = win;
     region->base = base;
@@ -157,10 +122,15 @@ int MPIDIG_dwin_detach(MPIR_Win * win, const void *base)
     if (!dwin)
         goto fn_exit;
 
+    /* The transports send with the lock held, so hold it throughout */
     int vci = MPIDI_WIN(win, am_vci);
     MPID_THREAD_VCI_ENTER(vci);
-    struct dwin_region *region = MPL_gavl_tree_search(dwin->regions, base, 1);
+    struct MPIDIG_dwin_region *region = MPL_gavl_tree_search(dwin->regions, base, 1);
     if (region && region->base == base) {
+        mpi_errno = revoke_all(win, region);
+        /* region_free can't return an error, so free the transports' part here */
+        if (!mpi_errno)
+            mpi_errno = free_transport_state(win, region);
         if (MPL_gavl_tree_delete_start_addr(dwin->regions, base) != MPL_SUCCESS && !mpi_errno)
             MPIR_ERR_SET(mpi_errno, MPI_ERR_OTHER, "**mpl_gavl_delete_start_addr");
     }
@@ -174,22 +144,186 @@ int MPIDIG_dwin_detach(MPIR_Win * win, const void *base)
     goto fn_exit;
 }
 
-/* Count the accesses to an attached region.
+/* Grant the origin native access to the region once the region has had enough AM puts and gets.
  * This is called lazily after receiving an AM rma op from the origin. */
-int MPIDIG_dwin_check_mr(MPIR_Win * win, int origin_rank, const void *check_addr)
+int MPIDIG_dwin_check_access(MPIR_Win * win, int origin_rank, const void *check_addr)
 {
     int mpi_errno = MPI_SUCCESS;
     struct MPIDIG_dwin *dwin = MPIDIG_WIN(win, dwin);
 
     MPIR_FUNC_ENTER;
 
-    struct dwin_region *region = MPL_gavl_tree_search(dwin->regions, check_addr, 1);
-    if (!region)
+    struct MPIDIG_dwin_region *region = MPL_gavl_tree_search(dwin->regions, check_addr, 1);
+    if (!region || (region->per_origin && region->per_origin[origin_rank]))
         goto fn_exit;
     if (region->access_count < MPIR_CVAR_CH4_RMA_DWIN_LAZY_REPEAT)
         region->access_count++;
+    if (region->access_count < MPIR_CVAR_CH4_RMA_DWIN_LAZY_REPEAT)
+        goto fn_exit;
+
+    if (!region->per_origin) {
+        region->per_origin = MPL_calloc(win->comm_ptr->local_size, sizeof(void *), MPL_MEM_RMA);
+        MPIR_ERR_CHKANDJUMP(!region->per_origin, mpi_errno, MPI_ERR_OTHER, "**nomem");
+    }
+
+    CH4_CALL(dwin_region_grant(win, region, origin_rank),
+             MPIDI_rank_is_local(origin_rank, win->comm_ptr), mpi_errno);
+    MPIR_ERR_CHECK(mpi_errno);
 
   fn_exit:
     MPIR_FUNC_EXIT;
     return mpi_errno;
+  fn_fail:
+    goto fn_exit;
+}
+
+static int revoke_all(MPIR_Win * win, struct MPIDIG_dwin_region *region)
+{
+    int mpi_errno = MPI_SUCCESS;
+
+    if (!region->per_origin)
+        goto fn_exit;
+
+    for (int i = 0; i < win->comm_ptr->local_size; i++) {
+        if (region->per_origin[i]) {
+            CH4_CALL(dwin_region_revoke(win, region, i), MPIDI_rank_is_local(i, win->comm_ptr),
+                     mpi_errno);
+            MPIR_ERR_CHECK(mpi_errno);
+        }
+    }
+
+  fn_exit:
+    return mpi_errno;
+  fn_fail:
+    goto fn_exit;
+}
+
+static void region_free(void *obj)
+{
+    struct MPIDIG_dwin_region *region = obj;
+    int mpi_errno ATTRIBUTE((unused));
+
+    mpi_errno = free_transport_state(region->win, region);
+    MPIR_Assert(mpi_errno == MPI_SUCCESS);
+    if (region->per_origin) {
+        for (int i = 0; i < region->win->comm_ptr->local_size; i++)
+            MPL_free(region->per_origin[i]);
+        MPL_free(region->per_origin);
+    }
+    MPL_free(region);
+}
+
+static int free_transport_state(MPIR_Win * win, struct MPIDIG_dwin_region *region)
+{
+    int mpi_errno = MPI_SUCCESS;
+
+    mpi_errno = MPIDI_NM_dwin_region_free(win, region);
+    MPIR_ERR_CHECK(mpi_errno);
+
+#ifndef MPIDI_CH4_DIRECT_NETMOD
+    mpi_errno = MPIDI_SHM_dwin_region_free(win, region);
+    MPIR_ERR_CHECK(mpi_errno);
+#endif
+
+  fn_exit:
+    return mpi_errno;
+  fn_fail:
+    goto fn_exit;
+}
+
+/* ---- origin cache, used by the transports ---- */
+
+struct MPIDIG_dwin_cache {
+    void (*free_fn) (void *);
+    int num_targets;
+    MPL_gavl_tree_t trees[];    /* per target rank, created at the first insert */
+};
+
+int MPIDIG_dwin_cache_create(MPIR_Win * win, void (*free_fn) (void *),
+                             struct MPIDIG_dwin_cache **cache)
+{
+    int mpi_errno = MPI_SUCCESS;
+    int num_targets = win->comm_ptr->local_size;
+
+    *cache = MPL_calloc(1, sizeof(struct MPIDIG_dwin_cache) + num_targets * sizeof(MPL_gavl_tree_t),
+                        MPL_MEM_RMA);
+    MPIR_ERR_CHKANDJUMP(!*cache, mpi_errno, MPI_ERR_OTHER, "**nomem");
+    (*cache)->free_fn = free_fn;
+    (*cache)->num_targets = num_targets;
+
+  fn_exit:
+    return mpi_errno;
+  fn_fail:
+    goto fn_exit;
+}
+
+void MPIDIG_dwin_cache_destroy(struct MPIDIG_dwin_cache *cache)
+{
+    for (int i = 0; i < cache->num_targets; i++) {
+        if (cache->trees[i])
+            MPL_gavl_tree_destroy(cache->trees[i]);
+    }
+    MPL_free(cache);
+}
+
+int MPIDIG_dwin_cache_insert(struct MPIDIG_dwin_cache *cache, int target_rank,
+                             struct MPIDIG_dwin_cache_entry *entry)
+{
+    int mpi_errno = MPI_SUCCESS;
+    MPL_gavl_tree_t *tree = &cache->trees[target_rank];
+    const void *base = (const void *) entry->base;
+    int mpl_err;
+
+    if (!*tree) {
+        mpl_err = MPL_gavl_tree_create(cache->free_fn, tree);
+        MPIR_ERR_CHKANDJUMP(mpl_err != MPL_SUCCESS, mpi_errno, MPI_ERR_OTHER, "**mpl_gavl_create");
+    }
+
+    /* drop an entry that was overtaken by a newer one */
+    struct MPIDIG_dwin_cache_entry *old = MPL_gavl_tree_search(*tree, base, entry->size);
+    if (old && old->seq > entry->seq) {
+        cache->free_fn(entry);
+        goto fn_exit;
+    }
+
+    /* This takes the entries inside the new region out of the tree, but does not free them. There
+     * are none unless the transport lets an ATTACH overtake the DETACH before it. */
+    mpl_err = MPL_gavl_tree_insert(*tree, base, entry->size, entry);
+    MPIR_ERR_CHKANDJUMP(mpl_err != MPL_SUCCESS, mpi_errno, MPI_ERR_OTHER, "**mpl_gavl_insert");
+
+  fn_exit:
+    return mpi_errno;
+  fn_fail:
+    cache->free_fn(entry);
+    goto fn_exit;
+}
+
+int MPIDIG_dwin_cache_drop(struct MPIDIG_dwin_cache *cache, int target_rank, uintptr_t base,
+                           uint32_t seq)
+{
+    int mpi_errno = MPI_SUCCESS;
+    MPL_gavl_tree_t tree = cache->trees[target_rank];
+
+    if (!tree)
+        goto fn_exit;
+
+    struct MPIDIG_dwin_cache_entry *entry = MPL_gavl_tree_search(tree, (const void *) base, 1);
+    if (entry && entry->base == base && entry->seq <= seq) {
+        int mpl_err = MPL_gavl_tree_delete_start_addr(tree, (const void *) base);
+        MPIR_ERR_CHKANDJUMP(mpl_err != MPL_SUCCESS, mpi_errno, MPI_ERR_OTHER,
+                            "**mpl_gavl_delete_start_addr");
+    }
+
+  fn_exit:
+    return mpi_errno;
+  fn_fail:
+    goto fn_exit;
+}
+
+const void *MPIDIG_dwin_cache_search(struct MPIDIG_dwin_cache *cache, int target_rank,
+                                     uintptr_t addr, uintptr_t len)
+{
+    if (!cache->trees[target_rank])
+        return NULL;
+    return MPL_gavl_tree_search(cache->trees[target_rank], (const void *) addr, len);
 }

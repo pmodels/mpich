@@ -16,3 +16,20 @@ int MPIDI_OFI_dwin_init(MPIR_Win * win)
         MPIDI_WIN(win, winattr) |= MPIDI_WINATTR_NM_LAZY_MR;
     return MPI_SUCCESS;
 }
+
+/* Not implemented yet: no origin is granted native access, so put and get use AM */
+
+int MPIDI_OFI_dwin_region_grant(MPIR_Win * win, struct MPIDIG_dwin_region *region, int origin_rank)
+{
+    return MPI_SUCCESS;
+}
+
+int MPIDI_OFI_dwin_region_revoke(MPIR_Win * win, struct MPIDIG_dwin_region *region, int origin_rank)
+{
+    return MPI_SUCCESS;
+}
+
+int MPIDI_OFI_dwin_region_free(MPIR_Win * win, struct MPIDIG_dwin_region *region)
+{
+    return MPI_SUCCESS;
+}
