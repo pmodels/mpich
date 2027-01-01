@@ -333,7 +333,11 @@ MPI_Waitall:
     mpi_errno = MPIR_Waitall(count, request_ptrs, array_of_statuses);
     for (int i = 0; i < count; i++) {
         if (mpi_errno && array_of_statuses != MPI_STATUSES_IGNORE
-            && array_of_statuses[i].MPI_ERROR == MPI_ERR_PENDING) {
+            && (array_of_statuses[i].MPI_ERROR == MPI_ERR_PENDING
+                || array_of_statuses[i].MPI_ERROR == MPIX_ERR_PROC_FAILED_PENDING)) {
+            continue;
+        }
+        if (mpi_errno && request_ptrs[i] && !MPIR_Request_is_complete(request_ptrs[i])) {
             continue;
         }
         if (request_ptrs[i] && !MPIR_Request_is_persistent(request_ptrs[i])) {
