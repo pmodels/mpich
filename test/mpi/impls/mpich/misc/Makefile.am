@@ -12,4 +12,5 @@ include $(top_srcdir)/Makefile_single.mtest
 noinst_PROGRAMS = \
 	type_iov \
 	type_float16 \
-	gpu_query
+	gpu_query \
+	spawn_non_mpi
