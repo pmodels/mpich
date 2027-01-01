@@ -28,6 +28,10 @@
  *   each such request and return MPI_ERR_IN_STATUS.
  * - CHECK: waitall, waitany and waitsome note such a request while they scan;
  *   on one they run the matching test, so they do not block in progress.
+ * - LEAVE_WAIT, WAITALL: the progress loops of these waits check as well, for a
+ *   failure detected while they block. They leave the loop with the pending
+ *   error, and the caller runs the matching test. If the test has nothing to
+ *   report, e.g. after an ack by another thread, the caller waits again.
  * - SENDRECV: fails the receive as WAIT does and cancels the send.
  *
  * Limits:
