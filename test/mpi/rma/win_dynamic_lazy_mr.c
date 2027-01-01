@@ -6,7 +6,7 @@
 /* Put, get and accumulate on a dynamic window while regions are attached, detached and
  * attached again, possibly at the same address with a different size. With
  * MPIR_CVAR_CH4_RMA_DWIN_LAZY_REPEAT on (the default), it checks that MRs or shared memory handles
- * sent lazily to the origins are revoked at detach. */
+ * sent lazily to the origins are revoked at detach. -memtype selects the memory of the regions. */
 
 #include "mpitest.h"
 
@@ -56,7 +56,9 @@ static int check_vector(MPI_Win win, int *src, int *dst, int count, MPI_Aint tar
     return errors;
 }
 
-static int check_round(MPI_Win win, int *buf, int count, MPI_Aint * addrs, int round, int iters)
+/* hostbuf is a host copy of buf, or buf itself if the host can access it */
+static int check_round(MPI_Win win, int *buf, int *hostbuf, mtest_mem_type_e memtype, int count,
+                       MPI_Aint * addrs, int round, int iters)
 {
     int errors = 0;
     int rank, nproc;
@@ -94,11 +96,12 @@ static int check_round(MPI_Win win, int *buf, int count, MPI_Aint * addrs, int r
     MPI_Barrier(MPI_COMM_WORLD);
 
     /* the left neighbor wrote the last values into my region */
+    MTestCopyContent(buf, hostbuf, count * sizeof(int), memtype);
     for (int i = 0; i < count; i++) {
         int expected = round * 1000000 + (iters - 1) * 1000 + left + i;
-        if (buf[i] != expected) {
+        if (hostbuf[i] != expected) {
             if (errors < 10)
-                printf("%d: round %d: buf[%d] = %d, expected %d\n", rank, round, i, buf[i],
+                printf("%d: round %d: buf[%d] = %d, expected %d\n", rank, round, i, hostbuf[i],
                        expected);
             errors++;
         }
@@ -127,7 +130,8 @@ static int check_round(MPI_Win win, int *buf, int count, MPI_Aint * addrs, int r
     /* every rank adds to element 0 at every rank: accumulates stay correct whether or
      * not the origin holds the MR */
     MPI_Barrier(MPI_COMM_WORLD);
-    buf[0] = 0;
+    hostbuf[0] = 0;
+    MTestCopyContent(hostbuf, buf, sizeof(int), memtype);
     MPI_Barrier(MPI_COMM_WORLD);
     int one = 1;
     MPI_Win_lock_all(0, win);
@@ -138,8 +142,9 @@ static int check_round(MPI_Win win, int *buf, int count, MPI_Aint * addrs, int r
     }
     MPI_Win_unlock_all(win);
     MPI_Barrier(MPI_COMM_WORLD);
-    if (buf[0] != iters * nproc) {
-        printf("%d: round %d: sum %d, expected %d\n", rank, round, buf[0], iters * nproc);
+    MTestCopyContent(buf, hostbuf, sizeof(int), memtype);
+    if (hostbuf[0] != iters * nproc) {
+        printf("%d: round %d: sum %d, expected %d\n", rank, round, hostbuf[0], iters * nproc);
         errors++;
     }
 
@@ -157,6 +162,7 @@ int run(const char *arg)
     MTestArgList *head = MTestArgListCreate_arg(arg);
     int rounds = MTestArgListGetInt_with_default(head, "rounds", 6);
     int iters = MTestArgListGetInt_with_default(head, "iters", 10);
+    mtest_mem_type_e memtype = MTestArgListGetMemType(head, "memtype");
     MTestArgListDestroy(head);
 
     MPI_Comm_rank(MPI_COMM_WORLD, &rank);
@@ -169,26 +175,28 @@ int run(const char *arg)
         /* sizes alternate, so a region may come back at the same address with a
          * different size */
         int count = (round % 2) ? 1000 : 100;
-        int *buf = calloc(count, sizeof(int));
+        int *buf, *hostbuf;
+        MTestCalloc(count * sizeof(int), memtype, (void **) &hostbuf, (void **) &buf, rank);
 
         MPI_Win_attach(win, buf, count * sizeof(int));
         MPI_Get_address(buf, &addrs[rank]);
         MPI_Allgather(MPI_IN_PLACE, 0, MPI_DATATYPE_NULL, addrs, 1, MPI_AINT, MPI_COMM_WORLD);
 
-        errors += check_round(win, buf, count, addrs, round, iters);
+        errors += check_round(win, buf, hostbuf, memtype, count, addrs, round, iters);
 
         /* the barrier lets the origins process the detach before the next access */
         MPI_Win_detach(win, buf);
         MPI_Barrier(MPI_COMM_WORLD);
-        free(buf);
+        MTestFree(memtype, hostbuf, buf);
     }
 
     /* free right after a detach */
-    int *buf = calloc(10, sizeof(int));
+    int *buf, *hostbuf;
+    MTestCalloc(10 * sizeof(int), memtype, (void **) &hostbuf, (void **) &buf, rank);
     MPI_Win_attach(win, buf, 10 * sizeof(int));
     MPI_Win_detach(win, buf);
     MPI_Win_free(&win);
-    free(buf);
+    MTestFree(memtype, hostbuf, buf);
 
     free(addrs);
     return errors;
