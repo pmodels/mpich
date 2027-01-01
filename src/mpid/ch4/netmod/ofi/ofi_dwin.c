@@ -7,7 +7,10 @@
 #include "ofi_impl.h"
 #include "ofi_noinline.h"
 
-/* Dynamic windows with lazily sent MRs (mpidig_dwin.c) */
+/* Dynamic windows with lazily sent MRs (mpidig_dwin.c). The target registers a region and sends
+ * the MR key. At detach it closes the MR at once, but keeps the key in quarantine until every
+ * origin has acked the DETACH: a reused key would let a stale one reach another region instead of
+ * being rejected. */
 
 struct dwin_attach_msg {
     uint64_t win_id;

@@ -31,6 +31,31 @@ cvars:
 === END_MPI_T_CVAR_INFO_BLOCK ===
 */
 
+/* Native put and get on dynamic windows with lazily sent MRs.
+ *
+ * MPI_Win_attach is local and the origin knows only an address, so it can't access attached
+ * memory natively at first and uses AM. The target keeps a table of its attached regions. After
+ * it has received AM puts and gets to a region, it grants the origin native access
+ * (dwin_region_grant), and revokes it at detach (dwin_region_revoke) without waiting.
+ *
+ * ch4 decides when to grant and revoke. The netmod (ofi_dwin.c, ucx_dwin.c) does it for origins
+ * on other nodes, and shared memory (ipc_dwin.c) for those on the same node. Each has its own
+ * ATTACH and DETACH messages, and caches at the origin what the target sent: an MR key, an rkey,
+ * or an XPMEM or GPU IPC mapping. If a transport can't grant access, the origin stays on AM.
+ *
+ * - Atomics always use AM, so origins with and without native access never mix NIC and CPU
+ *   atomics on the same memory.
+ * - Known hole: detach, attach overlapping memory again, and an access from an origin that
+ *   has not yet processed the DETACH uses what it has cached.
+ * - Both messages go from the target's am_vci to the origin's am_vci, so on OFI a DETACH
+ *   cannot overtake its ATTACH. The seq numbers cover transports that do not keep order.
+ * - Any message may arrive after the receiver freed the window; it is ignored. Window free
+ *   is collective, so it sends no messages.
+ *
+ * Locking: the region table and the origin caches are guarded by the window's am_vci lock.
+ * The AM handlers and the target callbacks run in progress with that lock held.
+ */
+
 struct MPIDIG_dwin {
     MPL_gavl_tree_t regions;    /* target: struct MPIDIG_dwin_region */
     uint32_t next_seq;

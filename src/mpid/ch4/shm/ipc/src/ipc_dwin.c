@@ -9,10 +9,12 @@
 #include "ipc_types.h"
 
 /* Shared memory put and get on dynamic windows (mpidig_dwin.c). The target sends an XPMEM handle
- * of the region and the origin maps it. Without XPMEM every origin stays on AM.
+ * of a region in host memory, or a GPU IPC handle of one in device memory, and the origin maps it.
+ * A region that can't be shared stays on AM.
  *
- * The DETACH needs no ack because there is no key to reuse. It is still needed: the address may
- * come back as memory that can't be shared, such as device memory. */
+ * The DETACH needs no ack because there is no key to reuse. An XPMEM mapping depends only on the
+ * address, but a GPU mapping refers to the allocation, so the origin must drop it before the
+ * address is attached again. */
 
 struct dwin_attach_msg {
     uint64_t win_id;
