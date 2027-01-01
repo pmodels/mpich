@@ -10,7 +10,7 @@
 === BEGIN_MPI_T_CVAR_INFO_BLOCK ===
 
 cvars:
-    - name        : MPIR_CVAR_CH4_RMA_DWIN_LAZY_MR
+    - name        : MPIR_CVAR_CH4_RMA_DWIN_LAZY_REPEAT
       category    : CH4
       type        : int
       default     : 1
@@ -148,7 +148,7 @@ int MPIDIG_dwin_init(MPIR_Win * win)
 
     MPIR_FUNC_ENTER;
 
-    if (MPIR_CVAR_CH4_RMA_DWIN_LAZY_MR <= 0)
+    if (MPIR_CVAR_CH4_RMA_DWIN_LAZY_REPEAT < 0)
         goto fn_exit;
 
     dwin = MPL_calloc(1, sizeof(struct MPIDIG_dwin), MPL_MEM_RMA);
@@ -396,9 +396,9 @@ int MPIDIG_dwin_check_mr(MPIR_Win * win, int origin_rank, const void *check_addr
     struct dwin_region *region = MPL_gavl_tree_search(dwin->regions, check_addr, 1);
     if (!region || region->am_only)
         goto fn_exit;
-    if (region->access_count < MPIR_CVAR_CH4_RMA_DWIN_LAZY_MR)
+    if (region->access_count < MPIR_CVAR_CH4_RMA_DWIN_LAZY_REPEAT)
         region->access_count++;
-    if (region->access_count < MPIR_CVAR_CH4_RMA_DWIN_LAZY_MR || is_holder(region, origin_rank))
+    if (region->access_count < MPIR_CVAR_CH4_RMA_DWIN_LAZY_REPEAT || is_holder(region, origin_rank))
         goto fn_exit;
 
     if (!region->mr_handle) {
