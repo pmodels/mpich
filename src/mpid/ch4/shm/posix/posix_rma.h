@@ -456,6 +456,107 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_do_accumulate(const void *origin_addr,
     goto fn_exit;
 }
 
+/* On a dynamic window, returns the mapped region that the target buffer is in, or NULL if the op
+ * has to use AM. Progress may change the cache, so call this inside the VCI critical section that
+ * does the copy. */
+MPL_STATIC_INLINE_PREFIX const struct MPIDI_POSIX_dwin_mapping
+*MPIDI_POSIX_dwin_search(MPIR_Win * win, int target_rank, MPI_Aint target_disp,
+                         MPI_Aint target_count, MPI_Datatype target_datatype)
+{
+    MPI_Aint size, lb, ub;
+
+    MPIDI_Datatype_check_size(target_datatype, target_count, size);
+    if (size == 0)
+        return NULL;
+
+    if (MPIR_DATATYPE_IS_PREDEFINED(target_datatype)) {
+        lb = 0;
+        ub = size;
+    } else {
+        MPIR_Datatype *dt_ptr;
+        MPIR_Datatype_get_ptr(target_datatype, dt_ptr);
+        MPI_Aint last = (target_count - 1) * dt_ptr->extent;
+        lb = dt_ptr->true_lb + MPL_MIN(last, 0);
+        ub = dt_ptr->true_ub + MPL_MAX(last, 0);
+    }
+
+    /* base is MPI_BOTTOM and disp_unit is 1 */
+    uintptr_t addr = (uintptr_t) MPI_BOTTOM + target_disp;
+    return MPIDIG_dwin_cache_search(win->dev.shm.posix.dwin_cache, target_rank, addr + lb, ub - lb);
+}
+
+/* Returns where the target buffer at target_disp is mapped in this process */
+MPL_STATIC_INLINE_PREFIX void *MPIDI_POSIX_dwin_target_addr(const struct MPIDI_POSIX_dwin_mapping
+                                                            *mapping, MPI_Aint target_disp)
+{
+    uintptr_t addr = (uintptr_t) MPI_BOTTOM + target_disp;
+    return MPIR_get_contig_ptr(mapping->addr, (MPI_Aint) (addr - mapping->entry.base));
+}
+
+/* Sets *done to false if the op has to use AM */
+MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_dwin_put(const void *origin_addr, MPI_Aint origin_count,
+                                                  MPI_Datatype origin_datatype, int target_rank,
+                                                  MPI_Aint target_disp, MPI_Aint target_count,
+                                                  MPI_Datatype target_datatype, MPIR_Win * win,
+                                                  bool * done)
+{
+    int mpi_errno = MPI_SUCCESS;
+    MPIR_FUNC_ENTER;
+
+    *done = false;
+    MPID_THREAD_VCI_ENTER(MPIDI_WIN(win, am_vci));
+    const struct MPIDI_POSIX_dwin_mapping *mapping;
+    mapping = MPIDI_POSIX_dwin_search(win, target_rank, target_disp, target_count, target_datatype);
+    if (mapping) {
+        void *target_addr = MPIDI_POSIX_dwin_target_addr(mapping, target_disp);
+        *done = true;
+        MPIDIG_RMA_OP_CHECK_SYNC(target_rank, win);
+        mpi_errno = MPIDI_POSIX_rma_copy(origin_addr, origin_count, origin_datatype,
+                                         origin_addr, -1,
+                                         target_addr, target_count, target_datatype,
+                                         mapping->addr, mapping->global_dev_id, false, win);
+    }
+
+  fn_exit:
+    MPID_THREAD_VCI_EXIT(MPIDI_WIN(win, am_vci));
+    MPIR_FUNC_EXIT;
+    return mpi_errno;
+  fn_fail:
+    goto fn_exit;
+}
+
+/* Sets *done to false if the op has to use AM */
+MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_dwin_get(void *origin_addr, MPI_Aint origin_count,
+                                                  MPI_Datatype origin_datatype, int target_rank,
+                                                  MPI_Aint target_disp, MPI_Aint target_count,
+                                                  MPI_Datatype target_datatype, MPIR_Win * win,
+                                                  bool * done)
+{
+    int mpi_errno = MPI_SUCCESS;
+    MPIR_FUNC_ENTER;
+
+    *done = false;
+    MPID_THREAD_VCI_ENTER(MPIDI_WIN(win, am_vci));
+    const struct MPIDI_POSIX_dwin_mapping *mapping;
+    mapping = MPIDI_POSIX_dwin_search(win, target_rank, target_disp, target_count, target_datatype);
+    if (mapping) {
+        void *target_addr = MPIDI_POSIX_dwin_target_addr(mapping, target_disp);
+        *done = true;
+        MPIDIG_RMA_OP_CHECK_SYNC(target_rank, win);
+        mpi_errno = MPIDI_POSIX_rma_copy(target_addr, target_count, target_datatype,
+                                         mapping->addr, mapping->global_dev_id,
+                                         origin_addr, origin_count, origin_datatype,
+                                         origin_addr, -1, false, win);
+    }
+
+  fn_exit:
+    MPID_THREAD_VCI_EXIT(MPIDI_WIN(win, am_vci));
+    MPIR_FUNC_EXIT;
+    return mpi_errno;
+  fn_fail:
+    goto fn_exit;
+}
+
 MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_mpi_put(const void *origin_addr,
                                                  MPI_Aint origin_count,
                                                  MPI_Datatype origin_datatype,
@@ -472,8 +573,17 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_mpi_put(const void *origin_addr,
      * Thus the target might not be in shared memory of the window.*/
     if (!(winattr & MPIDI_WINATTR_SHM_ALLOCATED) &&
         target_rank != MPIDIU_win_comm_rank(win, winattr)) {
-        mpi_errno = MPIDIG_mpi_put(origin_addr, origin_count, origin_datatype,
-                                   target_rank, target_disp, target_count, target_datatype, win);
+        bool done = false;
+        if (win->dev.shm.posix.dwin_cache) {
+            mpi_errno = MPIDI_POSIX_dwin_put(origin_addr, origin_count, origin_datatype,
+                                             target_rank, target_disp, target_count,
+                                             target_datatype, win, &done);
+        }
+        if (!done) {
+            mpi_errno = MPIDIG_mpi_put(origin_addr, origin_count, origin_datatype,
+                                       target_rank, target_disp, target_count, target_datatype,
+                                       win);
+        }
     } else {
 #if MPICH_THREAD_GRANULARITY == MPICH_THREAD_GRANULARITY__VCI
         int vci = MPIDI_WIN(win, am_vci);
@@ -504,8 +614,17 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_mpi_get(void *origin_addr,
      * Thus the target might not be in shared memory of the window.*/
     if (!(winattr & MPIDI_WINATTR_SHM_ALLOCATED) &&
         target_rank != MPIDIU_win_comm_rank(win, winattr)) {
-        mpi_errno = MPIDIG_mpi_get(origin_addr, origin_count, origin_datatype,
-                                   target_rank, target_disp, target_count, target_datatype, win);
+        bool done = false;
+        if (win->dev.shm.posix.dwin_cache) {
+            mpi_errno = MPIDI_POSIX_dwin_get(origin_addr, origin_count, origin_datatype,
+                                             target_rank, target_disp, target_count,
+                                             target_datatype, win, &done);
+        }
+        if (!done) {
+            mpi_errno = MPIDIG_mpi_get(origin_addr, origin_count, origin_datatype,
+                                       target_rank, target_disp, target_count, target_datatype,
+                                       win);
+        }
     } else {
 #if MPICH_THREAD_GRANULARITY == MPICH_THREAD_GRANULARITY__VCI
         int vci = MPIDI_WIN(win, am_vci);
@@ -537,9 +656,20 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_mpi_rput(const void *origin_addr,
      * Thus the target might not be in shared memory of the window.*/
     if (!(winattr & MPIDI_WINATTR_SHM_ALLOCATED) &&
         target_rank != MPIDIU_win_comm_rank(win, winattr)) {
-        mpi_errno = MPIDIG_mpi_rput(origin_addr, origin_count, origin_datatype,
-                                    target_rank, target_disp, target_count,
-                                    target_datatype, win, request);
+        bool done = false;
+        if (win->dev.shm.posix.dwin_cache) {
+            mpi_errno = MPIDI_POSIX_dwin_put(origin_addr, origin_count, origin_datatype,
+                                             target_rank, target_disp, target_count,
+                                             target_datatype, win, &done);
+        }
+        if (done) {
+            if (mpi_errno == MPI_SUCCESS)
+                *request = MPIR_Request_create_complete(MPIR_REQUEST_KIND__RMA);
+        } else {
+            mpi_errno = MPIDIG_mpi_rput(origin_addr, origin_count, origin_datatype,
+                                        target_rank, target_disp, target_count,
+                                        target_datatype, win, request);
+        }
         goto fn_exit;
     }
 
@@ -805,9 +935,20 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_mpi_rget(void *origin_addr,
      * Thus the target might not be in shared memory of the window.*/
     if (!(winattr & MPIDI_WINATTR_SHM_ALLOCATED) &&
         target_rank != MPIDIU_win_comm_rank(win, winattr)) {
-        mpi_errno = MPIDIG_mpi_rget(origin_addr, origin_count, origin_datatype,
-                                    target_rank, target_disp, target_count,
-                                    target_datatype, win, request);
+        bool done = false;
+        if (win->dev.shm.posix.dwin_cache) {
+            mpi_errno = MPIDI_POSIX_dwin_get(origin_addr, origin_count, origin_datatype,
+                                             target_rank, target_disp, target_count,
+                                             target_datatype, win, &done);
+        }
+        if (done) {
+            if (mpi_errno == MPI_SUCCESS)
+                *request = MPIR_Request_create_complete(MPIR_REQUEST_KIND__RMA);
+        } else {
+            mpi_errno = MPIDIG_mpi_rget(origin_addr, origin_count, origin_datatype,
+                                        target_rank, target_disp, target_count,
+                                        target_datatype, win, request);
+        }
         goto fn_exit;
     }
 
