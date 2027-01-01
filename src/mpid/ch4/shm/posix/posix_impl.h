@@ -13,6 +13,13 @@
 #include "posix_eager.h"
 #include "posix_eager_impl.h"
 
+/* A region of a dynamic window that is mapped here, in the dwin_cache of MPIDI_POSIX_win_t */
+struct MPIDI_POSIX_dwin_mapping {
+    struct MPIDIG_dwin_cache_entry entry;
+    void *addr;                 /* where entry.base is mapped */
+    int global_dev_id;          /* device of the region, -1 if it is in host memory */
+};
+
 /* Active message only need local vci since all messages go to the same per-vci queue */
 #define MPIDI_POSIX_RECV_VSI(vci_) \
     do { \

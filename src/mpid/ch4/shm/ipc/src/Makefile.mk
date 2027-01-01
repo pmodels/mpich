@@ -15,5 +15,6 @@ mpi_core_sources += src/mpid/ch4/shm/ipc/src/globals.c     \
                     src/mpid/ch4/shm/ipc/src/ipc_init.c    \
                     src/mpid/ch4/shm/ipc/src/ipc_control.c \
                     src/mpid/ch4/shm/ipc/src/ipc_win.c     \
+                    src/mpid/ch4/shm/ipc/src/ipc_dwin.c    \
                     src/mpid/ch4/shm/ipc/src/ipc_fd.c
 
