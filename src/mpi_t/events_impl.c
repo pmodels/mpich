@@ -66,7 +66,9 @@ void MPIR_T_register_source(const char *name, const char *desc, MPI_T_source_ord
         long long int default_ticks;
         MPL_ticks_per_second(&default_ticks);
         source->ticks_per_second = (MPI_Count) default_ticks;
-        source->max_ticks = MPIR_COUNT_MAX;     /* FIXME: MPL should report max ticks */
+        long long int default_max_ticks;
+        MPL_max_ticks(&default_max_ticks);
+        source->max_ticks = (MPI_Count) default_max_ticks;
     }
 
     /* stash structure in hash table */

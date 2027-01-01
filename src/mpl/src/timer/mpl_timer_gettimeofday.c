@@ -4,6 +4,7 @@
  */
 
 #include "mpl.h"
+#include <limits.h>
 
 MPL_SUPPRESS_OSX_HAS_NO_SYMBOLS_WARNING;
 
@@ -43,7 +44,7 @@ int MPL_wtime_touint(MPL_time_t * t, unsigned int *val)
 
 int MPL_wtime_to_ticks(MPL_time_t * t, long long int *val)
 {
-    *val = t->tv_sec * 1000000;
+    *val = t->tv_sec * 1000000LL;
     *val += t->tv_usec;
 
     return MPL_SUCCESS;
@@ -84,6 +85,14 @@ int MPL_ticks_per_second(long long int *ticks_per_second)
 {
     /* microseconds */
     *ticks_per_second = 1000000;
+
+    return MPL_SUCCESS;
+}
+
+int MPL_max_ticks(long long int *max_ticks)
+{
+    /* a 32-bit tv_sec rolls over before the tick count does */
+    *max_ticks = (sizeof(time_t) > 4) ? LLONG_MAX : INT32_MAX * 1000000LL + 999999;
 
     return MPL_SUCCESS;
 }
