@@ -53,9 +53,11 @@
  * Configure picks where the file system type comes from and defines one of
  * - ROMIO_FSTYPE_STATFS_NAME:  struct statfs's f_fstypename field, a name
  * - ROMIO_FSTYPE_STATFS_MAGIC: struct statfs's f_type field, a magic number
+ * - ROMIO_FSTYPE_STATFS_HURD:  struct statfs's f_type field, an FSTYPE_ constant
  * - ROMIO_FSTYPE_STAT_NAME:    struct stat's st_fstype field, a name
  *
- * A name is converted to the magic number in the fstypes table.
+ * A name is converted to the magic number in the fstypes table. An FSTYPE_
+ * constant is converted to a name first.
  */
 
 #ifdef HAVE_SYS_VFS_H
@@ -72,6 +74,9 @@
 #endif
 #ifdef HAVE_SYS_STAT_H
 #include <sys/stat.h>
+#endif
+#ifdef ROMIO_FSTYPE_STATFS_HURD
+#include <hurd/hurd_types.h>
 #endif
  /* On Linux platforms, linux/nfs_fs.h is all messed up and cannot be
   * reliably included.
@@ -304,6 +309,18 @@ static int64_t fsname_to_magic(const char *fsname)
 }
 #endif
 
+#ifdef ROMIO_FSTYPE_STATFS_HURD
+static int64_t hurd_fstype_to_magic(int hurd_fstype)
+{
+    switch (hurd_fstype) {
+        case FSTYPE_NFS:
+            return fsname_to_magic("nfs");
+        default:
+            return UNKNOWN_SUPER_MAGIC;
+    }
+}
+#endif
+
 static int romio_statfs(const char *filename, int64_t * file_id)
 {
     int err = 0;
@@ -320,6 +337,11 @@ static int romio_statfs(const char *filename, int64_t * file_id)
     err = statfs(filename, &fsbuf);
     if (err == 0)
         *file_id = fsbuf.f_type;
+#elif defined(ROMIO_FSTYPE_STATFS_HURD)
+    struct statfs fsbuf;
+    err = statfs(filename, &fsbuf);
+    if (err == 0)
+        *file_id = hurd_fstype_to_magic(fsbuf.f_type);
 #elif defined(ROMIO_FSTYPE_STAT_NAME)
     struct stat sbuf;
     err = stat(filename, &sbuf);
