@@ -79,7 +79,23 @@ static int pack_sub_hvector(const void *inbuf, yaksi_type_s * type, uintptr_t in
     /* step 3: perform a full pack of the next few blocks */
     uintptr_t numblocks;
     numblocks = rem_pack_bytes / bytes_in_block;
-    for (int i = 0; i < numblocks; i++) {
+    if (numblocks > 1) {
+        /* one backend call for all full blocks instead of one call per block */
+        yaksi_type_s *subtype;
+        rc = yaksi_type_create_hvector(numblocks, type->u.hvector.blocklength,
+                                       type->u.hvector.stride, type->u.hvector.child, &subtype);
+        YAKSU_ERR_CHECK(rc, fn_fail);
+
+        rc = yaksi_ipack_backend(sbuf, dbuf, 1, subtype, info, op, request);
+        yaksi_type_free(subtype);
+        YAKSU_ERR_CHECK(rc, fn_fail);
+
+        *actual_pack_bytes += numblocks * bytes_in_block;
+        rem_pack_bytes -= numblocks * bytes_in_block;
+
+        sbuf += numblocks * type->u.hvector.stride;
+        dbuf += numblocks * bytes_in_block;
+    } else if (numblocks == 1) {
         rc = yaksi_ipack_backend(sbuf, dbuf, type->u.hvector.blocklength, type->u.hvector.child,
                                  info, op, request);
         YAKSU_ERR_CHECK(rc, fn_fail);
