@@ -723,6 +723,7 @@ int MPIR_Waitall_state(int count, MPIR_Request * request_ptrs[], MPI_Status arra
         for (int i = 0; i < count; ++i) {
             DEBUG_PROGRESS_START;
             while (!MPIR_Request_is_complete(request_ptrs[i])) {
+                MPIR_FT_ANYSRC_WAITALL(count, request_ptrs);
                 mpi_errno = MPID_Progress_wait(state);
                 MPIR_ERR_CHECK(mpi_errno);
                 DEBUG_PROGRESS_CHECK;
@@ -736,6 +737,7 @@ int MPIR_Waitall_state(int count, MPIR_Request * request_ptrs[], MPI_Status arra
             /* wait for ith request to complete */
             DEBUG_PROGRESS_START;
             while (!MPIR_Request_is_complete(request_ptrs[i])) {
+                MPIR_FT_ANYSRC_WAITALL(count, request_ptrs);
                 mpi_errno = MPID_Progress_wait(state);
                 MPIR_ERR_CHECK(mpi_errno);
                 DEBUG_PROGRESS_CHECK;
@@ -818,14 +820,23 @@ int MPIR_Waitall(int count, MPIR_Request * request_ptrs[], MPI_Status array_of_s
                 continue;
             }
         } else {
+          fn_wait:
             if (unlikely(anysrc_failed)) {
                 int flag;
                 mpi_errno = MPIR_Testall(count, request_ptrs, &flag, array_of_statuses);
-                goto fn_exit;
+                if (mpi_errno != MPI_SUCCESS || flag) {
+                    goto fn_exit;
+                }
+                /* the receive has matched or the failure is acked, wait for the rest */
+                anysrc_failed = false;
             }
 
             mpi_errno =
                 MPID_Waitall(icount, &request_ptrs[ii], array_of_statuses, requests_property);
+            if (unlikely(MPIR_FT_ANYSRC_LEFT_WAIT(mpi_errno))) {
+                anysrc_failed = true;
+                goto fn_wait;
+            }
             MPIR_ERR_CHECK(mpi_errno);
         }
 
@@ -921,6 +932,7 @@ int MPIR_Waitany_state(int count, MPIR_Request * request_ptrs[], int *indx, MPI_
 
     DEBUG_PROGRESS_START;
     for (;;) {
+        bool anysrc_failed = false;
         for (int i = 0; i < count; i++) {
             if ((i + 1) % MPIR_CVAR_REQUEST_POLL_FREQ == 0) {
                 mpi_errno = MPID_Progress_test(state);
@@ -939,7 +951,9 @@ int MPIR_Waitany_state(int count, MPIR_Request * request_ptrs[], int *indx, MPI_
                 *indx = i;
                 goto fn_exit;
             }
+            MPIR_FT_ANYSRC_CHECK(request_ptrs[i], anysrc_failed);
         }
+        MPIR_FT_ANYSRC_LEAVE_WAIT(anysrc_failed);
 
         mpi_errno = MPID_Progress_test(state);
         MPIR_ERR_CHECK(mpi_errno);
@@ -1012,13 +1026,22 @@ int MPIR_Waitany(int count, MPIR_Request * request_ptrs[], int *indx, MPI_Status
     }
 
     if (*indx == MPI_UNDEFINED) {
+      fn_wait:
         if (unlikely(anysrc_failed)) {
             int flag;
             mpi_errno = MPIR_Testany(count, request_ptrs, indx, &flag, status);
-            goto fn_exit;
+            if (mpi_errno != MPI_SUCCESS || flag) {
+                goto fn_exit;
+            }
+            /* the failure is acked, keep waiting */
+            anysrc_failed = false;
         }
 
         mpi_errno = MPID_Waitany(count - first_nonnull, &request_ptrs[first_nonnull], indx, status);
+        if (unlikely(MPIR_FT_ANYSRC_LEFT_WAIT(mpi_errno))) {
+            anysrc_failed = true;
+            goto fn_wait;
+        }
         MPIR_ERR_CHECK(mpi_errno);
 
         MPIR_Assert(*indx != MPI_UNDEFINED);
@@ -1052,6 +1075,7 @@ int MPIR_Waitsome_state(int incount, MPIR_Request * request_ptrs[],
     int n_active = 0;
     DEBUG_PROGRESS_START;
     for (;;) {
+        bool anysrc_failed = false;
         for (int i = 0; i < incount; i++) {
             if ((i + 1) % MPIR_CVAR_REQUEST_POLL_FREQ == 0) {
                 mpi_errno = MPID_Progress_test(state);
@@ -1067,6 +1091,7 @@ int MPIR_Waitsome_state(int incount, MPIR_Request * request_ptrs[],
                     array_of_indices[n_active] = i;
                     n_active += 1;
                 }
+                MPIR_FT_ANYSRC_CHECK(request_ptrs[i], anysrc_failed);
             }
         }
 
@@ -1074,6 +1099,7 @@ int MPIR_Waitsome_state(int incount, MPIR_Request * request_ptrs[],
             *outcount = n_active;
             break;
         }
+        MPIR_FT_ANYSRC_LEAVE_WAIT(anysrc_failed);
 
         mpi_errno = MPID_Progress_test(state);
         MPIR_ERR_CHECK(mpi_errno);
@@ -1127,13 +1153,22 @@ int MPIR_Waitsome(int incount, MPIR_Request * request_ptrs[],
         goto fn_exit;
     }
 
+  fn_wait:
     if (unlikely(anysrc_failed)) {
         mpi_errno = MPIR_Testsome(incount, request_ptrs, outcount,
                                   array_of_indices, array_of_statuses);
-        goto fn_exit;
+        if (mpi_errno != MPI_SUCCESS || *outcount != 0) {
+            goto fn_exit;
+        }
+        /* the failure is acked, keep waiting */
+        anysrc_failed = false;
     }
 
     mpi_errno = MPID_Waitsome(incount, request_ptrs, outcount, array_of_indices, array_of_statuses);
+    if (unlikely(MPIR_FT_ANYSRC_LEFT_WAIT(mpi_errno))) {
+        anysrc_failed = true;
+        goto fn_wait;
+    }
     if (mpi_errno != MPI_SUCCESS) {
         goto fn_fail;
     }

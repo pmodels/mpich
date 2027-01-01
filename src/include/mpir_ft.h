@@ -116,6 +116,35 @@ int MPIR_Request_handle_proc_failed(MPIR_Request * request_ptr);
         }                                                               \
     } while (0)
 
+/* ---- LEAVE_WAIT: break out of a multi-request wait, for the caller to run the test ---- */
+
+/* found comes from MPIR_FT_ANYSRC_CHECK over the requests */
+#define MPIR_FT_ANYSRC_LEAVE_WAIT(found)                                \
+    do {                                                                \
+        if (unlikely(found)) {                                          \
+            MPIR_ERR_SET(mpi_errno, MPIX_ERR_PROC_FAILED_PENDING, "**failure_pending"); \
+            goto fn_fail;                                               \
+        }                                                               \
+    } while (0)
+
+/* Scan all the requests: waitall may block on one that is not the anysource receive */
+#define MPIR_FT_ANYSRC_WAITALL(count, reqs)                             \
+    do {                                                                \
+        if (unlikely(MPIR_CVAR_ENABLE_FT)) {                            \
+            bool found_ = false;                                        \
+            for (int i_ = 0; i_ < (count); i_++) {                      \
+                if ((reqs)[i_]) {                                       \
+                    MPIR_FT_ANYSRC_CHECK((reqs)[i_], found_);           \
+                }                                                       \
+            }                                                           \
+            MPIR_FT_ANYSRC_LEAVE_WAIT(found_);                          \
+        }                                                               \
+    } while (0)
+
+/* Whether the wait returned through LEAVE_WAIT */
+#define MPIR_FT_ANYSRC_LEFT_WAIT(err)                                   \
+    ((err) != MPI_SUCCESS && MPIR_ERR_GET_CLASS(err) == MPIX_ERR_PROC_FAILED_PENDING)
+
 /* ---- SENDRECV: fail the recv as WAIT does, and cancel the send ---- */
 
 #define MPIR_FT_ANYSRC_SENDRECV(sreq, rreq)                             \
