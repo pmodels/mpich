@@ -236,8 +236,6 @@ YAKSA_API_PUBLIC int yaksa_init(yaksa_info_t info)
     INT_MATCH_HANDLE(uintmax_t, UINTMAX_T, rc, fn_fail);
     INT_MATCH_HANDLE(size_t, SIZE_T, rc, fn_fail);
 
-    INT_MATCH_HANDLE(intptr_t, INTPTR_T, rc, fn_fail);
-    INT_MATCH_HANDLE(uintptr_t, UINTPTR_T, rc, fn_fail);
     INT_MATCH_HANDLE(ptrdiff_t, PTRDIFF_T, rc, fn_fail);
 
     INIT_BUILTIN_TYPE(float, FLOAT, rc, fn_fail);
@@ -338,8 +336,6 @@ YAKSA_API_PUBLIC int yaksa_finalize(void)
     FINALIZE_BUILTIN_TYPE(UINTMAX_T, rc, fn_fail);
     FINALIZE_BUILTIN_TYPE(SIZE_T, rc, fn_fail);
 
-    FINALIZE_BUILTIN_TYPE(INTPTR_T, rc, fn_fail);
-    FINALIZE_BUILTIN_TYPE(UINTPTR_T, rc, fn_fail);
     FINALIZE_BUILTIN_TYPE(PTRDIFF_T, rc, fn_fail);
 
     FINALIZE_BUILTIN_TYPE(FLOAT, rc, fn_fail);
