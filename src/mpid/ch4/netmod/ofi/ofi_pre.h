@@ -399,6 +399,7 @@ typedef struct {
 
     struct fid_cntr *cmpl_cntr;
     uint64_t done_cntr;         /* cmpl_cntr when all issued operations were last complete */
+    bool local_pending;         /* some operations since done_cntr may not be locally complete */
     uint64_t win_id;
     struct MPIDI_OFI_win_request *syncQ;
     struct MPIDI_OFI_win_request *deferredQ;

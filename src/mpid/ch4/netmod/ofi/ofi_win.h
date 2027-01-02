@@ -75,6 +75,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_win_do_progress(MPIR_Win * win, int vci)
         }
     }
     MPIDI_OFI_WIN(win).done_cntr = donecount;
+    MPIDI_OFI_WIN(win).local_pending = false;
 
     r = MPIDI_OFI_WIN(win).syncQ;
     while (r) {
@@ -102,6 +103,13 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_win_do_progress(MPIR_Win * win, int vci)
     return mpi_errno;
   fn_fail:
     goto fn_exit;
+}
+
+/* Return false if all issued operations are known to be locally complete, i.e. only inject writes
+ * are outstanding. Lockless mode does not protect local_pending, so always return true. */
+MPL_STATIC_INLINE_PREFIX bool MPIDI_OFI_win_need_local_cmpl(MPIR_Win * win)
+{
+    return MPIDI_OFI_WIN(win).local_pending || MPIDI_CH4_MT_MODEL == MPIDI_CH4_MT_LOCKLESS;
 }
 
 /* If the OFI provider does not have automatic progress, check to see if the progress engine should
@@ -344,8 +352,8 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_rma_win_local_cmpl_hook(MPIR_Win * win)
 {
     int mpi_errno = MPI_SUCCESS;
     MPIR_FUNC_ENTER;
-    if (MPIDI_OFI_ENABLE_RMA) {
-        /* network completion */
+    if (MPIDI_OFI_ENABLE_RMA && MPIDI_OFI_win_need_local_cmpl(win)) {
+        /* network completion, both local and remote */
         int vci = MPIDI_WIN(win, am_vci);
         mpi_errno = MPIDI_OFI_win_do_progress(win, vci);
         MPIR_ERR_CHECK(mpi_errno);
@@ -382,8 +390,8 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_NM_rma_target_local_cmpl_hook(int rank ATTRIB
 {
     int mpi_errno = MPI_SUCCESS;
     MPIR_FUNC_ENTER;
-    if (MPIDI_OFI_ENABLE_RMA) {
-        /* network completion */
+    if (MPIDI_OFI_ENABLE_RMA && MPIDI_OFI_win_need_local_cmpl(win)) {
+        /* network completion, both local and remote */
         int vci = MPIDI_WIN(win, am_vci);
         mpi_errno = MPIDI_OFI_win_do_progress(win, vci);
         MPIR_ERR_CHECK(mpi_errno);

@@ -227,7 +227,8 @@ MPL_STATIC_INLINE_PREFIX uint64_t MPIDI_OFI_winfo_mr_key(MPIR_Win * w, int rank)
         return MPIDI_OFI_WIN(w).winfo[rank].mr_key;
 }
 
-MPL_STATIC_INLINE_PREFIX void MPIDI_OFI_win_cntr_incr(MPIR_Win * win)
+/* For inject writes, which are locally complete when issued */
+MPL_STATIC_INLINE_PREFIX void MPIDI_OFI_win_cntr_incr_inject(MPIR_Win * win)
 {
 #if defined(MPIDI_CH4_USE_MT_RUNTIME) || defined(MPIDI_CH4_USE_MT_LOCKLESS)
     /* Lockless mode requires to use atomic operation, in order to make
@@ -236,6 +237,12 @@ MPL_STATIC_INLINE_PREFIX void MPIDI_OFI_win_cntr_incr(MPIR_Win * win)
 #else
     (*MPIDI_OFI_WIN(win).issued_cntr)++;
 #endif
+}
+
+MPL_STATIC_INLINE_PREFIX void MPIDI_OFI_win_cntr_incr(MPIR_Win * win)
+{
+    MPIDI_OFI_WIN(win).local_pending = true;
+    MPIDI_OFI_win_cntr_incr_inject(win);
 }
 
 /* Undo MPIDI_OFI_win_cntr_incr for an operation that could not be issued */
