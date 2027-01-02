@@ -21,6 +21,18 @@ extern yaksa_info_t MPII_yaksa_info_nogpu;
 yaksa_type_t MPII_Typerep_get_yaksa_type(MPI_Datatype type);
 yaksa_type_t MPII_Typerep_get_yaksa_op(MPI_Op op);
 
+static inline bool MPII_Typerep_yaksa_type_is_opaque(MPI_Datatype type)
+{
+    switch (MPII_Typerep_get_yaksa_type(type)) {
+        case YAKSA_TYPE__OPAQUE16:
+        case YAKSA_TYPE__OPAQUE16X2:
+        case YAKSA_TYPE__OPAQUE8X2:
+            return true;
+        default:
+            return false;
+    }
+}
+
 static inline yaksa_info_t MPII_yaksa_get_info(MPL_pointer_attr_t * inattr,
                                                MPL_pointer_attr_t * outattr)
 {

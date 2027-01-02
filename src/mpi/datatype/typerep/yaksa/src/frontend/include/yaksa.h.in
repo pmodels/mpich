@@ -117,26 +117,30 @@ typedef uint64_t yaksa_type_t;
 
 #define YAKSA_TYPE__SIZE_T                            ((yaksa_type_t) 41)
 
-/* pointer type */
-#define YAKSA_TYPE__INTPTR_T                          ((yaksa_type_t) 42)
-#define YAKSA_TYPE__UINTPTR_T                         ((yaksa_type_t) 43)
-#define YAKSA_TYPE__PTRDIFF_T                         ((yaksa_type_t) 44)
+/* pointer difference type */
+#define YAKSA_TYPE__PTRDIFF_T                         ((yaksa_type_t) 42)
 
 /* float types */
-#define YAKSA_TYPE__FLOAT                             ((yaksa_type_t) 45)
-#define YAKSA_TYPE__DOUBLE                            ((yaksa_type_t) 46)
-#define YAKSA_TYPE__LONG_DOUBLE                       ((yaksa_type_t) 47)
+#define YAKSA_TYPE__FLOAT                             ((yaksa_type_t) 43)
+#define YAKSA_TYPE__DOUBLE                            ((yaksa_type_t) 44)
+#define YAKSA_TYPE__LONG_DOUBLE                       ((yaksa_type_t) 45)
 
 /* pair types */
-#define YAKSA_TYPE__C_COMPLEX                         ((yaksa_type_t) 48)
-#define YAKSA_TYPE__C_DOUBLE_COMPLEX                  ((yaksa_type_t) 49)
-#define YAKSA_TYPE__C_LONG_DOUBLE_COMPLEX             ((yaksa_type_t) 50)
-#define YAKSA_TYPE__FLOAT_INT                         ((yaksa_type_t) 51)
-#define YAKSA_TYPE__DOUBLE_INT                        ((yaksa_type_t) 52)
-#define YAKSA_TYPE__LONG_INT                          ((yaksa_type_t) 53)
-#define YAKSA_TYPE__2INT                              ((yaksa_type_t) 54)
-#define YAKSA_TYPE__SHORT_INT                         ((yaksa_type_t) 55)
-#define YAKSA_TYPE__LONG_DOUBLE_INT                   ((yaksa_type_t) 56)
+#define YAKSA_TYPE__C_COMPLEX                         ((yaksa_type_t) 46)
+#define YAKSA_TYPE__C_DOUBLE_COMPLEX                  ((yaksa_type_t) 47)
+#define YAKSA_TYPE__C_LONG_DOUBLE_COMPLEX             ((yaksa_type_t) 48)
+#define YAKSA_TYPE__FLOAT_INT                         ((yaksa_type_t) 49)
+#define YAKSA_TYPE__DOUBLE_INT                        ((yaksa_type_t) 50)
+#define YAKSA_TYPE__LONG_INT                          ((yaksa_type_t) 51)
+#define YAKSA_TYPE__2INT                              ((yaksa_type_t) 52)
+#define YAKSA_TYPE__SHORT_INT                         ((yaksa_type_t) 53)
+#define YAKSA_TYPE__LONG_DOUBLE_INT                   ((yaksa_type_t) 54)
+
+/* opaque types, named by their alignment in bytes and the number of such units.
+ * They only support YAKSA_OP__REPLACE. */
+#define YAKSA_TYPE__OPAQUE16                          ((yaksa_type_t) 55)
+#define YAKSA_TYPE__OPAQUE16X2                        ((yaksa_type_t) 56)
+#define YAKSA_TYPE__OPAQUE8X2                         ((yaksa_type_t) 57)
 
 /*! @} */
 

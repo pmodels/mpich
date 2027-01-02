@@ -47,6 +47,7 @@ noinst_PROGRAMS =             \
     sendrecvt4                \
     simple_commit             \
     simple_pack               \
+    pack_16byte               \
     pack_external             \
     packed_recv               \
     simple_pack_external      \

@@ -16,7 +16,8 @@ int yaksuri_seq_pup_is_supported(yaksi_type_s * type, yaksa_op_t op, bool * is_s
     int rc = YAKSA_SUCCESS;
     yaksuri_seqi_type_s *seq_type = (yaksuri_seqi_type_s *) type->backend.seq.priv;
 
-    if (seq_type->pack || (type->is_contig && op == YAKSA_OP__REPLACE))
+    if ((type->is_contig && op == YAKSA_OP__REPLACE) ||
+        (seq_type->pack && (seq_type->supported_ops & (1 << op))))
         *is_supported = true;
     else
         *is_supported = false;

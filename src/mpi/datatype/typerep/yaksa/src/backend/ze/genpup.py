@@ -24,7 +24,7 @@ import gencomm
 num_paren_open = 0
 blklens = [ "generic" ]
 builtin_types = [ "char", "int8_t", "int16_t", \
-                  "int32_t", "int64_t", "float", "double", "c_complex", "c_double_complex"]
+                  "int32_t", "int64_t", "float", "double", "c_complex", "c_double_complex", "opaque"]
 
 builtin_maps = {
     "YAKSA_TYPE__UNSIGNED_CHAR": "char",
@@ -32,7 +32,11 @@ builtin_maps = {
     "YAKSA_TYPE__UINT16_T": "int16_t",
     "YAKSA_TYPE__UINT32_T": "int32_t",
     "YAKSA_TYPE__UINT64_T": "int64_t",
-    "YAKSA_TYPE__BYTE": "int8_t"
+    "YAKSA_TYPE__BYTE": "int8_t",
+    # the device has no type that matches the host's long double
+    "YAKSA_TYPE__LONG_DOUBLE": "opaque",
+    "YAKSA_TYPE__C_LONG_DOUBLE_COMPLEX": "opaque",
+    **gencomm.opaque_maps,
 }
 
 
@@ -211,7 +215,19 @@ def generate_kernels(b, darray, op):
         elif (b == "c_long_double_complex"):
             type = "long double2"
 
-        if (func == "pack_REPLACE"):
+        if (b == "opaque"):
+            # a builtin type's extent is its size, which is a multiple of 8
+            s = s.replace("sizeof(opaque)", "size")
+            yutils.display(OUTFILE, "uintptr_t size = %s->extent;\n" % dtp)
+            if (func == "pack_REPLACE"):
+                yutils.display(OUTFILE, "__global const int64_t *in = (__global const int64_t *) (sbuf + %s);\n" % s)
+                yutils.display(OUTFILE, "__global int64_t *out = (__global int64_t *) (dbuf + idx * size);\n")
+            else:
+                yutils.display(OUTFILE, "__global const int64_t *in = (__global const int64_t *) (sbuf + idx * size);\n")
+                yutils.display(OUTFILE, "__global int64_t *out = (__global int64_t *) (dbuf + %s);\n" % s)
+            yutils.display(OUTFILE, "for (uintptr_t i = 0; i < size / sizeof(int64_t); i++)\n")
+            yutils.display(OUTFILE, "    out[i] = in[i];\n")
+        elif (func == "pack_REPLACE"):
             yutils.display(OUTFILE, "*((%s *) (void *) (dbuf + idx * sizeof(%s))) = *((const %s *) (const void *) (sbuf + %s));\n"
                                        % (type,type,type,s.replace(b,type)))
         elif (func == "pack_SUM"):

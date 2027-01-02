@@ -52,7 +52,8 @@ int yaksuri_hipi_pup_is_supported(yaksi_type_s * type, yaksa_op_t op, bool * is_
     int rc = YAKSA_SUCCESS;
     yaksuri_hipi_type_s *hip_type = (yaksuri_hipi_type_s *) type->backend.hip.priv;
 
-    if ((type->is_contig && op == YAKSA_OP__REPLACE) || hip_type->pack)
+    if ((type->is_contig && op == YAKSA_OP__REPLACE) ||
+        (hip_type->pack && (hip_type->supported_ops & (1 << op))))
         *is_supported = true;
     else
         *is_supported = false;
