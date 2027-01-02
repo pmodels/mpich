@@ -73,8 +73,10 @@ Configure probes:
 
 - Fortran integer sizes — to determine `INTEGER_KIND`, `ADDRESS_KIND`,
   `OFFSET_KIND`, `COUNT_KIND`.
-- F08 support — `PAC_FC_2008_SUPPORT` determines whether `use mpi_f08`
-  bindings are built.
+- F08 support — `PAC_FC_2008_SUPPORT` and `PAC_FC_ASSUMED_RANK_FORWARD`
+  determine whether `use mpi_f08` bindings are built. The latter runs a
+  test program to check that a Fortran wrapper can pass an assumed-rank
+  buffer on to C, which nvfortran gets wrong.
 
 ### Configure Options
 
