@@ -12,8 +12,6 @@ static yaksa_type_t TYPEREP_YAKSA_TYPE__FIXED1 = YAKSA_TYPE__NULL;
 static yaksa_type_t TYPEREP_YAKSA_TYPE__FIXED2 = YAKSA_TYPE__NULL;
 static yaksa_type_t TYPEREP_YAKSA_TYPE__FIXED4 = YAKSA_TYPE__NULL;
 static yaksa_type_t TYPEREP_YAKSA_TYPE__FIXED8 = YAKSA_TYPE__NULL;
-static yaksa_type_t TYPEREP_YAKSA_TYPE__FIXED16 = YAKSA_TYPE__NULL;
-static yaksa_type_t TYPEREP_YAKSA_TYPE__FIXED32 = YAKSA_TYPE__NULL;
 
 yaksa_info_t MPII_yaksa_info_nogpu;
 
@@ -117,11 +115,14 @@ yaksa_type_t MPII_Typerep_get_yaksa_type(MPI_Datatype type)
         case MPIR_UINT128:
         case MPIR_FLOAT128:
         case MPIR_FORTRAN_LOGICAL128:
-            yaksa_type = TYPEREP_YAKSA_TYPE__FIXED16;
+            yaksa_type = YAKSA_TYPE__OPAQUE16;
             break;
 
         case MPIR_COMPLEX128:
-            yaksa_type = TYPEREP_YAKSA_TYPE__FIXED32;
+        case MPIR_2INT128:
+        case MPIR_2UINT128:
+        case MPIR_2FLOAT128:
+            yaksa_type = YAKSA_TYPE__OPAQUE16X2;
             break;
 
         case MPIR_2INT32:
@@ -133,8 +134,9 @@ yaksa_type_t MPII_Typerep_get_yaksa_type(MPI_Datatype type)
         case MPIR_2FLOAT64:
             yaksa_type = YAKSA_TYPE__C_DOUBLE_COMPLEX;
             break;
-        case MPIR_2FLOAT128:
-            yaksa_type = TYPEREP_YAKSA_TYPE__FIXED32;
+        case MPIR_2INT64:
+        case MPIR_2UINT64:
+            yaksa_type = YAKSA_TYPE__OPAQUE8X2;
             break;
 
         default:
@@ -230,13 +232,6 @@ void MPIR_Typerep_init(void)
     TYPEREP_YAKSA_TYPE__FIXED2 = YAKSA_TYPE__UINT16_T;
     TYPEREP_YAKSA_TYPE__FIXED4 = YAKSA_TYPE__UINT32_T;
     TYPEREP_YAKSA_TYPE__FIXED8 = YAKSA_TYPE__UINT64_T;
-
-    uintptr_t tmp_size;
-    yaksa_type_get_size(YAKSA_TYPE__LONG_DOUBLE, &tmp_size);
-    if (tmp_size == 16) {
-        TYPEREP_YAKSA_TYPE__FIXED16 = YAKSA_TYPE__LONG_DOUBLE;
-        TYPEREP_YAKSA_TYPE__FIXED32 = YAKSA_TYPE__C_LONG_DOUBLE_COMPLEX;
-    }
 
     MPIR_FUNC_EXIT;
 }

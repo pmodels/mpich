@@ -232,6 +232,11 @@ int MPIR_Typerep_reduce_is_supported(MPI_Op op, MPI_Aint count, MPI_Datatype dat
         }
     }
 
+    /* opaque types only support copying */
+    if (op != MPI_REPLACE && MPII_Typerep_yaksa_type_is_opaque(datatype)) {
+        return 0;
+    }
+
     /* yaksa pup code currently treat unsigned integer type the same as
      * the corresponding signed integer type, which will not work with
      * most op other than REPLACE.
