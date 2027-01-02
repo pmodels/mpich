@@ -525,7 +525,8 @@ HYD_status fn_put(struct pmip_downstream *p, struct PMIU_cmd *pmi)
     debug("cached command: %s=%s\n", key, val);
 
     if (utarray_len(pg->kvs_batch) >= CACHE_PUT_KEYVAL_MAXLEN) {
-        cache_put_flush(pg);
+        status = cache_put_flush(pg);
+        HYDU_ERR_POP(status, "error flushing cached put commands\n");
     }
 
     pmi_errno = PMIU_msg_set_response(pmi, &pmi_response, is_static);
@@ -577,7 +578,8 @@ static HYD_status send_barrier_in(struct pmip_pg *pg, struct pmip_barrier *s)
 {
     HYD_status status = HYD_SUCCESS;
 
-    cache_put_flush(pg);
+    status = cache_put_flush(pg);
+    HYDU_ERR_POP(status, "error flushing cached put commands\n");
 
     /* barrier_in to server */
     struct PMIU_cmd pmi_query;
@@ -590,7 +592,12 @@ static HYD_status send_barrier_in(struct pmip_pg *pg, struct pmip_barrier *s)
     status = send_cmd_upstream(pg, &pmi_query, -1);
 
     s->stage = PMIP_BARRIER_WAIT_UPSTREAM;
+
+  fn_exit:
     return status;
+
+  fn_fail:
+    goto fn_exit;
 }
 
 static HYD_status send_barrier_out(struct pmip_pg *pg, struct pmip_barrier *s, struct PMIU_cmd *pmi)
