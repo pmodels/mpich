@@ -373,6 +373,7 @@ int MPIDI_OFI_pack_put(const void *origin_addr, MPI_Aint origin_count,
 
     /* put on deferred list */
     DL_APPEND(MPIDI_OFI_WIN(win).deferredQ, req);
+    MPIDI_OFI_WIN(win).local_pending = true;
     req->rma_type = MPIDI_OFI_PUT;
     req->chunks = NULL;
 
@@ -434,6 +435,7 @@ int MPIDI_OFI_pack_get(void *origin_addr, MPI_Aint origin_count,
 
     /* put on deferred list */
     DL_APPEND(MPIDI_OFI_WIN(win).deferredQ, req);
+    MPIDI_OFI_WIN(win).local_pending = true;
     req->rma_type = MPIDI_OFI_GET;
     req->chunks = NULL;
 

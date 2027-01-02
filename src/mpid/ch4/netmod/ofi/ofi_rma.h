@@ -220,7 +220,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_OFI_do_put(const void *origin_addr,
     if (!sigreq && origin_contig && target_contig && !MPIR_CVAR_CH4_OFI_DISABLE_INJECT_WRITE &&
         (origin_bytes <= MPIDI_OFI_global.max_buffered_write && MPL_gpu_attr_is_host(&attr))) {
         MPID_THREAD_VCI_ENTER(vci);
-        MPIDI_OFI_win_cntr_incr(win);
+        MPIDI_OFI_win_cntr_incr_inject(win);
         fi_addr_t dest = MPIDI_OFI_av_to_phys(addr, vci, 0, vci_target, nic_target);
         MPIDI_OFI_CALL_RETRY(fi_inject_write(MPIDI_OFI_WIN(win).ep,
                                              MPIR_get_contig_ptr(origin_addr, origin_true_lb),
