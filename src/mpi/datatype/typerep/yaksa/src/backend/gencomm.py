@@ -25,13 +25,15 @@ type_ops = {'_Bool': ['REPLACE', 'LAND', 'LOR', 'LXOR'],
             'c_double_complex': ['REPLACE', 'SUM', 'PROD'],
             'c_long_double_complex': ['REPLACE', 'SUM', 'PROD'],
             'long double': ['REPLACE', 'SUM', 'PROD', 'MIN', 'MAX'],
-            'opaque': ['REPLACE']}
+            'opaque': ['REPLACE'],
+            'opaque16': ['REPLACE'],
+            'opaque32': ['REPLACE']}
 
-## types copied by the "opaque" kernels, which take the size from the type
+## types copied by the GPU "opaque" kernels, which take the size from the type
 opaque_maps = {
     "YAKSA_TYPE__OPAQUE16": "opaque",
-    "YAKSA_TYPE__OPAQUE32": "opaque",
-    "YAKSA_TYPE__2INT64_T": "opaque",
+    "YAKSA_TYPE__OPAQUE16X2": "opaque",
+    "YAKSA_TYPE__OPAQUE8X2": "opaque",
 }
 
 # the kernel name
@@ -48,8 +50,6 @@ def child_type_str(typelist):
 
 def switcher_builtin_element(backend, OUTFILE, blklens, typelist, pupstr, key, val):
     yutils.display(OUTFILE, "case %s:\n" % key.upper())
-    if (val == "opaque"):
-        blklens = [ "generic" ]
 
     if (len(typelist) == 0):
         t = ""
@@ -115,8 +115,8 @@ def switcher_builtin(backend, OUTFILE, blklens, builtin_types, builtin_maps, typ
     yutils.display(OUTFILE, "switch (%s->u.builtin.handle) {\n" % child_type_str(typelist))
 
     for b in builtin_types:
-        # "opaque" is a kernel name, not a type
-        if b == "opaque":
+        # opaque kernels are selected by builtin_maps
+        if b.startswith("opaque"):
             continue
         if b == "bool":
             switcher_builtin_element(backend, OUTFILE, blklens, typelist, pupstr, "YAKSA_TYPE___BOOL", "bool")

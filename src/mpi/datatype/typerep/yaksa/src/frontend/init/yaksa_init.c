@@ -81,6 +81,29 @@
         yaksur_type_create_hook(tmp_type_);                     \
     } while (0)
 
+#define INIT_BUILTIN_OPAQUE(size_, alignment_, TYPE, rc, fn_fail) \
+    do {                                                        \
+        yaksi_type_s *tmp_type_;                                \
+        ALLOC_TYPE_HANDLE(tmp_type_, TYPE, rc, fn_fail);        \
+                                                                \
+        tmp_type_->u.builtin.handle = YAKSA_TYPE__##TYPE;       \
+        tmp_type_->kind = YAKSI_TYPE_KIND__BUILTIN;             \
+        tmp_type_->tree_depth = 0;                              \
+                                                                \
+        tmp_type_->size = size_;                                \
+        tmp_type_->alignment = alignment_;                      \
+        tmp_type_->extent = size_;                              \
+        tmp_type_->lb = 0;                                      \
+        tmp_type_->ub = size_;                                  \
+        tmp_type_->true_lb = 0;                                 \
+        tmp_type_->true_ub = size_;                             \
+                                                                \
+        tmp_type_->is_contig = true;                            \
+        tmp_type_->num_contig = 1;                              \
+                                                                \
+        yaksur_type_create_hook(tmp_type_);                     \
+    } while (0)
+
 #define INIT_BUILTIN_PAIRTYPE(c_type1, c_type2, c_type, TYPE, rc, fn_fail) \
     do {                                                                \
         yaksi_type_s *tmp_type_;                                        \
@@ -255,6 +278,14 @@ YAKSA_API_PUBLIC int yaksa_init(yaksa_info_t info)
     INIT_BUILTIN_PAIRTYPE(short, int, yaksi_short_int_s, SHORT_INT, rc, fn_fail);
     INIT_BUILTIN_PAIRTYPE(long double, int, yaksi_long_double_int_s, LONG_DOUBLE_INT, rc, fn_fail);
 
+    INIT_BUILTIN_OPAQUE(16, 16, OPAQUE16, rc, fn_fail);
+    INIT_BUILTIN_OPAQUE(32, 16, OPAQUE16X2, rc, fn_fail);
+
+    yaksi_type_s *int64_type;
+    rc = yaksi_type_get(YAKSA_TYPE__INT64_T, &int64_type);
+    YAKSU_ERR_CHECK(rc, fn_fail);
+    INIT_BUILTIN_OPAQUE(16, int64_type->alignment, OPAQUE8X2, rc, fn_fail);
+
 
     /*************************************************************/
     /* setup builtin requests */
@@ -353,6 +384,10 @@ YAKSA_API_PUBLIC int yaksa_finalize(void)
     /* *INDENT-ON* */
     FINALIZE_BUILTIN_TYPE(SHORT_INT, rc, fn_fail);
     FINALIZE_BUILTIN_TYPE(LONG_DOUBLE_INT, rc, fn_fail);
+
+    FINALIZE_BUILTIN_TYPE(OPAQUE16, rc, fn_fail);
+    FINALIZE_BUILTIN_TYPE(OPAQUE16X2, rc, fn_fail);
+    FINALIZE_BUILTIN_TYPE(OPAQUE8X2, rc, fn_fail);
 
     /* finalize the backend */
     rc = yaksur_finalize_hook();

@@ -20,9 +20,10 @@ import gencomm
 
 num_paren_open = 0
 blklens = [ "generic" ]
-builtin_types = [ "_Bool", "char", "wchar_t", "int8_t", "int16_t", "int32_t", "int64_t", "float", "double" ]
+builtin_types = [ "_Bool", "char", "wchar_t", "int8_t", "int16_t", "int32_t", "int64_t", "float", "double", "opaque" ]
 builtin_maps = {
     "YAKSA_TYPE__LONG_DOUBLE": "double",
+    **gencomm.opaque_maps,
 }
 
 
@@ -183,7 +184,15 @@ def generate_kernels(b, darray, op):
             x = x + 1
             dtp = dtp + "->u.%s.child" % d
 
-        if (func == "pack"):
+        if (b == "opaque"):
+            # a builtin type's extent is its size
+            s = s.replace("sizeof(opaque)", "size")
+            yutils.display(OUTFILE, "uintptr_t size = %s->extent;\n" % dtp)
+            if (func == "pack"):
+                yutils.display(OUTFILE, "YAKSURI_CUDAI_COPY_OPAQUE(sbuf + %s, dbuf + idx * size, size);\n" % s)
+            else:
+                yutils.display(OUTFILE, "YAKSURI_CUDAI_COPY_OPAQUE(sbuf + idx * size, dbuf + %s, size);\n" % s)
+        elif (func == "pack"):
             if ((b == "float" or b == "double") and (op == "MAX" or op == "MIN")):
                 yutils.display(OUTFILE, "YAKSURI_CUDAI_OP_%s_FLOAT(%s, *((const %s *) (const void *) (sbuf + %s)), *((%s *) (void *) (dbuf + idx * sizeof(%s))));\n" % (op, b, b, s, b, b))
             else:
@@ -357,6 +366,14 @@ if __name__ == '__main__':
     yutils.display(OUTFILE, "    do { (out) = (!(out) != !(in)); } while (0)\n")
     yutils.display(OUTFILE, "#define YAKSURI_CUDAI_OP_BXOR(in,out) \\\n")
     yutils.display(OUTFILE, "    do { (out) ^= (in); } while (0)\n")
+    yutils.display(OUTFILE, "/* the size is a multiple of 8 and the buffers are aligned to at least 8 bytes */\n")
+    yutils.display(OUTFILE, "#define YAKSURI_CUDAI_COPY_OPAQUE(in,out,size) \\\n")
+    yutils.display(OUTFILE, "    do { \\\n")
+    yutils.display(OUTFILE, "const int64_t *in_ = (const int64_t *) (const void *) (in); \\\n")
+    yutils.display(OUTFILE, "int64_t *out_ = (int64_t *) (void *) (out); \\\n")
+    yutils.display(OUTFILE, "for (uintptr_t i_ = 0; i_ < (size) / sizeof(int64_t); i_++) \\\n")
+    yutils.display(OUTFILE, "    out_[i_] = in_[i_]; \\\n")
+    yutils.display(OUTFILE, "    } while (0)\n")
     yutils.display(OUTFILE, "#define YAKSURI_CUDAI_OP_REPLACE(in,out) \\\n")
     yutils.display(OUTFILE, "    do { (out) = (in); } while (0)\n")
     yutils.display(OUTFILE, "\n")

@@ -136,6 +136,12 @@ typedef uint64_t yaksa_type_t;
 #define YAKSA_TYPE__SHORT_INT                         ((yaksa_type_t) 53)
 #define YAKSA_TYPE__LONG_DOUBLE_INT                   ((yaksa_type_t) 54)
 
+/* opaque types, named by their alignment in bytes and the number of such units.
+ * They only support YAKSA_OP__REPLACE. */
+#define YAKSA_TYPE__OPAQUE16                          ((yaksa_type_t) 55)
+#define YAKSA_TYPE__OPAQUE16X2                        ((yaksa_type_t) 56)
+#define YAKSA_TYPE__OPAQUE8X2                         ((yaksa_type_t) 57)
+
 /*! @} */
 
 

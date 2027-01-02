@@ -20,9 +20,17 @@ import gencomm
 
 num_paren_open = 0
 builtin_types = [ "_Bool", "char", "wchar_t", "int8_t", "int16_t", \
-                  "int32_t", "int64_t", "float", "double", "long double", "c_complex", "c_double_complex", "c_long_double_complex" ]
+                  "int32_t", "int64_t", "float", "double", "long double", "c_complex", "c_double_complex", "c_long_double_complex", "opaque16", "opaque32" ]
 blklens = [ "1", "2", "3", "4", "5", "6", "7", "8", "generic" ]
-builtin_maps = { }
+builtin_maps = {
+    "YAKSA_TYPE__OPAQUE16": "opaque16",
+    "YAKSA_TYPE__OPAQUE16X2": "opaque32",
+    "YAKSA_TYPE__OPAQUE8X2": "opaque16",
+}
+opaque_ctypes = {
+    "opaque16": "yaksuri_seqi_opaque16_s",
+    "opaque32": "yaksuri_seqi_opaque32_s",
+}
 
 
 ########################################################################################
@@ -116,13 +124,85 @@ def resized(suffix, b, blklen, last):
 ########################################################################################
 ##### Core kernels
 ########################################################################################
+# The innermost block of an opaque type is always contiguous, so copy it with one memcpy. The
+# compiler inlines it if the blocklength is fixed.
+def generate_opaque_block_kernels(b, darray, blklen):
+    global num_paren_open
+    global s
+
+    for func in "pack","unpack":
+        s = "".join("%s_" % d for d in darray)
+        if (darray[-1] == "hvector" or darray[-1] == "blkhindx"):
+            s += "blklen_%s_" % blklen
+        yutils.display(OUTFILE, "int yaksuri_seqi_%s_%s%s(const void *inbuf, void *outbuf, uintptr_t count, yaksi_type_s * type, yaksa_op_t op)\n" % (func, s, b))
+        yutils.display(OUTFILE, "{\n")
+        yutils.display(OUTFILE, "if (op != YAKSA_OP__REPLACE)\n")
+        yutils.display(OUTFILE, "    return YAKSA_ERR__NOT_SUPPORTED;\n")
+        yutils.display(OUTFILE, "\n")
+        yutils.display(OUTFILE, "const char *restrict sbuf = (const char *) inbuf;\n")
+        yutils.display(OUTFILE, "char *restrict dbuf = (char *) outbuf;\n")
+        yutils.display(OUTFILE, "uintptr_t extent = type->extent;\n")
+        yutils.display(OUTFILE, "\n")
+
+        dtp = "type"
+        last = len(darray)
+        for x, d in enumerate(darray, 1):
+            if (x == last and d == "contig"):
+                yutils.display(OUTFILE, "intptr_t count%d = %s->u.contig.count;\n" % (x, dtp))
+                yutils.display(OUTFILE, "uintptr_t extent%d ATTRIBUTE((unused)) = %s->extent;\n" % (x, dtp))
+            else:
+                getattr(sys.modules[__name__], "%s_decl" % d)(x, dtp, b)
+            yutils.display(OUTFILE, "\n")
+            dtp += "->u.%s.child" % d
+        yutils.display(OUTFILE, "uintptr_t idx = 0;\n")
+
+        yutils.display(OUTFILE, "for (intptr_t i = 0; i < count; i++) {\n")
+        num_paren_open += 1
+        s = "i * extent"
+        for x, d in enumerate(darray[:-1], 1):
+            getattr(sys.modules[__name__], d)(x, b, "generic", 0)
+        if (darray[-1] == "contig"):
+            n = "count%d" % last
+        else:
+            yutils.display(OUTFILE, "for (intptr_t j%d = 0; j%d < count%d; j%d++) {\n" % (last, last, last, last))
+            num_paren_open += 1
+            if (darray[-1] == "hvector"):
+                s += " + j%d * stride%d" % (last, last)
+            else:
+                s += " + array_of_displs%d[j%d]" % (last, last)
+            if (darray[-1] == "hindexed"):
+                n = "array_of_blocklengths%d[j%d]" % (last, last)
+            elif (blklen == "generic"):
+                n = "blocklength%d" % last
+            else:
+                n = blklen
+
+        args = "dbuf + idx, sbuf + %s" % s if func == "pack" else "dbuf + %s, sbuf + idx" % s
+        if (blklen == "generic"):
+            yutils.display(OUTFILE, "yaksuri_seqi_copy_%s(%s, %s);\n" % (b, args, n))
+        else:
+            yutils.display(OUTFILE, "memcpy(%s, %s * sizeof(%s));\n" % (args, n, opaque_ctypes[b]))
+        yutils.display(OUTFILE, "idx += %s * sizeof(%s);\n" % (n, opaque_ctypes[b]))
+        for x in range(num_paren_open):
+            yutils.display(OUTFILE, "}\n")
+        num_paren_open = 0
+
+        yutils.display(OUTFILE, "\n")
+        yutils.display(OUTFILE, "return YAKSA_SUCCESS;\n")
+        yutils.display(OUTFILE, "}\n\n")
+
 def generate_kernels(b, darray, blklen):
     global num_paren_open
     global s
 
+
     # individual blocklength optimization is only for
     # hvector and blkhindx
     if (len(darray) and darray[-1] != "hvector" and darray[-1] != "blkhindx" and blklen != "generic"):
+        return
+
+    if (b in opaque_ctypes and len(darray) and darray[-1] != "resized"):
+        generate_opaque_block_kernels(b, darray, blklen)
         return
 
     for func in "pack","unpack":
@@ -178,6 +258,8 @@ def generate_kernels(b, darray, blklen):
                 b = "double _Complex"
             elif (b == "c_long_double_complex"):
                 b = "long double _Complex"
+            elif (b in opaque_ctypes):
+                b = opaque_ctypes[b]
 
             # assigning a long double may skip its padding bytes
             if (op == "REPLACE" and b.startswith("long double")):
@@ -332,7 +414,23 @@ if __name__ == '__main__':
     yutils.display(OUTFILE, "#define YAKSURI_SEQI_OP_REPLACE_BYTES(in,out) \\\n")
     yutils.display(OUTFILE, "    do { memcpy(&(out), &(in), sizeof(out)); } while (0)\n")
     yutils.display(OUTFILE, "\n")
-
+    for b in opaque_ctypes:
+        ctype = opaque_ctypes[b]
+        yutils.display(OUTFILE, "typedef struct {\n")
+        yutils.display(OUTFILE, "char x[%s];\n" % b[len("opaque"):])
+        yutils.display(OUTFILE, "} %s;\n" % ctype)
+        yutils.display(OUTFILE, "\n")
+        yutils.display(OUTFILE, "/* copy short blocks by element, to avoid the cost of calling memcpy */\n")
+        yutils.display(OUTFILE, "static inline void yaksuri_seqi_copy_%s(void *restrict dbuf, const void *restrict sbuf, intptr_t n)\n" % b)
+        yutils.display(OUTFILE, "{\n")
+        yutils.display(OUTFILE, "if (n > 8) {\n")
+        yutils.display(OUTFILE, "memcpy(dbuf, sbuf, n * sizeof(%s));\n" % ctype)
+        yutils.display(OUTFILE, "} else {\n")
+        yutils.display(OUTFILE, "for (intptr_t i = 0; i < n; i++)\n")
+        yutils.display(OUTFILE, "    ((%s *) dbuf)[i] = ((const %s *) sbuf)[i];\n" % (ctype, ctype))
+        yutils.display(OUTFILE, "}\n")
+        yutils.display(OUTFILE, "}\n")
+        yutils.display(OUTFILE, "\n")
     darraylist = [ ]
     yutils.generate_darrays(gencomm.derived_types, darraylist, args.pup_max_nesting)
     for b in builtin_types:
