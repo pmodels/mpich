@@ -7,6 +7,7 @@
 #include "mpl_str.h"
 #include <dlfcn.h>
 #include <assert.h>
+#include <immintrin.h>
 
 // We need to give the pre-processor a chance to replace a function, such as:
 // cuMemFree => cuMemFree_v2
@@ -25,6 +26,9 @@ static char affinity_env[MAX_GPU_STR_LEN] = { 0 };
 
 static int *local_to_global_map;        /* [device_count] */
 static int *global_to_local_map;        /* [max_dev_id + 1]   */
+
+static int gdr_init(void);
+static void gdr_finalize(void);
 
 int MPL_gpu_get_dev_count(int *dev_cnt, int *dev_id, int *subdevice_id)
 {
@@ -371,12 +375,18 @@ int MPL_gpu_init(int debug_summary)
 
     gpu_initialized = 1;
 
+    if (MPL_gpu_info.use_gdrcopy) {
+        gdr_init();     /* leaves enable_gdrcopy false if GDRCopy is not available */
+    }
+
     if (MPL_gpu_info.debug_summary) {
         printf("==== GPU Init (CUDA) ====\n");
         printf("device_count: %d\n", device_count);
         if (visible_devices) {
             printf("CUDA_VISIBLE_DEVICES: %s\n", visible_devices);
         }
+        printf("GDRCopy: %s\n", MPL_gpu_info.enable_gdrcopy ? "enabled" :
+               MPL_gpu_info.use_gdrcopy ? "not available" : "not requested");
         printf("=========================\n");
     }
 
@@ -393,6 +403,7 @@ int MPL_gpu_finalize(void)
         goto fn_exit;
     }
 
+    gdr_finalize();
     MPL_free(local_to_global_map);
     MPL_free(global_to_local_map);
 
@@ -512,10 +523,260 @@ int MPL_gpu_free_hook_register(void (*free_hook) (void *dptr))
     return MPL_SUCCESS;
 }
 
+/* ---- GDRCopy: CPU copies to and from device memory for small messages ----
+ *
+ * GDRCopy (https://github.com/NVIDIA/gdrcopy) maps device memory to the host through
+ * the gdrdrv driver, so a small copy is a few CPU loads or stores instead of a
+ * cudaMemcpyAsync plus an event. libgdrapi is loaded with dlopen, so MPL builds and
+ * runs without it. A mapping is for memory owned by this process. Pinning is slow,
+ * so mapped ranges are kept in a small LRU cache, checked by buffer id on every use
+ * so that a range freed and allocated again is not used through a stale mapping. */
+
+typedef struct gdr *gdr_t;
+typedef struct {
+    unsigned long h;
+} gdr_mh_t;
+
+#define GDR_PAGE_SIZE (1UL << 16)
+#define GDR_CACHE_SIZE 64
+/* ranges up to this size are pinned whole, larger ones in windows of this size */
+#define GDR_MAP_MAX (32UL << 20)
+
+static struct {
+    void *dl;
+    gdr_t g;
+     gdr_t(*open) (void);
+    int (*close) (gdr_t g);
+    int (*pin_buffer) (gdr_t g, unsigned long addr, size_t size, uint64_t p2p_token,
+                       uint32_t va_space, gdr_mh_t * handle);
+    int (*unpin_buffer) (gdr_t g, gdr_mh_t handle);
+    int (*map) (gdr_t g, gdr_mh_t handle, void **va, size_t size);
+    int (*unmap) (gdr_t g, gdr_mh_t handle, void *va, size_t size);
+    int (*copy_to_mapping) (gdr_mh_t handle, void *map_d_ptr, const void *h_ptr, size_t size);
+    int (*copy_from_mapping) (gdr_mh_t handle, void *h_ptr, const void *map_d_ptr, size_t size);
+} gdr;
+
+struct gdr_entry {
+    uintptr_t alloc_lo;         /* the part of the allocation this entry covers */
+    uintptr_t alloc_hi;
+    MPL_gpu_buffer_id_t buffer_id;      /* of the allocation */
+    uintptr_t base;             /* pinned range, GDR_PAGE_SIZE aligned */
+    size_t len;
+    gdr_mh_t mh;
+    char *map;                  /* host address of base */
+    uint64_t last_use;          /* 0: slot is free */
+};
+
+static struct gdr_entry gdr_cache[GDR_CACHE_SIZE];
+static bool gdr_has_avx2;
+static uint64_t gdr_clock;
+static MPL_thread_mutex_t gdr_mutex;
+
+static int gdr_init(void)
+{
+    gdr.dl = dlopen("libgdrapi.so.2", RTLD_NOW | RTLD_LOCAL);
+    if (!gdr.dl) {
+        gdr.dl = dlopen("libgdrapi.so", RTLD_NOW | RTLD_LOCAL);
+    }
+    if (!gdr.dl) {
+        goto fn_fail;
+    }
+#define GDR_SYM(f, name) do { \
+        *(void **) &gdr.f = dlsym(gdr.dl, name); \
+        if (!gdr.f) goto fn_fail; \
+    } while (0)
+    GDR_SYM(open, "gdr_open");
+    GDR_SYM(close, "gdr_close");
+    GDR_SYM(pin_buffer, "gdr_pin_buffer");
+    GDR_SYM(unpin_buffer, "gdr_unpin_buffer");
+    GDR_SYM(map, "gdr_map");
+    GDR_SYM(unmap, "gdr_unmap");
+    GDR_SYM(copy_to_mapping, "gdr_copy_to_mapping");
+    GDR_SYM(copy_from_mapping, "gdr_copy_from_mapping");
+#undef GDR_SYM
+    gdr.g = gdr.open(); /* fails without /dev/gdrdrv */
+    if (!gdr.g) {
+        goto fn_fail;
+    }
+    int err;
+    MPL_thread_mutex_create(&gdr_mutex, &err);
+    if (err) {
+        gdr.close(gdr.g);
+        goto fn_fail;
+    }
+    gdr_has_avx2 = __builtin_cpu_supports("avx2");
+    MPL_gpu_info.enable_gdrcopy = true;
+    return MPL_SUCCESS;
+  fn_fail:
+    if (gdr.dl) {
+        dlclose(gdr.dl);
+    }
+    memset(&gdr, 0, sizeof(gdr));
+    MPL_gpu_info.enable_gdrcopy = false;
+    return MPL_ERR_GPU_INTERNAL;
+}
+
+static void gdr_entry_free(struct gdr_entry *e)
+{
+    gdr.unmap(gdr.g, e->mh, e->map, e->len);
+    gdr.unpin_buffer(gdr.g, e->mh);
+    e->last_use = 0;
+}
+
+static void gdr_finalize(void)
+{
+    if (!MPL_gpu_info.enable_gdrcopy) {
+        return;
+    }
+    for (int i = 0; i < GDR_CACHE_SIZE; i++) {
+        if (gdr_cache[i].last_use) {
+            gdr_entry_free(&gdr_cache[i]);
+        }
+    }
+    gdr.close(gdr.g);
+    dlclose(gdr.dl);
+    memset(&gdr, 0, sizeof(gdr));
+    int err;
+    MPL_thread_mutex_destroy(&gdr_mutex, &err);
+    MPL_gpu_info.enable_gdrcopy = false;
+}
+
+/* The mapping that covers [ptr, ptr + size) of device memory owned by this process,
+ * creating it if needed. Call with gdr_mutex held. Returns NULL if it can't be mapped.
+ * Entries are per allocation, matched by buffer id: small allocations can share a GPU
+ * page, and an entry whose allocation was freed is never matched again, so it just
+ * ages out of the LRU. */
+static struct gdr_entry *gdr_get_mapping(const void *ptr, size_t size)
+{
+    uintptr_t p = (uintptr_t) ptr;
+    MPL_gpu_buffer_id_t id = MPL_gpu_get_buffer_id((void *) ptr);
+    struct gdr_entry *victim = NULL;
+
+    for (int i = 0; i < GDR_CACHE_SIZE; i++) {
+        struct gdr_entry *e = &gdr_cache[i];
+        if (e->last_use == 0) {
+            if (!victim || victim->last_use) {
+                victim = e;
+            }
+            continue;
+        }
+        if (e->buffer_id == id && p >= e->alloc_lo && p + size <= e->alloc_hi) {
+            e->last_use = ++gdr_clock;
+            return e;
+        }
+        if (!victim || (victim->last_use && e->last_use < victim->last_use)) {
+            victim = e;
+        }
+    }
+
+    void *alloc_base;
+    uintptr_t alloc_len;
+    if (MPL_gpu_get_buffer_bounds(ptr, &alloc_base, &alloc_len) != MPL_SUCCESS) {
+        return NULL;
+    }
+    uintptr_t lo = (uintptr_t) alloc_base, hi = lo + alloc_len;
+    if (alloc_len > GDR_MAP_MAX) {
+        /* cover a window around the copy, inside the allocation */
+        lo = MPL_MAX(lo, p & ~(GDR_MAP_MAX - 1));
+        hi = MPL_MIN(hi, MPL_MAX(lo + GDR_MAP_MAX, p + size));
+    }
+    uintptr_t pin_lo = lo & ~(GDR_PAGE_SIZE - 1);
+    uintptr_t pin_hi = (hi + GDR_PAGE_SIZE - 1) & ~(GDR_PAGE_SIZE - 1);
+
+    if (victim->last_use) {
+        gdr_entry_free(victim);
+    }
+    gdr_mh_t mh;
+    if (gdr.pin_buffer(gdr.g, pin_lo, pin_hi - pin_lo, 0, 0, &mh) != 0) {
+        return NULL;
+    }
+    void *map;
+    if (gdr.map(gdr.g, mh, &map, pin_hi - pin_lo) != 0) {
+        gdr.unpin_buffer(gdr.g, mh);
+        return NULL;
+    }
+    victim->alloc_lo = lo;
+    victim->alloc_hi = hi;
+    victim->buffer_id = id;
+    victim->base = pin_lo;
+    victim->len = pin_hi - pin_lo;
+    victim->mh = mh;
+    victim->map = map;
+    victim->last_use = ++gdr_clock;
+    return victim;
+}
+
+/* Read from a write-combining mapping of device memory with streaming loads (AVX2
+ * VMOVNTDQA), about 10x faster than gdr_copy_from_mapping on AMD Milan. The loads are
+ * 32-byte aligned; the bytes around [src, src + n) that they also read are inside the
+ * pinned GPU pages. */
+__attribute__ ((target("avx2")))
+static void gdr_read_avx2(void *dest, const void *src, size_t n)
+{
+    char *d = (char *) dest;
+    uintptr_t a = (uintptr_t) src & ~(uintptr_t) 31;
+    size_t head = (uintptr_t) src - a;
+    char buf[32];
+
+    while (n > 0) {
+        __m256i v = _mm256_stream_load_si256((__m256i *) a);
+        size_t take = MPL_MIN(32 - head, n);
+        if (take == 32) {
+            _mm256_storeu_si256((__m256i *) d, v);
+        } else {
+            _mm256_storeu_si256((__m256i *) buf, v);
+            memcpy(d, buf + head, take);
+        }
+        d += take;
+        n -= take;
+        a += 32;
+        head = 0;
+    }
+}
+
+/* Copy between host memory and device memory of this process with GDRCopy. Device
+ * to device is not supported (it needs a host bounce buffer). */
 int MPL_gpu_fast_memcpy(void *src, MPL_pointer_attr_t * src_attr, void *dest,
                         MPL_pointer_attr_t * dest_attr, size_t size)
 {
-    return MPL_ERR_GPU_INTERNAL;
+    int mpl_err = MPL_SUCCESS;
+    bool src_dev = src_attr && src_attr->type == MPL_GPU_POINTER_DEV;
+    bool dest_dev = dest_attr && dest_attr->type == MPL_GPU_POINTER_DEV;
+
+    if (!MPL_gpu_info.enable_gdrcopy || src_dev == dest_dev) {
+        return MPL_ERR_GPU_INTERNAL;
+    }
+    if (size == 0) {
+        return MPL_SUCCESS;
+    }
+
+    /* A CPU access is not ordered with GPU work. E.g. cudaMemcpy from pageable host memory
+     * may return before its DMA to the device has finished, and a read through the
+     * mapping would then see old data. Synchronize the legacy default stream first. */
+    if (MPL_gpu_info.gdrcopy_sync >= (src_dev ? 1 : 2)) {
+        cudaStreamSynchronize(cudaStreamLegacy);
+    }
+
+    int err;
+    MPL_thread_mutex_lock(&gdr_mutex, &err, MPL_THREAD_PRIO_HIGH);
+    void *dev = src_dev ? src : dest;
+    struct gdr_entry *e = gdr_get_mapping(dev, size);
+    if (!e) {
+        mpl_err = MPL_ERR_GPU_INTERNAL;
+    } else {
+        char *m = e->map + ((uintptr_t) dev - e->base);
+        if (src_dev) {
+            if (gdr_has_avx2) {
+                gdr_read_avx2(dest, m, size);
+            } else {
+                gdr.copy_from_mapping(e->mh, dest, m, size);
+            }
+        } else {
+            gdr.copy_to_mapping(e->mh, m, src, size);
+        }
+    }
+    MPL_thread_mutex_unlock(&gdr_mutex, &err);
+    return mpl_err;
 }
 
 int MPL_gpu_imemcpy(void *dest_ptr, void *src_ptr, size_t size, int dev,

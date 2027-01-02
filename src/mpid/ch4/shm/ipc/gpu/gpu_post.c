@@ -18,6 +18,20 @@ cvars:
         bytes), then enable GPU-based single copy protocol for intranode communication. The
         environment variable is valid only when then GPU IPC shmmod is enabled.
 
+    - name        : MPIR_CVAR_CH4_IPC_GPU_CUDA_EAGER_MAX_SIZE
+      category    : CH4
+      type        : int
+      default     : 4096
+      class       : none
+      verbosity   : MPI_T_VERBOSITY_USER_BASIC
+      scope       : MPI_T_SCOPE_ALL_EQ
+      description : >-
+        CUDA only. Contiguous intranode device messages of up to this many bytes skip GPU IPC
+        and go through the shared memory eager path, whose copies to and from device memory
+        use GDRCopy within MPIR_CVAR_GPU_CUDA_FAST_COPY_MAX_SIZE_D2H and _H2D. For small
+        messages this avoids the fixed cost of the GPU copy and its completion event. 0
+        disables it. Set to 0 at init if GDRCopy is not available.
+
     - name        : MPIR_CVAR_CH4_IPC_ZE_SHAREABLE_HANDLE
       category    : CH4
       type        : enum
@@ -332,6 +346,15 @@ int MPIDI_GPU_get_ipc_attr(const void *buf, MPI_Aint count, MPI_Datatype datatyp
     if (!MPL_gpu_attr_is_dev(&ipc_attr->u.gpu.gpu_attr) || !MPL_gpu_info.enable_ipc) {
         goto fn_exit;
     }
+#ifdef MPL_HAVE_CUDA
+    /* A small contiguous message is faster through the shared memory eager path, packed
+     * and unpacked with GDRCopy, than with the GPU copy of IPC (see
+     * MPIR_CVAR_CH4_IPC_GPU_CUDA_EAGER_MAX_SIZE). Leave it SKIP. */
+    if (dt_contig && MPIR_CVAR_CH4_IPC_GPU_CUDA_EAGER_MAX_SIZE > 0 &&
+        data_sz <= (uintptr_t) MPIR_CVAR_CH4_IPC_GPU_CUDA_EAGER_MAX_SIZE) {
+        goto fn_exit;
+    }
+#endif
 
     if (!dt_contig) {
         if (dt_ptr->contents) {

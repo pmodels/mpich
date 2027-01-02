@@ -27,6 +27,9 @@ int MPII_init_gpu(void)
 
         MPL_gpu_info.use_immediate_cmdlist = MPIR_CVAR_GPU_USE_IMMEDIATE_COMMAND_LIST;
         MPL_gpu_info.roundrobin_cmdq = MPIR_CVAR_GPU_ROUND_ROBIN_COMMAND_QUEUES;
+        MPL_gpu_info.use_gdrcopy = (MPIR_CVAR_GPU_CUDA_FAST_COPY_MAX_SIZE_D2H > 0 ||
+                                    MPIR_CVAR_GPU_CUDA_FAST_COPY_MAX_SIZE_H2D > 0);
+        MPL_gpu_info.gdrcopy_sync = MPIR_CVAR_GPU_CUDA_FAST_COPY_SYNC;
 
         int mpl_errno = MPL_gpu_init(debug_summary);
         MPIR_ERR_CHKANDJUMP(mpl_errno != MPL_SUCCESS, mpi_errno, MPI_ERR_OTHER, "**gpu_init");
@@ -41,6 +44,12 @@ int MPII_init_gpu(void)
             /* If the MPL backend doesn't support IPC, disable it for the upper layer */
             if (!MPL_gpu_info.enable_ipc) {
                 MPIR_CVAR_CH4_IPC_GPU_P2P_THRESHOLD = -1;
+            }
+            /* the CUDA fast copy, and the small-message path that relies on it, need GDRCopy */
+            if (!MPL_gpu_info.enable_gdrcopy) {
+                MPIR_CVAR_GPU_CUDA_FAST_COPY_MAX_SIZE_D2H = 0;
+                MPIR_CVAR_GPU_CUDA_FAST_COPY_MAX_SIZE_H2D = 0;
+                MPIR_CVAR_CH4_IPC_GPU_CUDA_EAGER_MAX_SIZE = 0;
             }
         }
     }
