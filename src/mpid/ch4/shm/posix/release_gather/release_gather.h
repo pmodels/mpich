@@ -440,6 +440,13 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_mpi_release_gather_gather(const void *i
 
     if (operation == MPIDI_POSIX_RELEASE_GATHER_OPCODE_REDUCE ||
         operation == MPIDI_POSIX_RELEASE_GATHER_OPCODE_ALLREDUCE) {
+        if (type_size * count <= MPIR_CVAR_REDUCE_INTRANODE_MSG_SIZE_THRESHOLD) {
+            num_children = release_gather_info_ptr->reduce_tree.num_children;
+            children = MPIR_Treealgo_tree_children(&release_gather_info_ptr->reduce_tree);
+        } else {
+            num_children = release_gather_info_ptr->reduce_tree_large.num_children;
+            children = MPIR_Treealgo_tree_children(&release_gather_info_ptr->reduce_tree_large);
+        }
         if (rank == 0 && operation == MPIDI_POSIX_RELEASE_GATHER_OPCODE_REDUCE) {
             /* non-root need a temporary recv buf */
             if (rank != root) {
@@ -454,18 +461,24 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_mpi_release_gather_gather(const void *i
             reduce_data_addr = outbuf;
         } else {
             reduce_data_addr = MPIDI_POSIX_RELEASE_GATHER_REDUCE_DATA_ADDR(rank, segment);
+            if (rank == 0) {
+                /* For allreduce, all ranks read the previous result from rank 0's reduce buffer in
+                 * the release phase. Intervening relaxed broadcasts can advance gather_state so
+                 * rank 0 reuses this cell while a slower rank is still copying out of it. Wait for
+                 * every rank to enter the current gather step before overwriting rank 0's cell. */
+                for (i = 0; i < num_children; i++) {
+                    int child_rank = children[i];
+                    child_flag_addr = MPIDI_POSIX_RELEASE_GATHER_GATHER_FLAG_ADDR(child_rank);
+                    MPIDI_POSIX_RELEASE_GATHER_WAIT_WHILE_LESS_THAN(child_flag_addr,
+                                                                    release_gather_info_ptr->
+                                                                    gather_state);
+                }
+            }
             /* Copy data from user buffer to shared buffer */
             mpi_errno =
                 MPIR_Localcopy(inbuf, count, datatype, (void *) reduce_data_addr, count, datatype);
         }
         MPIR_ERR_CHECK(mpi_errno);
-        if (type_size * count <= MPIR_CVAR_REDUCE_INTRANODE_MSG_SIZE_THRESHOLD) {
-            num_children = release_gather_info_ptr->reduce_tree.num_children;
-            children = MPIR_Treealgo_tree_children(&release_gather_info_ptr->reduce_tree);
-        } else {
-            num_children = release_gather_info_ptr->reduce_tree_large.num_children;
-            children = MPIR_Treealgo_tree_children(&release_gather_info_ptr->reduce_tree_large);
-        }
     }
 
     /* Avoid checking for availability of next buffer if it is guaranteed to be available */
