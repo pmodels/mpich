@@ -412,6 +412,10 @@ typedef struct {
      * supply automatic progress. This can make a big performance difference when doing
      * large, non-contiguous RMA operations. */
     int progress_counter;
+
+    /* dynamic window (ofi_dwin.c), protected by the am_vci lock */
+    struct MPIDIG_dwin_cache *dwin_cache;       /* origin: keys that targets sent */
+    struct MPIDI_OFI_dwin_mr *dwin_quarantine;  /* target: keys revoked but not acked */
 } MPIDI_OFI_win_t;
 
 /* Maximum number of network interfaces CH4 can support. */

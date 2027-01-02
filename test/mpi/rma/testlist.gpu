@@ -5,3 +5,5 @@ fence 2 arg=-get arg=-typelist=MPI_INT,MPI_INT:4+MPI_DOUBLE:2 arg=-counts=1,17,5
 fence 2 arg=-put arg=-typelist=MPI_INT,MPI_INT:4+MPI_DOUBLE:2 arg=-counts=1,17,50,100,512,65530 arg=-seed=320 arg=-testsizes=2,20 arg=-memtype=random timeLimit=600
 accfence1 4 arg=-typelist=MPI_INT arg=-counts=1,17,50,100,512,1018,65530 arg=-seed=330 arg=-testsizes=2,50 arg=-memtype=random timeLimit=600
 lock_x_dt 2 arg=-typelist=MPI_INT arg=-counts=1,17,50,100,512,1018,65530 arg=-seed=340 arg=-testsizes=2,50 arg=-memtype=random timeLimit=600
+win_dynamic_lazy_mr 4 arg=-memtype=device
+win_dynamic_lazy_mr 4 arg=-memtype=shared

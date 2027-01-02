@@ -145,7 +145,21 @@ MPL_STATIC_INLINE_PREFIX bool MPIDI_UCX_is_reachable_target(int rank, MPIR_Win *
 
 int MPIDI_UCX_init_worker(int vci);
 int MPIDI_UCX_comm_addr_exchange(MPIR_Comm * comm);
+
+/* Dynamic window (ucx_dwin.c) */
+
+/* An rkey that a target sent, in MPIDI_UCX_WIN(win).dwin_cache */
+struct MPIDI_UCX_dwin_rkey {
+    struct MPIDIG_dwin_cache_entry entry;
+    ucp_rkey_h rkey;
+};
+
 int MPIDI_UCX_dwin_init(MPIR_Win * win);
+void MPIDI_UCX_dwin_finalize(MPIR_Win * win);
+int MPIDI_UCX_dwin_attach_target_msg_cb(void *am_hdr, void *data, MPI_Aint in_data_sz,
+                                        uint32_t attr, MPIR_Request ** req);
+int MPIDI_UCX_dwin_detach_target_msg_cb(void *am_hdr, void *data, MPI_Aint in_data_sz,
+                                        uint32_t attr, MPIR_Request ** req);
 
 /* am handler for message sent by ucp_am_send_nb */
 ucs_status_t MPIDI_UCX_am_handler(void *arg, void *data, size_t length, ucp_ep_h reply_ep,

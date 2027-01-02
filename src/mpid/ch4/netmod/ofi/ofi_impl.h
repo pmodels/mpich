@@ -384,7 +384,21 @@ int MPIDI_OFI_datatype_to_ofi(MPI_Datatype dt, enum fi_datatype *fi_dt);
 int MPIDI_OFI_op_to_ofi(MPI_Op op, enum fi_op *fi_op);
 
 /* Dynamic window (ofi_dwin.c) */
+
+/* An MR key that a target sent, in MPIDI_OFI_WIN(win).dwin_cache */
+struct MPIDI_OFI_dwin_key {
+    struct MPIDIG_dwin_cache_entry entry;
+    uint64_t mr_key;
+};
+
 int MPIDI_OFI_dwin_init(MPIR_Win * win);
+void MPIDI_OFI_dwin_finalize(MPIR_Win * win);
+int MPIDI_OFI_dwin_attach_target_msg_cb(void *am_hdr, void *data, MPI_Aint in_data_sz,
+                                        uint32_t attr, MPIR_Request ** req);
+int MPIDI_OFI_dwin_detach_target_msg_cb(void *am_hdr, void *data, MPI_Aint in_data_sz,
+                                        uint32_t attr, MPIR_Request ** req);
+int MPIDI_OFI_dwin_detach_ack_target_msg_cb(void *am_hdr, void *data, MPI_Aint in_data_sz,
+                                            uint32_t attr, MPIR_Request ** req);
 
 /* RMA */
 #define MPIDI_OFI_INIT_CHUNK_CONTEXT(win,sigreq)                        \

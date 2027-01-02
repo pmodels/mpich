@@ -137,6 +137,10 @@ typedef struct {
     /* NOTE: the actual struct and usage are defined in posix_types.h */
     void *outstanding_reqs_head;
     void *outstanding_reqs_tail;
+
+    /* Regions of a dynamic window that are mapped here (ipc_dwin.c), protected by the am_vci
+     * lock. NULL if regions can't be shared. */
+    struct MPIDIG_dwin_cache *dwin_cache;
 } MPIDI_POSIX_win_t;
 
 /*

@@ -57,23 +57,23 @@ enum {
     MPIDIG_WIN_UNLOCKALL,
     MPIDIG_WIN_UNLOCKALL_ACK,
 
-    /* Dynamic windows (mpidig_dwin.c). The target sends ATTACH lazily, after AM puts and
-     * gets to a region, not at MPI_Win_attach: it says the region is now attached for
-     * native access by this origin. DETACH revokes it at MPI_Win_detach, and the origin
-     * acks it with DETACH_ACK, after which the target may reuse the key. */
-    MPIDIG_DWIN_MR_ATTACH,
-    MPIDIG_DWIN_MR_DETACH,
-    MPIDIG_DWIN_MR_DETACH_ACK,
-
     MPIDIG_COMM_ABORT,
 
     MPIDI_IPC_ACK,
     MPIDI_IPC_WRITE,
     MPIDI_IPC_MAPADDR,
     MPIDI_IPC_UNMAP,
+    MPIDI_IPC_DWIN_ATTACH,
+    MPIDI_IPC_DWIN_DETACH,
 
     MPIDI_OFI_AM_RDMA_READ_ACK,
     MPIDI_OFI_RNDV_INFO,
+    MPIDI_OFI_DWIN_ATTACH,
+    MPIDI_OFI_DWIN_DETACH,
+    MPIDI_OFI_DWIN_DETACH_ACK,
+
+    MPIDI_UCX_DWIN_ATTACH,
+    MPIDI_UCX_DWIN_DETACH,
 
     MPIDIG_HANDLER_STATIC_MAX
 };

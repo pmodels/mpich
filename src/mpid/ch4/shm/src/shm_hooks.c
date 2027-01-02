@@ -159,9 +159,16 @@ int MPIDI_SHM_mpi_win_create_dynamic_hook(MPIR_Win * win)
     MPIR_FUNC_ENTER;
 
     ret = MPIDI_POSIX_mpi_win_create_dynamic_hook(win);
+    MPIR_ERR_CHECK(ret);
 
+    ret = MPIDI_IPC_dwin_init(win);
+    MPIR_ERR_CHECK(ret);
+
+  fn_exit:
     MPIR_FUNC_EXIT;
     return ret;
+  fn_fail:
+    goto fn_exit;
 }
 
 int MPIDI_SHM_mpi_win_free_hook(MPIR_Win * win)
@@ -169,6 +176,9 @@ int MPIDI_SHM_mpi_win_free_hook(MPIR_Win * win)
     int ret;
 
     MPIR_FUNC_ENTER;
+
+    if (win->create_flavor == MPI_WIN_FLAVOR_DYNAMIC)
+        MPIDI_IPC_dwin_finalize(win);
 
     ret = MPIDI_IPC_mpi_win_free_hook(win);
     MPIR_ERR_CHECK(ret);
@@ -181,6 +191,21 @@ int MPIDI_SHM_mpi_win_free_hook(MPIR_Win * win)
     return ret;
   fn_fail:
     goto fn_exit;
+}
+
+int MPIDI_SHM_dwin_region_grant(MPIR_Win * win, struct MPIDIG_dwin_region *region, int origin_rank)
+{
+    return MPIDI_IPC_dwin_region_grant(win, region, origin_rank);
+}
+
+int MPIDI_SHM_dwin_region_revoke(MPIR_Win * win, struct MPIDIG_dwin_region *region, int origin_rank)
+{
+    return MPIDI_IPC_dwin_region_revoke(win, region, origin_rank);
+}
+
+int MPIDI_SHM_dwin_region_free(MPIR_Win * win, struct MPIDIG_dwin_region *region)
+{
+    return MPIDI_IPC_dwin_region_free(win, region);
 }
 
 int MPIDI_SHM_comm_set_vcis(MPIR_Comm * comm, int num_vcis)

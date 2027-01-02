@@ -279,16 +279,15 @@ Native API:
   mpi_op_free_hook : int
       NM : op_p
      SHM : op_p
-  dwin_mr_reg : int
-      NM : win, base, size-2, dwin_handle_p, dwin_key_p, dwin_key_len_p
-  dwin_mr_dereg : int
-      NM : win, dwin_handle
-  dwin_mr_key_free : int
-      NM : win, dwin_key, dwin_key_len
-  dwin_key_unpack : int
-      NM : win, src_rank, dwin_key, dwin_key_len, dwin_mr
-  dwin_key_destroy : int
-      NM : win, dwin_mr
+  dwin_region_grant : int
+      NM : win, dwin_region, origin_rank
+     SHM : win, dwin_region, origin_rank
+  dwin_region_revoke : int
+      NM : win, dwin_region, origin_rank
+     SHM : win, dwin_region, origin_rank
+  dwin_region_free : int
+      NM : win, dwin_region
+     SHM : win, dwin_region
   rma_op_cs_enter_hook : int
      SHM*: win
   rma_op_cs_exit_hook : int
@@ -324,13 +323,7 @@ PARAM:
     disp_unit_p: int *
     displs: const MPI_Aint *
     dst_vci: int
-    dwin_handle: void *
-    dwin_handle_p: void **
-    dwin_key: const void *
-    dwin_key_len: int
-    dwin_key_len_p: int *
-    dwin_key_p: void **
-    dwin_mr: struct MPIDIG_dwin_mr *
+    dwin_region: struct MPIDIG_dwin_region *
     flag: int *
     group: MPIR_Group *
     handler_id: int
@@ -362,6 +355,7 @@ PARAM:
     origin_addr-2: void *
     origin_count: MPI_Aint
     origin_datatype: MPI_Datatype
+    origin_rank: int
     partner: MPIR_Request *
     peer_comm: MPIR_Comm *
     port_name: const char *

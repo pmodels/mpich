@@ -297,6 +297,8 @@ int MPIDI_UCX_mpi_win_free_hook(MPIR_Win * win)
     int mpi_errno = MPI_SUCCESS;
     MPIR_FUNC_ENTER;
 
+    MPIDI_UCX_dwin_finalize(win);
+
     if (MPIDI_UCX_WIN(win).info_table) {
         int i;
         for (i = 0; i < win->comm_ptr->local_size; i++) {

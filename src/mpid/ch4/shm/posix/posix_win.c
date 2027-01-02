@@ -135,6 +135,7 @@ static void posix_win_init_common(MPIR_Win * win)
     posix_win->shm_mutex_ptr = NULL;
     posix_win->outstanding_reqs_head = NULL;
     posix_win->outstanding_reqs_tail = NULL;
+    posix_win->dwin_cache = NULL;
 }
 
 int MPIDI_POSIX_mpi_win_create_hook(MPIR_Win * win)

@@ -111,6 +111,8 @@ typedef struct {
                                  * Set at win init and checked at win free for mem_unmap */
 
     MPIDI_UCX_win_target_sync_t *target_sync;
+    /* dynamic window (ucx_dwin.c): rkeys that targets sent, protected by the am_vci lock */
+    struct MPIDIG_dwin_cache *dwin_cache;
 } MPIDI_UCX_win_t;
 
 typedef struct {

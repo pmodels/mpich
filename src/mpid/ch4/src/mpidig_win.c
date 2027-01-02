@@ -275,6 +275,10 @@ static int win_init(MPI_Aint length, int disp_unit, MPIR_Win ** win_ptr, MPIR_In
     *win_ptr = win;
 
     memset(&win->dev.am, 0, sizeof(MPIDIG_win_t));
+#ifndef MPIDI_CH4_DIRECT_NETMOD
+    /* the free hook also runs if the creation fails before the shm hook */
+    memset(&win->dev.shm, 0, sizeof(win->dev.shm));
+#endif
 
     MPIR_Info *tmp_info;
     mpi_errno = MPIR_Info_alloc(&tmp_info);
