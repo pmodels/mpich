@@ -62,12 +62,71 @@ cvars:
         This cvar disables yaksa based reduction for messages above the threshold.
         The default is no limit.
 
+    - name        : MPIR_CVAR_GPU_CUDA_FAST_COPY_MAX_SIZE_D2H
+      category    : GPU
+      type        : int
+      default     : 2048
+      class       : none
+      verbosity   : MPI_T_VERBOSITY_USER_BASIC
+      scope       : MPI_T_SCOPE_ALL_EQ
+      description : >-
+        CUDA only. Contiguous copies of up to this many bytes from device memory of the
+        calling process to host memory use GDRCopy (CPU loads through a mapping of the device
+        memory) instead of cudaMemcpyAsync. 0 disables it. Set to 0 at init if GDRCopy
+        (libgdrapi and /dev/gdrdrv) is not available.
+
+    - name        : MPIR_CVAR_GPU_CUDA_FAST_COPY_SYNC
+      category    : GPU
+      type        : int
+      default     : 1
+      class       : none
+      verbosity   : MPI_T_VERBOSITY_USER_BASIC
+      scope       : MPI_T_SCOPE_ALL_EQ
+      description : >-
+        CUDA only. The GDRCopy copies (MPIR_CVAR_GPU_CUDA_FAST_COPY_MAX_SIZE_D2H and _H2D) are
+        CPU loads and stores, not ordered with GPU work. 1: synchronize the legacy default
+        stream before a copy from device memory, so that data from an earlier cudaMemcpy from
+        pageable memory (which may return before its DMA finishes) is seen. 2: also before a
+        copy to device memory. 0: never (the application makes sure GPU work on the buffer
+        is done).
+
+    - name        : MPIR_CVAR_GPU_CUDA_FAST_COPY_MAX_SIZE_H2D
+      category    : GPU
+      type        : int
+      default     : 65536
+      class       : none
+      verbosity   : MPI_T_VERBOSITY_USER_BASIC
+      scope       : MPI_T_SCOPE_ALL_EQ
+      description : >-
+        CUDA only. Contiguous copies of up to this many bytes from host memory to device
+        memory of the calling process use GDRCopy (CPU stores through a mapping of the device
+        memory) instead of cudaMemcpyAsync. 0 disables it. Set to 0 at init if GDRCopy is not
+        available.
+
 === END_MPI_T_CVAR_INFO_BLOCK ===
 */
 
 /* Memory that is not device memory, e.g. registered host or managed memory, is accessible
  * by the CPU and is copied as host memory. */
 #define IS_HOST(attr) (!MPL_gpu_attr_is_dev(&(attr)))
+
+/* CUDA: a small contiguous copy between host memory and device memory of this process
+ * through GDRCopy. Returns false, having copied nothing, if it does not apply. */
+static bool typerep_fast_copy(void *outbuf, MPL_pointer_attr_t * outattr, const void *inbuf,
+                              MPL_pointer_attr_t * inattr, MPI_Aint num_bytes)
+{
+#ifdef MPL_HAVE_CUDA
+    bool in_dev = MPL_gpu_attr_is_dev(inattr);
+    if (in_dev == MPL_gpu_attr_is_dev(outattr) ||
+        num_bytes > (in_dev ? MPIR_CVAR_GPU_CUDA_FAST_COPY_MAX_SIZE_D2H :
+                     MPIR_CVAR_GPU_CUDA_FAST_COPY_MAX_SIZE_H2D)) {
+        return false;
+    }
+    return MPL_gpu_fast_memcpy((void *) inbuf, inattr, outbuf, outattr, num_bytes) == MPL_SUCCESS;
+#else
+    return false;
+#endif
+}
 
 /* When a returned typerep_req is expected, using the nonblocking yaksa routine and
  * return the request; otherwise use the blocking yaksa routine. */
@@ -93,6 +152,8 @@ static int typerep_do_copy(void *outbuf, const void *inbuf, MPI_Aint num_bytes,
 
     if (IS_HOST(inattr) && IS_HOST(outattr)) {
         MPIR_Memcpy(outbuf, inbuf, num_bytes);
+    } else if (typerep_fast_copy(outbuf, &outattr, inbuf, &inattr, num_bytes)) {
+        /* done */
     } else {
         uintptr_t actual_pack_bytes;
 
@@ -182,6 +243,16 @@ static int typerep_do_pack(const void *inbuf, MPI_Aint incount, MPI_Datatype dat
         }
         *actual_pack_bytes = real_bytes;
         goto fn_exit;
+    }
+
+    if (rel_addressing && is_contig && element_size > 0) {
+        MPI_Aint real_bytes = MPL_MIN(total_size - inoffset, max_pack_bytes);
+        real_bytes -= real_bytes % element_size;
+        if (typerep_fast_copy(outbuf, &outattr, MPIR_get_contig_ptr(inbuf_ptr, inoffset),
+                              &inattr, real_bytes)) {
+            *actual_pack_bytes = real_bytes;
+            goto fn_exit;
+        }
     }
 
     yaksa_type_t type = MPII_Typerep_get_yaksa_type(datatype);
@@ -326,6 +397,15 @@ static int typerep_do_unpack(const void *inbuf, MPI_Aint insize, void *outbuf, M
         MPIR_Assert(element_size < 0 || *actual_unpack_bytes % element_size == 0);
         MPIR_Memcpy(MPIR_get_contig_ptr(outbuf_ptr, outoffset), inbuf, *actual_unpack_bytes);
         goto fn_exit;
+    }
+
+    if (rel_addressing && is_contig) {
+        MPI_Aint real_bytes = MPL_MIN(total_size - outoffset, insize);
+        if (typerep_fast_copy(MPIR_get_contig_ptr(outbuf_ptr, outoffset), &outattr, inbuf,
+                              &inattr, real_bytes)) {
+            *actual_unpack_bytes = real_bytes;
+            goto fn_exit;
+        }
     }
 
     yaksa_type_t type = MPII_Typerep_get_yaksa_type(datatype);
