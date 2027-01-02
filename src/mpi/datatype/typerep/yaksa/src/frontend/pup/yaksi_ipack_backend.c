@@ -53,7 +53,8 @@ static inline int pack_backend(const void *inbuf, void *outbuf, uintptr_t count,
 
     switch (type->kind) {
         case YAKSI_TYPE_KIND__BUILTIN:
-            assert(!type->is_contig);
+            /* a contiguous builtin type can't be split further */
+            YAKSU_ERR_CHKANDJUMP(type->is_contig, rc, YAKSA_ERR__NOT_SUPPORTED, fn_fail);
             switch (type->u.builtin.handle) {
                 case YAKSA_TYPE__FLOAT_INT:
                     BUILTIN_PAIRTYPE_PACK(yaksi_float_int_s, FLOAT, INT, inbuf, count, outbuf,

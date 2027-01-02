@@ -15,6 +15,7 @@ typedef struct yaksuri_seqi_type_s {
                  yaksa_op_t op);
     int (*unpack) (const void *inbuf, void *outbuf, uintptr_t count, yaksi_type_s * type,
                    yaksa_op_t op);
+    int supported_ops;          /* bit mask of (1 << op) for pack and unpack */
     const char *name;
 } yaksuri_seqi_type_s;
 

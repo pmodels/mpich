@@ -52,7 +52,8 @@ int yaksuri_cudai_pup_is_supported(yaksi_type_s * type, yaksa_op_t op, bool * is
     int rc = YAKSA_SUCCESS;
     yaksuri_cudai_type_s *cuda_type = (yaksuri_cudai_type_s *) type->backend.cuda.priv;
 
-    if ((type->is_contig && op == YAKSA_OP__REPLACE) || cuda_type->pack)
+    if ((type->is_contig && op == YAKSA_OP__REPLACE) ||
+        (cuda_type->pack && (cuda_type->supported_ops & (1 << op))))
         *is_supported = true;
     else
         *is_supported = false;
