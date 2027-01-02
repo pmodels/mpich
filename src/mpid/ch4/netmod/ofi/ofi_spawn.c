@@ -45,8 +45,13 @@ int MPIDI_OFI_dynamic_send(MPIR_Lpid remote_lpid, int tag, const void *buf, int 
                                   remote_addr, match_bits, (void *) &req.context), vci, tsend);
     do {
         mpi_errno = MPIDI_OFI_progress_uninlined(vci);
-        // mpi_errno = MPID_Progress_test(NULL);
         MPIR_ERR_CHECK(mpi_errno);
+        if (!req.done) {
+            MPID_THREAD_VCI_EXIT(vci);
+            mpi_errno = MPID_Progress_test(NULL);
+            MPID_THREAD_VCI_ENTER(vci);
+            MPIR_ERR_CHECK(mpi_errno);
+        }
 
         MPL_wtime(&time_now);
         MPL_wtime_diff(&time_start, &time_now, &time_gap);
@@ -92,6 +97,12 @@ int MPIDI_OFI_dynamic_recv(int tag, void *buf, int size, int timeout)
     do {
         mpi_errno = MPIDI_OFI_progress_uninlined(vci);
         MPIR_ERR_CHECK(mpi_errno);
+        if (!req.done) {
+            MPID_THREAD_VCI_EXIT(vci);
+            mpi_errno = MPID_Progress_test(NULL);
+            MPID_THREAD_VCI_ENTER(vci);
+            MPIR_ERR_CHECK(mpi_errno);
+        }
 
         MPL_wtime(&time_now);
         MPL_wtime_diff(&time_start, &time_now, &time_gap);
@@ -161,6 +172,12 @@ int MPIDI_OFI_dynamic_sendrecv(MPIR_Lpid remote_lpid, MPIR_Comm * peer_comm, int
     while (!send_req.done || !recv_req.done) {
         mpi_errno = MPIDI_OFI_progress_uninlined(vci);
         MPIR_ERR_CHECK(mpi_errno);
+        if (!send_req.done || !recv_req.done) {
+            MPID_THREAD_VCI_EXIT(vci);
+            mpi_errno = MPID_Progress_test(NULL);
+            MPID_THREAD_VCI_ENTER(vci);
+            MPIR_ERR_CHECK(mpi_errno);
+        }
 
         if (timeout > 0) {
             MPL_time_t time_now;

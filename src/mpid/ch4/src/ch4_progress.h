@@ -380,6 +380,15 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_progress_test_vci(int vci)
         MPID_THREAD_VCI_ENTER(vci);
     } else {
         int made_progress = 0;
+        if (MPIR_Progress_hook_any_active(-1) || MPIR_Progress_hook_any_active(vci)) {
+            MPID_THREAD_VCI_EXIT(vci);
+            mpi_errno = MPIR_Progress_hook_exec_all(-1, &made_progress);
+            if (mpi_errno == MPI_SUCCESS) {
+                mpi_errno = MPIR_Progress_hook_exec_all(vci, &made_progress);
+            }
+            MPID_THREAD_VCI_ENTER(vci);
+            MPIR_ERR_CHECK(mpi_errno);
+        }
         mpi_errno = MPIDI_NM_progress(vci, &made_progress);
         MPIR_ERR_CHECK(mpi_errno);
 #ifndef MPIDI_CH4_DIRECT_NETMOD
