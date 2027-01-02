@@ -78,9 +78,13 @@ typedef struct {
     int max_cache_entries;
     bool use_immediate_cmdlist;
     bool roundrobin_cmdq;
+    bool use_gdrcopy;           /* CUDA: load GDRCopy for MPL_gpu_fast_memcpy */
+    int gdrcopy_sync;           /* CUDA: sync the legacy default stream before a GDRCopy read
+                                 * (1) or before reads and writes (2) */
     /* Output */
     bool enable_ipc;
     bool enable_host_mmap;      /* ZE: device memory can be mmap'd to host for fast_memcpy */
+    bool enable_gdrcopy;        /* CUDA: MPL_gpu_fast_memcpy takes device pointers (GDRCopy) */
     bool ipc_handle_need_destroy;       /* default false; set to true in MPL_ze_set_fds (drmfd path) */
     MPL_gpu_ipc_handle_type_t ipc_handle_type;
 } MPL_gpu_info_t;
