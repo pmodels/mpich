@@ -20,6 +20,7 @@ int MPIDI_UCX_dwin_init(MPIR_Win * win)
     MPIDI_UCX_WIN(win).target_sync = MPL_calloc(win->comm_ptr->local_size,
                                                 sizeof(MPIDI_UCX_win_target_sync_t), MPL_MEM_RMA);
     MPIR_ERR_CHKANDJUMP(!MPIDI_UCX_WIN(win).target_sync, mpi_errno, MPI_ERR_OTHER, "**nomem");
+    MPIDI_UCX_WIN(win).flush_in_flight = false;
 
     MPIDI_WIN(win, winattr) |= MPIDI_WINATTR_NM_LAZY_MR;
 

@@ -74,6 +74,11 @@ int MPIR_Cancel_impl(MPIR_Request * request_ptr)
 {
     int mpi_errno = MPI_SUCCESS;
 
+    /* a handoff request has no device state to cancel */
+    MPIR_ERR_CHKANDJUMP1(MPIR_REQUEST_POOL(request_ptr) == MPIR_ASYNC_HANDOFF_POOL, mpi_errno,
+                         MPI_ERR_OTHER, "**notimpl", "**notimpl %s",
+                         "MPI_Cancel of a request handed off to the async progress thread");
+
     switch (request_ptr->kind) {
         case MPIR_REQUEST_KIND__SEND:
             {
@@ -184,6 +189,35 @@ int MPIR_Request_free_impl(MPIR_Request * request_ptr)
 }
 
 /* -- Test -- */
+/* Starts persistent requests. While the async progress thread runs, a persistent send or
+ * receive is handed off to it (mpir_async_handoff.h), and the async thread starts it with
+ * MPID_Startall. MPI_Startall may start its requests in any order. */
+int MPIR_Startall_impl(int count, MPIR_Request * request_ptrs[])
+{
+    int mpi_errno = MPI_SUCCESS;
+
+    if (!MPL_atomic_relaxed_load_int(&MPIR_async_progress.active)) {
+        return MPID_Startall(count, request_ptrs);
+    }
+
+    for (int i = 0; i < count; i++) {
+        MPIR_Request *req = request_ptrs[i];
+        if ((req->kind == MPIR_REQUEST_KIND__PREQUEST_SEND ||
+             req->kind == MPIR_REQUEST_KIND__PREQUEST_RECV) &&
+            MPIR_async_handoff_active(req->comm)) {
+            mpi_errno = MPIR_async_handoff_prequest_start(req);
+        } else {
+            mpi_errno = MPID_Startall(1, &req);
+        }
+        MPIR_ERR_CHECK(mpi_errno);
+    }
+
+  fn_exit:
+    return mpi_errno;
+  fn_fail:
+    goto fn_exit;
+}
+
 int MPIR_Test_state(MPIR_Request * request_ptr, int *flag, MPI_Status * status,
                     MPID_Progress_state * state)
 {

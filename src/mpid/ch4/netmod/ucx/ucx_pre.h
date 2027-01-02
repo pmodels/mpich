@@ -111,6 +111,7 @@ typedef struct {
                                  * Set at win init and checked at win free for mem_unmap */
 
     MPIDI_UCX_win_target_sync_t *target_sync;
+    bool flush_in_flight;       /* a completion hook's flush is in flight (ucx_win.h) */
 } MPIDI_UCX_win_t;
 
 typedef struct {

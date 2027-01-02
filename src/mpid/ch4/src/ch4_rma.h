@@ -430,6 +430,11 @@ MPL_STATIC_INLINE_PREFIX int MPID_Put(const void *origin_addr,
                                       MPI_Aint target_count, MPI_Datatype target_datatype,
                                       MPIR_Win * win)
 {
+    if (MPIR_async_handoff_active(win->comm_ptr)) {
+        return MPIDI_rma_handoff_put(origin_addr, origin_count, origin_datatype, target_rank,
+                                     target_disp, target_count, target_datatype, win);
+    }
+
     int mpi_errno = MPI_SUCCESS;
     MPIR_FUNC_ENTER;
 
@@ -451,6 +456,11 @@ MPL_STATIC_INLINE_PREFIX int MPID_Get(void *origin_addr,
                                       MPI_Aint target_count, MPI_Datatype target_datatype,
                                       MPIR_Win * win)
 {
+    if (MPIR_async_handoff_active(win->comm_ptr)) {
+        return MPIDI_rma_handoff_get(origin_addr, origin_count, origin_datatype, target_rank,
+                                     target_disp, target_count, target_datatype, win);
+    }
+
     int mpi_errno = MPI_SUCCESS;
     MPIR_FUNC_ENTER;
 
@@ -473,6 +483,12 @@ MPL_STATIC_INLINE_PREFIX int MPID_Accumulate(const void *origin_addr,
                                              MPI_Datatype target_datatype, MPI_Op op,
                                              MPIR_Win * win)
 {
+    if (MPIR_async_handoff_active(win->comm_ptr)) {
+        return MPIDI_rma_handoff_accumulate(origin_addr, origin_count, origin_datatype,
+                                            target_rank, target_disp, target_count,
+                                            target_datatype, op, win);
+    }
+
     int mpi_errno = MPI_SUCCESS;
     MPIR_FUNC_ENTER;
 
@@ -493,6 +509,11 @@ MPL_STATIC_INLINE_PREFIX int MPID_Compare_and_swap(const void *origin_addr,
                                                    int target_rank, MPI_Aint target_disp,
                                                    MPIR_Win * win)
 {
+    if (MPIR_async_handoff_active(win->comm_ptr)) {
+        return MPIDI_rma_handoff_compare_and_swap(origin_addr, compare_addr, result_addr,
+                                                  datatype, target_rank, target_disp, win);
+    }
+
     int mpi_errno = MPI_SUCCESS;
     MPIR_FUNC_ENTER;
 
@@ -515,6 +536,12 @@ MPL_STATIC_INLINE_PREFIX int MPID_Raccumulate(const void *origin_addr,
                                               MPI_Datatype target_datatype,
                                               MPI_Op op, MPIR_Win * win, MPIR_Request ** request)
 {
+    if (MPIR_async_handoff_active(win->comm_ptr)) {
+        return MPIR_async_handoff_raccumulate(origin_addr, origin_count, origin_datatype,
+                                              target_rank, target_disp, target_count,
+                                              target_datatype, op, win, request);
+    }
+
     int mpi_errno = MPI_SUCCESS;
     MPIR_FUNC_ENTER;
 
@@ -542,6 +569,13 @@ MPL_STATIC_INLINE_PREFIX int MPID_Rget_accumulate(const void *origin_addr,
                                                   MPI_Op op, MPIR_Win * win,
                                                   MPIR_Request ** request)
 {
+    if (MPIR_async_handoff_active(win->comm_ptr)) {
+        return MPIR_async_handoff_rget_accumulate(origin_addr, origin_count, origin_datatype,
+                                                  result_addr, result_count, result_datatype,
+                                                  target_rank, target_disp, target_count,
+                                                  target_datatype, op, win, request);
+    }
+
     int mpi_errno = MPI_SUCCESS;
     MPIR_FUNC_ENTER;
 
@@ -562,6 +596,11 @@ MPL_STATIC_INLINE_PREFIX int MPID_Fetch_and_op(const void *origin_addr,
                                                int target_rank,
                                                MPI_Aint target_disp, MPI_Op op, MPIR_Win * win)
 {
+    if (MPIR_async_handoff_active(win->comm_ptr)) {
+        return MPIDI_rma_handoff_fetch_and_op(origin_addr, result_addr, datatype,
+                                              target_rank, target_disp, op, win);
+    }
+
     int mpi_errno = MPI_SUCCESS;
     MPIR_FUNC_ENTER;
 
@@ -585,6 +624,11 @@ MPL_STATIC_INLINE_PREFIX int MPID_Rget(void *origin_addr,
                                        MPI_Datatype target_datatype, MPIR_Win * win,
                                        MPIR_Request ** request)
 {
+    if (MPIR_async_handoff_active(win->comm_ptr)) {
+        return MPIR_async_handoff_rget(origin_addr, origin_count, origin_datatype, target_rank,
+                                       target_disp, target_count, target_datatype, win, request);
+    }
+
     int mpi_errno = MPI_SUCCESS;
     MPIR_FUNC_ENTER;
 
@@ -607,6 +651,11 @@ MPL_STATIC_INLINE_PREFIX int MPID_Rput(const void *origin_addr,
                                        MPI_Datatype target_datatype, MPIR_Win * win,
                                        MPIR_Request ** request)
 {
+    if (MPIR_async_handoff_active(win->comm_ptr)) {
+        return MPIR_async_handoff_rput(origin_addr, origin_count, origin_datatype, target_rank,
+                                       target_disp, target_count, target_datatype, win, request);
+    }
+
     int mpi_errno = MPI_SUCCESS;
     MPIR_FUNC_ENTER;
 
@@ -633,6 +682,13 @@ MPL_STATIC_INLINE_PREFIX int MPID_Get_accumulate(const void *origin_addr,
                                                  MPI_Datatype target_datatype, MPI_Op op,
                                                  MPIR_Win * win)
 {
+    if (MPIR_async_handoff_active(win->comm_ptr)) {
+        return MPIDI_rma_handoff_get_accumulate(origin_addr, origin_count, origin_datatype,
+                                                result_addr, result_count, result_datatype,
+                                                target_rank, target_disp, target_count,
+                                                target_datatype, op, win);
+    }
+
     int mpi_errno = MPI_SUCCESS;
     MPIR_FUNC_ENTER;
 
