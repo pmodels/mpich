@@ -255,6 +255,135 @@ int run(const char *arg)
         MPI_Win_unlock(trank, win);
     }
 
+    /* Regression tests: RMA synchronization (Win_lock, Win_start, Win_wait) and
+     * MPI_Intercomm_create must progress pending nonblocking collectives even on one VCI. */
+    if (wsize >= 4) {
+        MPI_Request req;
+        MPI_Group world_grp, grp;
+        int sendval = rank + 1, recvval = 0;
+        int expected = wsize * (wsize + 1) / 2;
+        int target_rank = 0, origin_rank = 2;
+
+        /* 1. MPI_Win_lock + MPI_Ibarrier */
+        MPI_Barrier(MPI_COMM_WORLD);
+        if (rank == 2) {
+            MPI_Win_lock(MPI_LOCK_EXCLUSIVE, 0, 0, win);
+            MPI_Win_flush(0, win);
+        }
+        MPI_Barrier(MPI_COMM_WORLD);
+        MPI_Ibarrier(MPI_COMM_WORLD, &req);
+        if (rank == 0) {
+            MPI_Win_lock(MPI_LOCK_EXCLUSIVE, 0, 0, win);
+            MPI_Win_unlock(0, win);
+        }
+        MPI_Wait(&req, MPI_STATUS_IGNORE);
+        if (rank == 2) {
+            MPI_Win_unlock(0, win);
+        }
+
+        /* 2. MPI_Win_lock + MPI_Iallreduce */
+        MPI_Barrier(MPI_COMM_WORLD);
+        if (rank == 2) {
+            MPI_Win_lock(MPI_LOCK_EXCLUSIVE, 0, 0, win);
+            MPI_Win_flush(0, win);
+        }
+        MPI_Barrier(MPI_COMM_WORLD);
+        MPI_Iallreduce(&sendval, &recvval, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD, &req);
+        if (rank == 0) {
+            MPI_Win_lock(MPI_LOCK_EXCLUSIVE, 0, 0, win);
+            MPI_Win_unlock(0, win);
+        }
+        MPI_Wait(&req, MPI_STATUS_IGNORE);
+        if (rank == 2) {
+            MPI_Win_unlock(0, win);
+        }
+        if (recvval != expected) {
+            toterrs++;
+            if (toterrs < MAX_ERRS_REPORT) {
+                printf("lock + iallreduce: recvval = %d, expected %d\n", recvval, expected);
+            }
+        }
+
+        /* 3. MPI_Win_start + MPI_Iallreduce */
+        MPI_Barrier(MPI_COMM_WORLD);
+        MPI_Comm_group(MPI_COMM_WORLD, &world_grp);
+        recvval = 0;
+        MPI_Iallreduce(&sendval, &recvval, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD, &req);
+        if (rank == origin_rank) {
+            MPI_Group_incl(world_grp, 1, &target_rank, &grp);
+            MPI_Win_start(grp, 0, win);
+            MPI_Win_complete(win);
+            MPI_Group_free(&grp);
+            MPI_Wait(&req, MPI_STATUS_IGNORE);
+        } else if (rank == target_rank) {
+            MPI_Wait(&req, MPI_STATUS_IGNORE);
+            MPI_Group_incl(world_grp, 1, &origin_rank, &grp);
+            MPI_Win_post(grp, 0, win);
+            MPI_Win_wait(win);
+            MPI_Group_free(&grp);
+        } else {
+            MPI_Wait(&req, MPI_STATUS_IGNORE);
+        }
+        if (recvval != expected) {
+            toterrs++;
+            if (toterrs < MAX_ERRS_REPORT) {
+                printf("win_start + iallreduce: recvval = %d, expected %d\n", recvval, expected);
+            }
+        }
+
+        /* 4. MPI_Win_wait + MPI_Iallreduce */
+        MPI_Barrier(MPI_COMM_WORLD);
+        recvval = 0;
+        MPI_Iallreduce(&sendval, &recvval, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD, &req);
+        if (rank == target_rank) {
+            MPI_Group_incl(world_grp, 1, &origin_rank, &grp);
+            MPI_Win_post(grp, 0, win);
+            MPI_Win_wait(win);
+            MPI_Group_free(&grp);
+            MPI_Wait(&req, MPI_STATUS_IGNORE);
+        } else if (rank == origin_rank) {
+            MPI_Group_incl(world_grp, 1, &target_rank, &grp);
+            MPI_Win_start(grp, 0, win);
+            MPI_Wait(&req, MPI_STATUS_IGNORE);
+            MPI_Win_complete(win);
+            MPI_Group_free(&grp);
+        } else {
+            MPI_Wait(&req, MPI_STATUS_IGNORE);
+        }
+        if (recvval != expected) {
+            toterrs++;
+            if (toterrs < MAX_ERRS_REPORT) {
+                printf("win_wait + iallreduce: recvval = %d, expected %d\n", recvval, expected);
+            }
+        }
+        MPI_Group_free(&world_grp);
+
+        /* 5. MPI_Intercomm_create + MPI_Iallreduce */
+        {
+            MPI_Comm split, inter;
+            int color = (rank < 2) ? 0 : 1;
+            MPI_Comm_split(MPI_COMM_WORLD, color, rank, &split);
+            recvval = 0;
+            MPI_Iallreduce(&sendval, &recvval, 1, MPI_INT, MPI_SUM, MPI_COMM_WORLD, &req);
+            if (color == 0) {
+                MPI_Intercomm_create(split, 0, MPI_COMM_WORLD, 2, 77, &inter);
+                MPI_Wait(&req, MPI_STATUS_IGNORE);
+            } else {
+                MPI_Wait(&req, MPI_STATUS_IGNORE);
+                MPI_Intercomm_create(split, 0, MPI_COMM_WORLD, 0, 77, &inter);
+            }
+            if (recvval != expected) {
+                toterrs++;
+                if (toterrs < MAX_ERRS_REPORT) {
+                    printf("intercomm + iallreduce: recvval = %d, expected %d\n",
+                           recvval, expected);
+                }
+            }
+            MPI_Comm_free(&inter);
+            MPI_Comm_free(&split);
+        }
+    }
+
     MPI_Win_free(&win);
 
     free(rmabuf);

@@ -141,6 +141,23 @@ int MPIR_Progress_hook_is_active(int id)
     return MPL_atomic_acquire_load_int(&progress_hooks[vci][i].active);
 }
 
+bool MPIR_Progress_hook_any_active(int vci)
+{
+    /* if vci is -1, check progress hooks that always get invoked */
+    if (vci == -1) {
+        vci = MPIR_MAX_VCIS;
+    }
+    MPIR_Assert(vci >= 0 && vci <= MPIR_MAX_VCIS);
+
+    for (int i = 0; i < registered_progress_hooks[vci]; i++) {
+        if (MPL_atomic_acquire_load_int(&progress_hooks[vci][i].active) == TRUE) {
+            return true;
+        }
+    }
+
+    return false;
+}
+
 int MPIR_Progress_hook_deactivate(int id)
 {
     int mpi_errno = MPI_SUCCESS;
