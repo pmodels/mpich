@@ -22,7 +22,9 @@ num_paren_open = 0
 blklens = [ "generic" ]
 builtin_types = [ "_Bool", "char", "wchar_t", "int8_t", "int16_t", "int32_t", "int64_t", "float", "double", "opaque" ]
 builtin_maps = {
-    "YAKSA_TYPE__LONG_DOUBLE": "double",
+    # the device has no type that matches the host's long double
+    "YAKSA_TYPE__LONG_DOUBLE": "opaque",
+    "YAKSA_TYPE__C_LONG_DOUBLE_COMPLEX": "opaque",
     **gencomm.opaque_maps,
 }
 

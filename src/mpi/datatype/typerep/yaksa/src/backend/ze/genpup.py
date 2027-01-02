@@ -33,6 +33,9 @@ builtin_maps = {
     "YAKSA_TYPE__UINT32_T": "int32_t",
     "YAKSA_TYPE__UINT64_T": "int64_t",
     "YAKSA_TYPE__BYTE": "int8_t",
+    # the device has no type that matches the host's long double
+    "YAKSA_TYPE__LONG_DOUBLE": "opaque",
+    "YAKSA_TYPE__C_LONG_DOUBLE_COMPLEX": "opaque",
     **gencomm.opaque_maps,
 }
 
