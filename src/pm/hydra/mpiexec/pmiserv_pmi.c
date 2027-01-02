@@ -48,7 +48,7 @@ HYD_status HYD_pmiserv_add_kvs(struct HYD_pmcd_pmi_pg_scratch * pg_scratch,
         s->val = MPL_strdup(val);
         HASH_ADD_KEYPTR(hh, pg_scratch->kvs, s->key, strlen(s->key), s, MPL_MEM_OTHER);
     }
-    utarray_push_back(pg_scratch->kvs_batch, &(s->key), MPL_MEM_OTHER);
+    utarray_push_back(pg_scratch->kvs_batch, &s, MPL_MEM_OTHER);
 
     return status;
 }
@@ -66,19 +66,15 @@ HYD_status HYD_pmiserv_bcast_keyvals(struct HYD_proxy * proxy, int process_fd)
     struct PMIU_cmd pmi;
     int arg_count = 0, num_total = 0;
 
-    const char **p = NULL;
+    struct HYD_pmcd_kvs **p = NULL;
     while (true) {
-        p = (const char **) utarray_next(pg_scratch->kvs_batch, p);
+        p = (struct HYD_pmcd_kvs **) utarray_next(pg_scratch->kvs_batch, p);
         if (p) {
-            struct HYD_pmcd_kvs *s;
-            HASH_FIND_STR(pg_scratch->kvs, *p, s);
-            HYDU_ASSERT(s, status);
-
             if (arg_count == 0) {
                 PMIU_msg_set_query(&pmi, PMIU_WIRE_V1, PMIU_CMD_KVSCACHE, false /* not static */);
                 arg_count = 1;
             }
-            PMIU_cmd_add_str(&pmi, s->key, s->val);
+            PMIU_cmd_add_str(&pmi, (*p)->key, (*p)->val);
             arg_count++;
             num_total++;
         }

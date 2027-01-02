@@ -36,7 +36,8 @@ struct HYD_pmcd_pmi_pg_scratch {
 
     char kvsname[PMI_MAXKVSLEN];
     struct HYD_pmcd_kvs *kvs;
-    /* an array of kvs entries (keys) that needs to be pushed to proxies at barrier_out */
+    /* an array of kvs entries (struct HYD_pmcd_kvs *) that needs to be pushed to proxies at
+     * barrier_out */
     UT_array *kvs_batch;
 };
 

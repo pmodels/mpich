@@ -369,7 +369,7 @@ HYD_status HYD_pmcd_pmi_alloc_pg_scratch(struct HYD_pg *pg)
 
     pg_scratch->kvs = NULL;
 
-    static UT_icd my_icd = { sizeof(char *), NULL, NULL, NULL };
+    static UT_icd my_icd = { sizeof(struct HYD_pmcd_kvs *), NULL, NULL, NULL };
     utarray_new(pg_scratch->kvs_batch, &my_icd, MPL_MEM_OTHER);
 
   fn_exit:

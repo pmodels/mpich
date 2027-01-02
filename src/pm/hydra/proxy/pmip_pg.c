@@ -75,7 +75,7 @@ struct pmip_pg *PMIP_new_pg(int pgid, int proxy_id)
     pg->kvs = NULL;
     pg->barriers = NULL;
 
-    static UT_icd my_icd = { sizeof(char *), NULL, NULL, NULL };
+    static UT_icd my_icd = { sizeof(struct pmip_kvs *), NULL, NULL, NULL };
     utarray_new(pg->kvs_batch, &my_icd, MPL_MEM_OTHER);
 
     /* the rest of the fields have been zero-filled */
