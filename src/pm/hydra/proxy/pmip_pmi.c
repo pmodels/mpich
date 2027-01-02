@@ -195,14 +195,11 @@ static HYD_status cache_put_flush(struct pmip_pg *pg)
     PMIU_msg_set_query(&pmi, PMIU_WIRE_V1, PMIU_CMD_MPUT, false /* not static */);
     HYDU_ASSERT(pmi.num_tokens < MAX_PMI_ARGS, status);
 
-    const char **p = (const char **) utarray_front(pg->kvs_batch);
+    struct pmip_kvs **p = (struct pmip_kvs **) utarray_front(pg->kvs_batch);
     while (p) {
-        struct pmip_kvs *s;
-        HASH_FIND_STR(pg->kvs, *p, s);
-        HYDU_ASSERT(s, status);
-        PMIU_cmd_add_str(&pmi, s->key, s->val);
+        PMIU_cmd_add_str(&pmi, (*p)->key, (*p)->val);
 
-        p = (const char **) utarray_next(pg->kvs_batch, p);
+        p = (struct pmip_kvs **) utarray_next(pg->kvs_batch, p);
     }
 
     if (HYD_pmcd_pmip.user_global.debug) {
@@ -523,7 +520,7 @@ HYD_status fn_put(struct pmip_downstream *p, struct PMIU_cmd *pmi)
 
         HASH_ADD_KEYPTR(hh, pg->kvs, s->key, strlen(s->key), s, MPL_MEM_OTHER);
     }
-    utarray_push_back(pg->kvs_batch, &(s->key), MPL_MEM_OTHER);
+    utarray_push_back(pg->kvs_batch, &s, MPL_MEM_OTHER);
 
     debug("cached command: %s=%s\n", key, val);
 

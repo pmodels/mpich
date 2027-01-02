@@ -98,7 +98,7 @@ struct pmip_pg {
     struct HYD_proxy_exec *launch_list;
 
     struct pmip_kvs *kvs;
-    /* An array of kvs entries (keys) that needs to be pushed to
+    /* An array of kvs entries (struct pmip_kvs *) that needs to be pushed to
      * server at barrier_in. */
     UT_array *kvs_batch;
 
