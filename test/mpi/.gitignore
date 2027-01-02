@@ -361,6 +361,7 @@
 /datatype/localpack
 /datatype/longdouble
 /datatype/lots_of_types
+/datatype/pack_16byte
 /datatype/pack_external
 /datatype/pairtype_pack
 /datatype/pairtype_size_extent
