@@ -983,6 +983,85 @@ AC_MSG_RESULT([$f08_works])
 ])
 
 dnl
+dnl PAC_FC_ASSUMED_RANK_FORWARD([action-if-works],[action-if-not]) check whether
+dnl a Fortran procedure can pass its assumed-rank dummy argument on to a bind(C)
+dnl procedure, as the mpi_f08 wrappers do. nvfortran (26.11) passes a descriptor
+dnl with a wrong rank. Assume it works when cross compiling.
+dnl
+AC_DEFUN([PAC_FC_ASSUMED_RANK_FORWARD],[
+AC_MSG_CHECKING([whether $FC forwards assumed-rank arguments to bind(C) procedures])
+
+pac_fc_assumed_rank_forward=yes
+AC_LANG_PUSH([C])
+AC_COMPILE_IFELSE([
+    AC_LANG_SOURCE(
+[[
+#include <ISO_Fortran_binding.h>
+#include <stdlib.h>
+
+void check_rank_c(CFI_cdesc_t * desc, int rank)
+{
+    if (desc->rank != rank) { exit(1); }
+}
+]])],[mv conftest.$OBJEXT conftest1.$OBJEXT],[pac_fc_assumed_rank_forward=no])
+AC_LANG_POP([C])
+
+if test "$pac_fc_assumed_rank_forward" = "yes" ; then
+    AC_LANG_PUSH([Fortran])
+    PAC_PUSH_FLAG([LIBS])
+    dnl leave out $LIBS, which may have libraries not found at run time
+    LIBS="conftest1.$OBJEXT"
+    AC_RUN_IFELSE([
+        AC_LANG_SOURCE([
+MODULE F08RANK_MODULE
+IMPLICIT NONE
+
+INTERFACE
+    SUBROUTINE check_rank_c(buf, rank) BIND(C, name="check_rank_c")
+        USE, intrinsic :: iso_c_binding, ONLY : c_int
+        TYPE(*), DIMENSION(..) :: buf
+        INTEGER(c_int), VALUE  :: rank
+    END SUBROUTINE
+END INTERFACE
+
+CONTAINS
+
+SUBROUTINE check_rank(buf, rank)
+    USE, intrinsic :: iso_c_binding, ONLY : c_int
+    TYPE(*), DIMENSION(..) :: buf
+    INTEGER(c_int)         :: rank
+    CALL check_rank_c(buf, rank)
+END SUBROUTINE
+
+END MODULE
+
+PROGRAM MAIN
+USE, intrinsic :: iso_c_binding, ONLY : c_int
+USE :: F08RANK_MODULE, ONLY : check_rank
+IMPLICIT NONE
+
+INTEGER :: a, b(4), c(4,4)
+
+CALL check_rank(a, 0_c_int)
+CALL check_rank(b, 1_c_int)
+CALL check_rank(c(1:4:2, :), 2_c_int)
+
+END PROGRAM
+        ])],[],[pac_fc_assumed_rank_forward=no],[:])
+    PAC_POP_FLAG([LIBS])
+    AC_LANG_POP([Fortran])
+fi
+rm -f conftest1.$OBJEXT F08RANK_MODULE.* f08rank_module.*
+AC_MSG_RESULT([$pac_fc_assumed_rank_forward])
+
+if test "$pac_fc_assumed_rank_forward" = "yes" ; then
+    ifelse([$1],[],[:],[$1])
+else
+    ifelse([$2],[],[:],[$2])
+fi
+])
+
+dnl
 dnl PAC_FC_CHECK_REAL128 check whether real128 is supported (for use_mpi_f08)
 dnl set pac_fc_has_real128 to yes if it's supported, otherwise, no.
 dnl
