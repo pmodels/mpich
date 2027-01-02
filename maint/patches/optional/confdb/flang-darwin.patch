@@ -1,0 +1,38 @@
+--- libtool.m4~
++++ libtool.m4
+@@ -1154,6 +1154,7 @@
+         _LT_TAGVAR(lt_prog_compiler_wl, $1)='-Wl,'
+         _lt_dar_can_shared=yes
+       ;;
++     flang*|amdflang*|f18*) _lt_dar_can_shared=yes ;;
+      *) _lt_dar_can_shared=$GCC ;;
+   esac
+   if test yes = "$_lt_dar_can_shared"; then
+@@ -1168,6 +1169,16 @@
+       _LT_TAGVAR(archive_expsym_cmds, $1)="$SED 's|^|_|' < \$export_symbols > \$output_objdir/\$libname-symbols.expsym~\$CC -r -keep_private_externs -nostdlib -o \$lib-master.o \$libobjs~\$CC -dynamiclib \$allow_undefined_flag -o \$lib \$lib-master.o \$deplibs \$compiler_flags -install_name \$rpath/\$soname \$verstring$_lt_dar_export_syms$_lt_dsymutil"
+     fi
+ ],[])
++    case $cc_basename in
++    flang*|amdflang*|f18*)
++      # LLVM Flang rejects -dynamiclib, -bundle and Apple's linker options;
++      # use -shared and pass the rest to the linker with -Wl,
++      _LT_TAGVAR(archive_cmds, $1)="\$CC -shared \$allow_undefined_flag -o \$lib \$libobjs \$deplibs \$compiler_flags \$wl-install_name \$wl\$install_libdir/\$soname \$xlcverstring$_lt_dsymutil"
++      _LT_TAGVAR(module_cmds, $1)="\$CC \$allow_undefined_flag -o \$lib \$wl-bundle \$libobjs \$deplibs \$compiler_flags$_lt_dsymutil"
++      _LT_TAGVAR(archive_expsym_cmds, $1)="$SED 's|^|_|' < \$export_symbols > \$output_objdir/\$libname-symbols.expsym~\$CC -shared \$allow_undefined_flag -o \$lib \$libobjs \$deplibs \$compiler_flags \$wl-install_name \$wl\$install_libdir/\$soname \$xlcverstring$_lt_dar_export_syms$_lt_dsymutil"
++      _LT_TAGVAR(module_expsym_cmds, $1)="$SED -e 's|^|_|' < \$export_symbols > \$output_objdir/\$libname-symbols.expsym~\$CC \$allow_undefined_flag -o \$lib \$wl-bundle \$libobjs \$deplibs \$compiler_flags$_lt_dar_export_syms$_lt_dsymutil"
++      ;;
++    esac
+   else
+   _LT_TAGVAR(ld_shlibs, $1)=no
+   fi
+@@ -4836,5 +4847,10 @@
+         _LT_TAGVAR(lt_prog_compiler_pic, $1)='-PIC'
+         _LT_TAGVAR(lt_prog_compiler_static, $1)='-Bstatic'
+         ;;
++      flang* | amdflang* | f18*)
++        # LLVM Flang
++        _LT_TAGVAR(lt_prog_compiler_wl, $1)='-Wl,'
++        _LT_TAGVAR(lt_prog_compiler_pic, $1)='-fPIC'
++        ;;
+       esac
+       ;;

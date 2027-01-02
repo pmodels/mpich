@@ -538,6 +538,8 @@ patch_libtool_dir() {
         _patch_libtool $_dir/confdb/libtool.m4 darwin-ifort.patch
         _patch_libtool $_dir/confdb/libtool.m4 oracle-fort.patch
         _patch_libtool $_dir/confdb/libtool.m4 flang.patch
+        _patch_libtool $_dir/confdb/libtool.m4 flang-darwin.patch
+        _patch_libtool $_dir/confdb/ltmain.sh  flang-darwin-ltmain.patch
         _patch_libtool $_dir/confdb/libtool.m4 arm-compiler.patch
         _patch_libtool $_dir/confdb/libtool.m4 ibm-xlf.patch
     fi
