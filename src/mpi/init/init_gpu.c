@@ -45,10 +45,11 @@ int MPII_init_gpu(void)
             if (!MPL_gpu_info.enable_ipc) {
                 MPIR_CVAR_CH4_IPC_GPU_P2P_THRESHOLD = -1;
             }
-            /* the CUDA fast copy needs GDRCopy */
+            /* the CUDA fast copy, and the small-message path that relies on it, need GDRCopy */
             if (!MPL_gpu_info.enable_gdrcopy) {
                 MPIR_CVAR_GPU_CUDA_FAST_COPY_MAX_SIZE_D2H = 0;
                 MPIR_CVAR_GPU_CUDA_FAST_COPY_MAX_SIZE_H2D = 0;
+                MPIR_CVAR_CH4_IPC_GPU_CUDA_EAGER_MAX_SIZE = 0;
             }
         }
     }
