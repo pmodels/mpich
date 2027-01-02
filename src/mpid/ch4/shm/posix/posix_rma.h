@@ -155,6 +155,70 @@ MPL_STATIC_INLINE_PREFIX MPL_gpu_engine_type_t MPIDI_RMA_choose_engine(int is_de
     }
 }
 
+/* Copies src to dst for a put or get. src_base and dst_base are in the allocations of the buffers,
+ * which src and dst may not be, depending on the datatype. src_dev_id and dst_dev_id are the global
+ * ids of the devices, or -1 to look them up; they are ignored for host buffers. A nonblocking copy
+ * is completed by the next synchronization of the window. */
+MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_rma_copy(const void *src, MPI_Aint src_count,
+                                                  MPI_Datatype src_datatype,
+                                                  const void *src_base, int src_dev_id,
+                                                  void *dst, MPI_Aint dst_count,
+                                                  MPI_Datatype dst_datatype,
+                                                  const void *dst_base, int dst_dev_id,
+                                                  bool nonblocking, MPIR_Win * win)
+{
+    int mpi_errno = MPI_SUCCESS;
+
+#ifdef MPIDI_CH4_SHM_ENABLE_GPU
+    if (MPIR_CVAR_CH4_IPC_GPU_RMA_ENGINE_TYPE != MPIR_CVAR_CH4_IPC_GPU_RMA_ENGINE_TYPE_yaksa) {
+        MPL_pointer_attr_t src_attr, dst_attr;
+        MPIR_GPU_query_pointer_attr(src_base, &src_attr);
+        MPIR_GPU_query_pointer_attr(dst_base, &dst_attr);
+        if (src_dev_id < 0 && MPL_gpu_attr_is_dev(&src_attr))
+            src_dev_id = MPL_gpu_local_to_global_dev_id(MPL_gpu_get_dev_id_from_attr(&src_attr));
+        if (dst_dev_id < 0 && MPL_gpu_attr_is_dev(&dst_attr))
+            dst_dev_id = MPL_gpu_local_to_global_dev_id(MPL_gpu_get_dev_id_from_attr(&dst_attr));
+
+        MPL_gpu_engine_type_t engine_type;
+        engine_type = MPIDI_RMA_choose_engine(MPL_gpu_attr_is_dev(&src_attr), src_dev_id,
+                                              MPL_gpu_attr_is_dev(&dst_attr), dst_dev_id);
+
+        /* try to use cached local mmap for fast_memcpy */
+        MPI_Aint src_data_sz, dst_data_sz;
+        MPIDI_Datatype_check_size(src_datatype, src_count, src_data_sz);
+        MPIDI_Datatype_check_size(dst_datatype, dst_count, dst_data_sz);
+        MPI_Aint copy_sz = MPL_MIN(src_data_sz, dst_data_sz);
+        void *src_addr = (void *) src;
+        MPIDI_POSIX_rma_fast_mmap(&src_addr, &src_attr, &dst, &dst_attr, copy_sz);
+
+        if (nonblocking) {
+            MPIR_gpu_req yreq;
+            mpi_errno = MPIR_Ilocalcopy_gpu(src_addr, src_count, src_datatype, 0, &src_attr,
+                                            dst, dst_count, dst_datatype, 0, &dst_attr,
+                                            engine_type, 1, &yreq);
+            if (yreq.type != MPIR_NULL_REQUEST)
+                MPIDI_POSIX_rma_outstanding_req_enqueu(yreq, &win->dev.shm.posix);
+        } else {
+            mpi_errno = MPIR_Localcopy_gpu(src_addr, src_count, src_datatype, 0, &src_attr,
+                                           dst, dst_count, dst_datatype, 0, &dst_attr,
+                                           engine_type, 1);
+        }
+        return mpi_errno;
+    }
+#endif
+    if (nonblocking) {
+        MPIR_gpu_req yreq;
+        yreq.type = MPIR_TYPEREP_REQUEST;
+        mpi_errno = MPIR_Ilocalcopy(src, src_count, src_datatype,
+                                    dst, dst_count, dst_datatype, &yreq.u.y_req);
+        MPIDI_POSIX_rma_outstanding_req_enqueu(yreq, &win->dev.shm.posix);
+    } else {
+        mpi_errno = MPIR_Localcopy(src, src_count, src_datatype, dst, dst_count, dst_datatype);
+    }
+
+    return mpi_errno;
+}
+
 MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_do_put(const void *origin_addr,
                                                 MPI_Aint origin_count,
                                                 MPI_Datatype origin_datatype,
@@ -167,11 +231,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_do_put(const void *origin_addr,
     size_t origin_data_sz = 0, target_data_sz = 0;
     int disp_unit = 0;
     void *base = NULL;
-#ifdef MPIDI_CH4_SHM_ENABLE_GPU
-    MPL_pointer_attr_t origin_attr, target_attr;
-    int origin_dev_id ATTRIBUTE((unused)) = -1;
-    int target_dev_id ATTRIBUTE((unused)) = -1;
-#endif
+    int target_dev_id = -1;
     MPIR_FUNC_ENTER;
 
     MPIDIG_RMA_OP_CHECK_SYNC(target_rank, win);
@@ -182,73 +242,28 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_do_put(const void *origin_addr,
     if (origin_data_sz == 0 || target_data_sz == 0)
         goto fn_exit;
 
-#ifdef MPIDI_CH4_SHM_ENABLE_GPU
-    MPIR_GPU_query_pointer_attr(origin_addr, &origin_attr);
-    if (MPL_gpu_attr_is_dev(&origin_attr))
-        origin_dev_id = MPL_gpu_local_to_global_dev_id(MPL_gpu_get_dev_id_from_attr(&origin_attr));
-#endif
-
     if (target_rank == MPIDIU_win_comm_rank(win, winattr)) {
         base = win->base;
         disp_unit = win->disp_unit;
-#ifdef MPIDI_CH4_SHM_ENABLE_GPU
-        MPIR_GPU_query_pointer_attr(base, &target_attr);
-        if (MPL_gpu_attr_is_dev(&target_attr))
-            target_dev_id =
-                MPL_gpu_local_to_global_dev_id(MPL_gpu_get_dev_id_from_attr(&target_attr));
-#endif
     } else {
         MPIDIG_win_shared_info_t *shared_table = MPIDIG_WIN(win, shared_table);
         int local_target_rank = MPIDIU_win_rank_to_intra_rank(win, target_rank, winattr);
         disp_unit = shared_table[local_target_rank].disp_unit;
         base = shared_table[local_target_rank].shm_base_addr;
 #ifdef MPIDI_CH4_SHM_ENABLE_GPU
-        MPIR_GPU_query_pointer_attr(base, &target_attr);
         target_dev_id = shared_table[local_target_rank].global_dev_id;
 #endif
     }
 
     void *target_addr = (char *) base + disp_unit * target_disp;
 
-#ifdef MPIDI_CH4_SHM_ENABLE_GPU
-    if (MPIR_CVAR_CH4_IPC_GPU_RMA_ENGINE_TYPE != MPIR_CVAR_CH4_IPC_GPU_RMA_ENGINE_TYPE_yaksa) {
-        MPL_gpu_engine_type_t engine_type =
-            MPIDI_RMA_choose_engine(MPL_gpu_attr_is_dev(&origin_attr), origin_dev_id,
-                                    MPL_gpu_attr_is_dev(&target_attr), target_dev_id);
-        /* try to use cached local mmap for fast_memcpy */
-        MPI_Aint copy_sz = MPL_MIN(origin_data_sz, target_data_sz);
-        void *put_origin = (void *) origin_addr;
-        MPIDI_POSIX_rma_fast_mmap(&put_origin, &origin_attr, &target_addr, &target_attr, copy_sz);
-        if (winattr & MPIDI_WINATTR_MR_PREFERRED) {
-            MPIR_gpu_req yreq;
-            mpi_errno =
-                MPIR_Ilocalcopy_gpu(put_origin, origin_count, origin_datatype, 0, &origin_attr,
-                                    target_addr, target_count, target_datatype, 0, &target_attr,
-                                    engine_type, 1, &yreq);
-            if (yreq.type != MPIR_NULL_REQUEST)
-                MPIDI_POSIX_rma_outstanding_req_enqueu(yreq, &win->dev.shm.posix);
-        } else {
-            mpi_errno =
-                MPIR_Localcopy_gpu(put_origin, origin_count, origin_datatype, 0, &origin_attr,
-                                   target_addr, target_count, target_datatype, 0, &target_attr,
-                                   engine_type, 1);
-        }
-        goto fn_exit;
-    }
-#endif
-    if (winattr & MPIDI_WINATTR_MR_PREFERRED) {
-        /* If MR-preferred is set, switch to nonblocking version which may slightly
-         * increase per-op+flush overhead. */
-        MPIR_gpu_req yreq;
-        yreq.type = MPIR_TYPEREP_REQUEST;
-        mpi_errno = MPIR_Ilocalcopy(origin_addr, origin_count, origin_datatype,
-                                    target_addr, target_count, target_datatype, &yreq.u.y_req);
-        MPIDI_POSIX_rma_outstanding_req_enqueu(yreq, &win->dev.shm.posix);
-    } else {
-        /* By default issuing blocking copy for lower per-op latency. */
-        mpi_errno = MPIR_Localcopy(origin_addr, origin_count, origin_datatype,
-                                   target_addr, target_count, target_datatype);
-    }
+    /* By default issuing blocking copy for lower per-op latency. If MR-preferred is set, switch to
+     * nonblocking version which may slightly increase per-op+flush overhead. */
+    mpi_errno = MPIDI_POSIX_rma_copy(origin_addr, origin_count, origin_datatype,
+                                     origin_addr, -1,
+                                     target_addr, target_count, target_datatype,
+                                     base, target_dev_id,
+                                     winattr & MPIDI_WINATTR_MR_PREFERRED, win);
 
   fn_exit:
     MPIR_FUNC_EXIT;
@@ -269,11 +284,7 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_do_get(void *origin_addr,
     size_t origin_data_sz = 0, target_data_sz = 0;
     int disp_unit = 0;
     void *base = NULL;
-#ifdef MPIDI_CH4_SHM_ENABLE_GPU
-    MPL_pointer_attr_t origin_attr, target_attr;
-    int origin_dev_id ATTRIBUTE((unused)) = -1;
-    int target_dev_id ATTRIBUTE((unused)) = -1;
-#endif
+    int target_dev_id = -1;
     MPIR_FUNC_ENTER;
 
     MPIDIG_RMA_OP_CHECK_SYNC(target_rank, win);
@@ -284,74 +295,27 @@ MPL_STATIC_INLINE_PREFIX int MPIDI_POSIX_do_get(void *origin_addr,
     if (origin_data_sz == 0 || target_data_sz == 0)
         goto fn_exit;
 
-#ifdef MPIDI_CH4_SHM_ENABLE_GPU
-    MPIR_GPU_query_pointer_attr(origin_addr, &origin_attr);
-    if (MPL_gpu_attr_is_dev(&origin_attr))
-        origin_dev_id = MPL_gpu_local_to_global_dev_id(MPL_gpu_get_dev_id_from_attr(&origin_attr));
-#endif
-
     if (target_rank == MPIDIU_win_comm_rank(win, winattr)) {
         base = win->base;
         disp_unit = win->disp_unit;
-#ifdef MPIDI_CH4_SHM_ENABLE_GPU
-        MPIR_GPU_query_pointer_attr(base, &target_attr);
-        if (MPL_gpu_attr_is_dev(&target_attr))
-            target_dev_id =
-                MPL_gpu_local_to_global_dev_id(MPL_gpu_get_dev_id_from_attr(&target_attr));
-#endif
     } else {
         MPIDIG_win_shared_info_t *shared_table = MPIDIG_WIN(win, shared_table);
         int local_target_rank = MPIDIU_win_rank_to_intra_rank(win, target_rank, winattr);
         disp_unit = shared_table[local_target_rank].disp_unit;
         base = shared_table[local_target_rank].shm_base_addr;
 #ifdef MPIDI_CH4_SHM_ENABLE_GPU
-        MPIR_GPU_query_pointer_attr(base, &target_attr);
         target_dev_id = shared_table[local_target_rank].global_dev_id;
 #endif
     }
 
     void *target_addr = (char *) base + disp_unit * target_disp;
 
-#ifdef MPIDI_CH4_SHM_ENABLE_GPU
-    if (MPIR_CVAR_CH4_IPC_GPU_RMA_ENGINE_TYPE != MPIR_CVAR_CH4_IPC_GPU_RMA_ENGINE_TYPE_yaksa) {
-        MPL_gpu_engine_type_t engine_type =
-            MPIDI_RMA_choose_engine(MPL_gpu_attr_is_dev(&origin_attr), origin_dev_id,
-                                    MPL_gpu_attr_is_dev(&target_attr), target_dev_id);
-        /* try to use cached local mmap for fast_memcpy */
-        MPI_Aint copy_sz = MPL_MIN(origin_data_sz, target_data_sz);
-        void *get_origin = origin_addr;
-        MPIDI_POSIX_rma_fast_mmap(&target_addr, &target_attr, &get_origin, &origin_attr, copy_sz);
-        if (winattr & MPIDI_WINATTR_MR_PREFERRED) {
-            MPIR_gpu_req yreq;
-            mpi_errno = MPIR_Ilocalcopy_gpu(target_addr, target_count,
-                                            target_datatype, 0, &target_attr, get_origin,
-                                            origin_count, origin_datatype, 0, &origin_attr,
-                                            engine_type, 1, &yreq);
-            if (yreq.type != MPIR_NULL_REQUEST)
-                MPIDI_POSIX_rma_outstanding_req_enqueu(yreq, &win->dev.shm.posix);
-        } else {
-            mpi_errno = MPIR_Localcopy_gpu(target_addr, target_count,
-                                           target_datatype, 0, &target_attr, get_origin,
-                                           origin_count, origin_datatype, 0, &origin_attr,
-                                           engine_type, 1);
-        }
-        goto fn_exit;
-    }
-#endif
-    if (winattr & MPIDI_WINATTR_MR_PREFERRED) {
-        /* If MR-preferred is set, switch to nonblocking version which may slightly
-         * increase per-op+flush overhead. */
-        MPIR_gpu_req yreq;
-        yreq.type = MPIR_TYPEREP_REQUEST;
-        mpi_errno = MPIR_Ilocalcopy(target_addr, target_count,
-                                    target_datatype, origin_addr, origin_count, origin_datatype,
-                                    &yreq.u.y_req);
-        MPIDI_POSIX_rma_outstanding_req_enqueu(yreq, &win->dev.shm.posix);
-    } else {
-        /* By default issuing blocking copy for lower per-op latency. */
-        mpi_errno = MPIR_Localcopy(target_addr, target_count, target_datatype,
-                                   origin_addr, origin_count, origin_datatype);
-    }
+    /* By default issuing blocking copy for lower per-op latency. If MR-preferred is set, switch to
+     * nonblocking version which may slightly increase per-op+flush overhead. */
+    mpi_errno = MPIDI_POSIX_rma_copy(target_addr, target_count, target_datatype,
+                                     base, target_dev_id,
+                                     origin_addr, origin_count, origin_datatype,
+                                     origin_addr, -1, winattr & MPIDI_WINATTR_MR_PREFERRED, win);
 
   fn_exit:
     MPIR_FUNC_EXIT;
